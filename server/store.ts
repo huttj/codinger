@@ -71,8 +71,15 @@ export function saveSessions(all: () => SessionMeta[]) {
   saveTimer = setTimeout(() => {
     saveTimer = null
     const tmp = SESSIONS + '.tmp'
-    fs.writeFileSync(tmp, JSON.stringify(all(), null, 1))
-    fs.renameSync(tmp, SESSIONS)
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(all(), null, 1))
+      fs.renameSync(tmp, SESSIONS)
+    } catch (e) {
+      // On Windows the rename fails (EPERM, EBUSY) while another process, such as a
+      // virus scanner, has sessions.json open. Try again on the next tick of the timer.
+      console.warn('saveSessions:', (e as Error).message)
+      saveSessions(all)
+    }
   }, 200)
 }
 
