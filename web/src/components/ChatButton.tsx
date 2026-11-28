@@ -1,0 +1,26 @@
+// The button that opens the chat beside an artifact (ArtifactChat.tsx), and what the chat needs
+// before it loads. ArtifactChat.tsx loads on its first use (Artifacts.tsx).
+
+import type { Artifact } from '../../../shared/artifacts.ts'
+import { changed, state } from '../store.ts'
+
+const Svg = ({ size = 14, children }: { size?: number; children: React.ReactNode }) => (
+  <svg className="icon" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{children}</svg>
+)
+// Two speech bubbles: a chat, not a comment (CommentIcon is one bubble).
+export const ChatIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M2 3h8v5.5H6L3.5 10.5V8.5H2z" /><path d="M10 5.5h4V11h-1.5v2L10 11H7v-2.5" /></Svg>
+
+// The folder of an artifact on the server's machine.
+export const folderOf = (a: Artifact) => state.artifactsDir ? `${state.artifactsDir}/${a.name}` : ''
+
+// The session the chat of each artifact showed last (none: the start of a new one).
+export const chatKey = (name: string) => `codinger.artifactChat.${name}`
+// Whether the chat shows: one choice for every artifact, kept in this browser.
+export const chatOpen = () => localStorage.getItem('codinger.artifactChat') === 'on'
+export const setChatOpen = (on: boolean) => { localStorage.setItem('codinger.artifactChat', on ? 'on' : 'off'); changed() }
+
+// The button at the bottom right of the page that opens the chat.
+export function ChatButton({ onClick }: { onClick(): void }) {
+  return <button className="artifact-chat-btn" data-tip="Chat about this artifact" aria-label="Chat about this artifact" onClick={onClick}><ChatIcon size={16} /></button>
+}
+

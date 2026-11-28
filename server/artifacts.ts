@@ -34,7 +34,8 @@ fs.mkdirSync(BLOBS, { recursive: true })
 
 // versions: what its files were (path -> sha256 of a blob in artifact-versions/) at each change.
 type Version = { n: number; at: number; files: Record<string, string> }
-type Rec = { created?: ArtifactTouch; edits: ArtifactTouch[]; published?: ArtifactPublished; versions?: Version[] }
+// starred: when the user starred it (the star shows on every device that connects here).
+type Rec = { created?: ArtifactTouch; edits: ArtifactTouch[]; published?: ArtifactPublished; versions?: Version[]; starred?: number }
 let record: Record<string, Rec> = (() => { try { return JSON.parse(fs.readFileSync(RECORD, 'utf8')) } catch { return {} } })()
 // Publishes from before the history was kept: the version that went up is the last one kept before it.
 for (const r of Object.values(record)) {
@@ -136,12 +137,21 @@ export function listArtifacts(): Artifact[] {
   for (const e of fs.readdirSync(ARTIFACTS, { withFileTypes: true })) {
     if (!e.isDirectory() || !NAME_RE.test(e.name) || !fs.existsSync(path.join(dirOf(e.name), 'index.html'))) continue
     const r = record[e.name] ?? { edits: [] }
-    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at }) => ({ n, at })) }
+    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at }) => ({ n, at })) }
     try { const m = manifest(e.name); a.title = m.title || e.name; a.description = m.description; if (!r.published && m.isle) a.isle = m.isle } catch (err) { a.error = `artifact.json: ${(err as Error).message}` }
     if (publishing[e.name]) a.publishing = publishing[e.name]
     out.push(a)
   }
   return out.sort((a, b) => b.mtime - a.mtime)
+}
+
+// Star an artifact, or take its star away.
+export function starArtifact(name: string, on: boolean) {
+  if (!NAME_RE.test(name) || !fs.existsSync(dirOf(name))) throw new Error(`There is no artifact "${name}".`)
+  const r = recOf(name)
+  if (on) r.starred ??= Date.now()
+  else delete r.starred
+  saveRecord()
 }
 
 // The artifact a file belongs to, if it is inside one's folder.

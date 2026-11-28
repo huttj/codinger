@@ -3,14 +3,17 @@
 // all with the sessions that made them, and publishing to Prolifica. Artifacts run from
 // a server on another port, so their scripts never share Codinger's origin.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Artifact, ArtifactTouch, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event } from '../../../shared/types.ts'
-import { api, artifactsBase, changed, revealEvent, setPanel, state, useStore } from '../store.ts'
+import { api, artifactsBase, changed, setPanel, state, useStore } from '../store.ts'
 import { timeAgo } from '../util.ts'
-import { BackIcon, ChevronIcon, CommentIcon, MoreIcon, OpenIcon, XIcon } from './Icons.tsx'
+import { BackIcon, ChevronIcon, CommentIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes } from './ArtifactNotes.tsx'
+import { ChatButton, chatOpen, folderOf, setChatOpen } from './ChatButton.tsx'
+// The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
+const ArtifactChat = lazy(() => import('./ArtifactChat.tsx').then((m) => ({ default: m.ArtifactChat })))
 
 const Svg = ({ size = 14, children }: { size?: number; children: React.ReactNode }) => (
   <svg className="icon" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{children}</svg>
@@ -18,7 +21,6 @@ const Svg = ({ size = 14, children }: { size?: number; children: React.ReactNode
 export const ArtifactIcon = ({ size }: { size?: number }) => <Svg size={size}><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 5.5h12M5 11V9M8 11V7.5M11 11V8.5" /></Svg>
 const RefreshIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M13 8a5 5 0 11-1.5-3.6" /><path d="M13 2.5v3h-3" /></Svg>
 export const WideIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9" /></Svg>
-const HistoryIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M2.5 8a5.5 5.5 0 101.6-3.9" /><path d="M2.5 2.5V5H5" /><path d="M8 5v3l2 1.5" /></Svg>
 export const NarrowIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M13 6.5H9.5V3M3 9.5h3.5V13M9.5 6.5L14 2M6.5 9.5L2 14" /></Svg>
 
 export const SHOW_ARTIFACT = 'mcp__codinger__show_artifact'
@@ -221,8 +223,8 @@ export function PublishToasts() {
 
 // A small menu in place of a native select: the current choice on a button, the choices below it.
 // short: what the button says when it is chosen (the label by default).
-type Choice<T> = { value: T; label: string; sub?: string; short?: string }
-function Picker<T>({ value, choices, onPick, label, className }: { value: T; choices: Choice<T>[]; onPick(v: T): void; label: string; className?: string }) {
+type Choice<T> = { value: T; label: string; sub?: string; short?: string; star?: boolean }
+export function Picker<T>({ value, choices, onPick, label, className }: { value: T; choices: Choice<T>[]; onPick(v: T): void; label: string; className?: string }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -243,7 +245,7 @@ function Picker<T>({ value, choices, onPick, label, className }: { value: T; cho
         <div className="menu picker-menu" role="listbox">
           {choices.map((c, i) => (
             <button key={i} role="option" aria-selected={c.value === value} className={c.value === value ? 'on' : ''} onClick={() => { setOpen(false); onPick(c.value) }}>
-              <span>{c.label}</span>{c.sub && <span className="picker-sub">{c.sub}</span>}
+              <span className="picker-main">{c.star && <span className="picker-star"><StarIcon size={11} /></span>}{c.label}</span>{c.sub && <span className="picker-sub">{c.sub}</span>}
             </button>
           ))}
         </div>
@@ -274,6 +276,22 @@ function VersionBar({ a, v, onLatest }: { a: Artifact; v: number; onLatest(): vo
   return <div className="artifact-version">Version {v} of {a.latest}<button className="link" onClick={onLatest}>Show the latest</button></div>
 }
 
+// Starred artifacts first; else the order stays (the newest change first).
+export const byStar = (list: Artifact[]) => [...list].sort((x, y) => (y.starred ? 1 : 0) - (x.starred ? 1 : 0))
+
+// Star an artifact, or take its star away. The server keeps it, so every device shows it.
+// The page shows the change at once; the server's list then confirms it.
+function star(a: Artifact, on: boolean) {
+  state.artifacts = state.artifacts.map((x) => x.name === a.name ? { ...x, starred: on ? Date.now() : undefined } : x)
+  changed()
+  void api(`/api/artifacts/${encodeURIComponent(a.name)}/star`, 'POST', { on })
+}
+// tip: false in a list, where the pointer goes over it all the time.
+export function ArtifactStar({ a, tip = true }: { a: Artifact; tip?: boolean }) {
+  const label = a.starred ? 'Remove the star' : 'Star it: starred artifacts come first'
+  return <button className={`icon-btn star-toggle${a.starred ? ' on' : ''}`} aria-pressed={!!a.starred} aria-label={label} data-tip={tip ? label : undefined} onClick={(e) => { e.stopPropagation(); star(a, !a.starred) }}><StarIcon size={14} /></button>
+}
+
 // The Preview tab of the panel beside a session (SidePanel.tsx): what its agent showed last, or
 // an artifact it worked on.
 export function ArtifactPane({ sid }: { sid: string }) {
@@ -289,13 +307,18 @@ export function ArtifactPane({ sid }: { sid: string }) {
   const frame = useRef<HTMLIFrameElement>(null)
   // Comment mode: a click in the page starts a comment (ArtifactNotes.tsx).
   const [commenting, setCommenting] = useState(false)
+  // The chat beside the page (ArtifactChat.tsx).
+  const chat = !!a && chatOpen() && !st.share
+  // The picker: the starred artifacts, then the others this session worked on.
+  const choices = byStar([...new Set([...(a ? [a] : []), ...st.artifacts.filter((x) => x.starred), ...mine])])
   return (
     <div className="artifact-pane">
       <div className="artifact-top">
         {target && 'url' in target
           ? <span className="artifact-url" title={target.url}>{target.url}</span>
           : <Picker label="Artifact" className="artifact-picker" value={a?.name ?? ''} onPick={(name) => showIn(sid, { artifact: name })}
-            choices={(a && !mine.includes(a) ? [a, ...mine] : mine).map((x) => ({ value: x.name, label: x.title, sub: timeAgo(x.mtime) }))} />}
+            choices={choices.map((x) => ({ value: x.name, label: x.title, sub: timeAgo(x.mtime), star: !!x.starred }))} />}
+        {a && <ArtifactStar a={a} />}
         <span className="grow" />
         {/* The title at the left; the view's buttons, then the version and Publish together, at the right. */}
         {a && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click (tap Option)'} onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
@@ -309,10 +332,14 @@ export function ArtifactPane({ sid }: { sid: string }) {
       </div>
       {a && v != null && <VersionBar a={a} v={v} onLatest={() => showIn(sid, { artifact: a.name })} />}
       {target
-        ? <div className="artifact-stage">
-          <ArtifactFrame key={key} target={target} at={Math.max(shown?.at ?? 0, reload)} frameRef={frame} />
-          {/* Comments on what the page shows (ArtifactNotes.tsx). */}
-          {a && <ArtifactNotes key={`notes:${key}`} sid={sid} artifact={a.name} v={v != null && v !== a.latest ? v : undefined} mtime={a.mtime} frame={frame} mode={commenting} setMode={setCommenting} />}
+        ? <div className="artifact-body">
+          <div className="artifact-stage">
+            <ArtifactFrame key={key} target={target} at={Math.max(shown?.at ?? 0, reload)} frameRef={frame} />
+            {/* Comments on what the page shows (ArtifactNotes.tsx). */}
+            {a && <ArtifactNotes key={`notes:${key}`} sid={sid} artifact={a.name} v={v != null && v !== a.latest ? v : undefined} mtime={a.mtime} frame={frame} mode={commenting} setMode={setCommenting} />}
+            {a && !chat && !st.share && <ChatButton onClick={() => setChatOpen(true)} />}
+          </div>
+          {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} onClose={() => setChatOpen(false)} /></Suspense>}
         </div>
         : <div className="artifact-missing muted">Nothing to show yet.</div>}
     </div>
@@ -321,18 +348,6 @@ export function ArtifactPane({ sid }: { sid: string }) {
 
 // Whether a session has anything for its preview pane.
 export const hasPreview = (sid: string) => !!state.preview[sid] || state.artifacts.some((a) => a.edits.some((e) => e.sid === sid))
-
-function TouchRow({ a, t, on, onShow }: { a: Artifact; t: ArtifactTouch; on: boolean; onShow(): void }) {
-  const st = useStore()
-  const s = st.sessions.find((x) => x.id === t.sid)
-  const verb = a.created === t || (a.created?.sid === t.sid && a.created.seq === t.seq && a.created.tool === t.tool) ? 'made it' : t.show ? 'showed it' : 'changed it'
-  return (
-    <li className={on ? 'on' : ''}>
-      {t.v != null ? <button className="link version" onClick={onShow}>Version {t.v}</button> : <span className="muted version">Before versions</span>}
-      <span className="muted"> {s ? <button className="link" data-tip="Open the session at this message" onClick={() => revealEvent(t.sid, t.seq)}>{s.title}</button> : 'a session that is gone'} {verb} {timeAgo(t.ts)}</span>
-    </li>
-  )
-}
 
 // The description on one line, with Show more when it does not fit there.
 function Description({ text }: { text: string }) {
@@ -365,7 +380,7 @@ export function openArtifact(name: string) {
   changed()
 }
 
-// Every artifact: what it is, which sessions made and changed it, and whether it is published.
+// Every artifact: what it is, whether it is published, and a chat with the sessions that made it.
 export function ArtifactsView() {
   const st = useStore()
   // The artifact and the version on view are in the page's address (url.ts).
@@ -373,24 +388,25 @@ export function ArtifactsView() {
   const setV = (n?: number) => { state.artifactV = n; changed() }
   const a = st.artifacts.find((x) => x.name === st.artifact) ?? st.artifacts[0]
   // On a phone the list and the artifact take turns: a tap shows the artifact, Back the list.
-  // There the version, Publish and the history wait behind a menu button.
+  // There the version and Publish wait behind a menu button.
   const [picked, setPicked] = useState(false)
   useEffect(() => { if (pickNext) { pickNext = false; setPicked(true) } })
   const [more, setMore] = useState(false)
   const choose = (name: string) => { state.artifact = name; state.artifactV = undefined; setPicked(true); setMore(false); changed() }
-  // As the preview pane has: load again, a new tab, the full width (no list); and the history can hide.
+  // As the preview pane has: load again, a new tab, the full width (no list).
   const [reload, setReload] = useState(0)
   const [full, setFull] = useState(false)
-  const [history, setHistory] = useState(() => localStorage.getItem('codinger.artifactHistory') !== 'off')
-  const showHistory = (on: boolean) => { setHistory(on); localStorage.setItem('codinger.artifactHistory', on ? 'on' : 'off') }
   const tab = a && srcOf({ artifact: a.name, v }, a, st.artifactsPort, 0)
-  // The list's width and the history's height: drag their borders.
+  // The list's width: drag its border.
   const [listW, setListW] = useWidth('artifactsList', 300)
-  const [histH, setHistH] = useWidth('artifactsHistory', 180)
-  // One line for each version, at the call that left it.
-  const touches = a ? [...a.edits].reverse().filter((t, i, all) => t.v == null || all.findIndex((x) => x.v === t.v) === i) : []
+  // The list: starred first; with the filter on, only those.
+  const [onlyStars, setOnlyStars] = useState(() => localStorage.getItem('codinger.artifactsFilter') === 'starred')
+  const filter = (on: boolean) => { setOnlyStars(on); localStorage.setItem('codinger.artifactsFilter', on ? 'starred' : 'all') }
+  const stars = st.artifacts.filter((x) => x.starred).length
+  const list = onlyStars && stars ? st.artifacts.filter((x) => x.starred) : byStar(st.artifacts)
+  const chat = chatOpen()
   return (
-    <div className={`artifacts-view${picked ? ' picked' : ''}${full ? ' full' : ''}${history ? '' : ' no-history'}`}>
+    <div className={`artifacts-view${picked ? ' picked' : ''}${full ? ' full' : ''}`}>
       <div className="artifacts-list" style={{ width: listW }}>
         <div className="artifacts-head">
           <h1>Artifacts</h1>
@@ -402,18 +418,27 @@ export function ArtifactsView() {
             <button className="link" onClick={() => void api('/api/prolifica', 'DELETE')}>Disconnect</button>
           </div>
         )}
+        {stars > 0 && (
+          <div className="artifacts-filter" role="group" aria-label="Show">
+            <button className={onlyStars ? '' : 'on'} aria-pressed={!onlyStars} onClick={() => filter(false)}>All</button>
+            <button className={onlyStars ? 'on' : ''} aria-pressed={onlyStars} onClick={() => filter(true)}><StarIcon size={11} /> Starred</button>
+          </div>
+        )}
         {!st.artifacts.length && <div className="muted artifacts-empty">No artifacts yet. Ask an agent to make one, for example a chart of some data.</div>}
-        {st.artifacts.map((x) => {
+        {list.map((x) => {
           const sids = new Set(x.edits.map((e) => e.sid))
           return (
-            <button key={x.name} className={`artifact-row${x === a ? ' active' : ''}`} onClick={() => choose(x.name)}>
-              <span className="artifact-title">{x.title}</span>
-              <span className="muted small">
-                {timeAgo(x.mtime)}{sids.size > 0 && ` · ${sids.size} ${sids.size === 1 ? 'session' : 'sessions'}`}
-                {x.published ? ` · published v${x.published.version}${x.published.mtime < x.mtime ? ', changed since' : ''}` : ' · not published'}
-              </span>
-              {x.error && <span className="small err">{x.error}</span>}
-            </button>
+            <div key={x.name} className={`artifact-row${x === a ? ' active' : ''}${x.starred ? ' starred' : ''}`}>
+              <button className="artifact-row-main" onClick={() => choose(x.name)}>
+                <span className="artifact-title">{x.title}</span>
+                <span className="muted small">
+                  {timeAgo(x.mtime)}{sids.size > 0 && ` · ${sids.size} ${sids.size === 1 ? 'session' : 'sessions'}`}
+                  {x.published ? ` · published v${x.published.version}${x.published.mtime < x.mtime ? ', changed since' : ''}` : ' · not published'}
+                </span>
+                {x.error && <span className="small err">{x.error}</span>}
+              </button>
+              <ArtifactStar a={x} tip={false} />
+            </div>
           )
         })}
       </div>
@@ -423,8 +448,9 @@ export function ArtifactsView() {
           <div className="artifact-detail-head">
             <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
             <div className="grow">
-              <h2>{a.title}</h2>
+              <h2><span className="artifact-h2-text">{a.title}</span><ArtifactStar a={a} /></h2>
               {a.description && <Description key={a.name} text={a.description} />}
+              {folderOf(a) && <div className="artifact-folder muted small mono">{folderOf(a)}</div>}
             </div>
             <button className="icon-btn artifact-more" aria-label="Version and publishing" aria-expanded={more} onClick={() => setMore(!more)}><MoreIcon size={18} /></button>
             <h2 className="artifact-more-title">{a.title}</h2>
@@ -433,20 +459,18 @@ export function ArtifactsView() {
               <button className="icon-btn" data-tip="Load again" onClick={() => setReload(Date.now())}><RefreshIcon size={14} /></button>
               {tab && <a className="icon-btn" data-tip="Open in a new tab" href={tab} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>}
               <button className="icon-btn artifact-desk" data-tip={full ? 'Show the list' : 'Use the full width'} onClick={() => setFull(!full)}>{full ? <NarrowIcon size={14} /> : <WideIcon size={14} />}</button>
-              <button className={`icon-btn artifact-desk${history ? ' on' : ''}`} data-tip={history ? 'Hide the history' : 'Show the history'} onClick={() => showHistory(!history)}><HistoryIcon size={14} /></button>
               <span className="artifact-sep" />
               <VersionPicker a={a} v={v} onPick={setV} />
               <PublishControl key={a.name} a={a} v={v} />
             </span>
           </div>
           {v != null && <VersionBar a={a} v={v} onLatest={() => setV(undefined)} />}
-          <ArtifactFrame key={`${a.name}@${v ?? ''}`} target={{ artifact: a.name, v }} at={reload} />
-          <Splitter width={histH} setWidth={setHistH} min={60} max={700} initial={180} vertical reverse />
-          <div className="artifact-history" style={{ '--hist-h': `${histH}px` } as React.CSSProperties}>
-            <h3>History</h3>
-            {!touches.length && <div className="muted small">No session has written it since Codinger began to record.</div>}
-            <ul>{touches.map((t) => <TouchRow key={`${t.sid}:${t.seq}:${t.tool ?? ''}`} a={a} t={t} on={t.v != null && t.v === (v ?? a.latest)} onShow={() => setV(t.v === a.latest ? undefined : t.v)} />)}</ul>
-            <div className="muted small">Folder: <code>~/.codinger/artifacts/{a.name}</code></div>
+          <div className="artifact-body">
+            <div className="artifact-stage">
+              <ArtifactFrame key={`${a.name}@${v ?? ''}`} target={{ artifact: a.name, v }} at={reload} />
+              {!chat && <ChatButton onClick={() => setChatOpen(true)} />}
+            </div>
+            {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} onClose={() => setChatOpen(false)} /></Suspense>}
           </div>
         </div>
       )}

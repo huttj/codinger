@@ -96,6 +96,7 @@ type State = {
   fileOpen: Record<string, { path: string; line?: number; changes?: boolean; group?: string; seq?: number; at: number }>   // by session: the file or folder its Files tab shows, and the group for review it was opened from
   artifacts: Artifact[]
   artifactsPort: number              // where the server that runs artifacts listens
+  artifactsDir: string               // the folder of the artifacts on the server's machine
   prolifica: ProlificaState
   preview: Record<string, { target: PreviewTarget; at: number }>   // what each session's preview pane shows
   machines: Record<string, Machine>
@@ -149,6 +150,7 @@ export const state = {
   fileOpen: {},
   artifacts: [],
   artifactsPort: 0,
+  artifactsDir: '',
   prolifica: null,
   preview: saved('codinger.preview', {}),
   machines: {},
@@ -438,7 +440,7 @@ function onServer(m: ServerMsg, machine: string) {
     case 'usage': M.usage = m.usage; break
     case 'tasks': M.tasks = m.tasks; break
     // Artifacts run on this page's own machine (on the web, the first one).
-    case 'artifacts': if (looks) { state.artifacts = m.artifacts; state.artifactsPort = m.port; state.prolifica = m.prolifica }; break
+    case 'artifacts': if (looks) { state.artifacts = m.artifacts; state.artifactsPort = m.port; state.artifactsDir = m.dir ?? ''; state.prolifica = m.prolifica }; break
     case 'preview': state.preview = { ...state.preview, [g(m.sessionId)]: { target: m.target, at: m.at } }; break
     case 'auth': M.auth = m.auth; break
     case 'stale': M.stale = m.stale; M.staleAt = m.staleAt; break

@@ -53,7 +53,7 @@ import {
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
 import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, uncommitted } from './files.ts'
-import { ARTIFACTS, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, listArtifacts, noteTool, reportOf, setVisibility, showArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
+import { ARTIFACTS, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, listArtifacts, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import type { ShareOpts } from '../shared/share.ts'
@@ -755,7 +755,7 @@ function lookTool(id: string): Tool {
 const UI_ORIGINS = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]
 // The hub's page (web.codinger.app, whichever address this machine reaches it at) frames artifacts too, from artifacts.codinger.app.
 const artifactsPort = await startHost(Number(process.env.ARTIFACTS_PORT ?? PORT + 1), () => [...UI_ORIGINS, 'https://web.codinger.app', remoteStatus().hub])
-const artifactsMsg = (): ServerMsg => ({ type: 'artifacts', artifacts: listArtifacts(), port: artifactsPort, prolifica: prolificaState() })
+const artifactsMsg = (): ServerMsg => ({ type: 'artifacts', artifacts: listArtifacts(), port: artifactsPort, prolifica: prolificaState(), dir: ARTIFACTS })
 watchArtifacts(() => broadcast(artifactsMsg()))
 
 function artifactTool(id: string): Tool {
@@ -1110,6 +1110,11 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       // It runs on; the page follows it in the artifact's publishing.
       try { startPublish(id, { visibility: vis, note: typeof body.note === 'string' ? body.note : undefined, v: Number(body.v) || undefined, replace: body.replace === true }) }
       catch (e) { throw new HttpError(400, (e as Error).message) }
+      return send(res, 200, { ok: true })
+    }
+    if (id && b === 'star' && method === 'POST') {
+      try { starArtifact(id, (await json(req)).on === true) } catch (e) { throw new HttpError(400, (e as Error).message) }
+      artifactsChanged()
       return send(res, 200, { ok: true })
     }
     // The user closed the notice of a publish that ended.

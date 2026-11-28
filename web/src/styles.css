@@ -1456,7 +1456,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-detail-actions .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 5px; }
 .artifact-detail-actions .icon-btn.on { color: var(--text); }
 .artifact-detail-actions .artifact-sep + * { margin-left: 4px; }
-.artifacts-view.full .artifacts-list, .artifacts-view.no-history .artifact-history { display: none; }
+.artifacts-view.full .artifacts-list { display: none; }
 .picker-menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; border: none; background: none; text-align: left; padding: 6px 10px; border-radius: 5px; font-size: calc(13px * var(--fs, 1)); }
 .picker-menu button:hover { background: rgba(127, 127, 127, .12); }
 .picker-menu button.on { background: var(--accent-soft); }
@@ -1477,8 +1477,6 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .assistant-text img:not(a img) { cursor: zoom-in; }
 .md-block .media-video, .md-block .media-audio, .md-block .media-frame { margin: 6px 0; }
 .media-missing { color: var(--muted); font-style: italic; }
-.artifact-history li.on .version { font-weight: 600; }
-.artifact-history .version { padding: 0; margin-right: 4px; }
 .artifact-top .grow { flex: 1; }
 .artifact-url { font-family: var(--mono); font-size: calc(12px * var(--fs, 1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .artifact-frame { flex: 1; min-height: 0; width: 100%; border: none; background: var(--bg); }
@@ -1505,7 +1503,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifacts-head h1 { font-size: calc(18px * var(--fs, 1)); margin: 0; }
 .artifacts-conn { margin: 4px 0 10px; }
 .artifacts-empty { padding: 8px 2px; }
-.artifact-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: none; background: none; padding: 8px; border-radius: 6px; }
+.artifact-row { display: flex; align-items: stretch; border-radius: 6px; }
+.artifact-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: none; background: none; padding: 8px; border-radius: 6px; }
 .artifact-row:hover { background: rgba(127, 127, 127, .1); }
 .artifact-row.active { background: var(--accent-soft); }
 .artifact-title { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
@@ -1516,17 +1515,59 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .artifact-detail-head h2 { margin: 0 0 4px; font-size: calc(16px * var(--fs, 1)); }
 .artifact-detail-head p { margin: 0; font-size: calc(13px * var(--fs, 1)); }
-.artifact-history { flex: none; height: var(--hist-h, 180px); max-height: 70%; overflow-y: auto; padding: 8px 16px 12px; border-top: 1px solid var(--line); }
-.artifacts-view.no-history .splitter-v { display: none; }
 .artifact-desc { display: flex; align-items: baseline; gap: 8px; }
 .artifact-desc p { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .artifact-desc.open { display: block; }
 .artifact-desc.open p { white-space: normal; }
 .artifact-desc button.link { flex: none; padding: 0; color: var(--accent); }
-.artifact-history h3 { font-size: calc(11.5px * var(--fs, 1)); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 4px 0 6px; }
-.artifact-history ul { list-style: none; margin: 0 0 6px; padding: 0; font-size: calc(13px * var(--fs, 1)); }
-.artifact-history li { padding: 2px 0; }
-.artifact-history button.link { padding: 0; color: var(--accent); }
+.artifact-folder { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-detail-head > .grow h2 { display: flex; align-items: center; gap: 4px; }
+.artifact-detail-head h2 .star-toggle { flex: none; padding: 2px; }
+.artifact-h2-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Stars (Artifacts.tsx: ArtifactStar). In the list, a star shows on a starred row, and on the row under the pointer. */
+.artifact-row .star-toggle { flex: none; align-self: flex-start; padding: 6px; margin: 2px 2px 0 0; color: var(--muted); }
+.artifact-row:not(.starred):not(:hover) .star-toggle:not(:focus-visible) { opacity: 0; }
+@media (hover: none) { .artifact-row:not(.starred):not(:hover) .star-toggle:not(:focus-visible) { opacity: .45; } }
+.artifact-row .star-toggle .icon, .artifact-top .star-toggle .icon { display: block; }
+.artifact-top .star-toggle { color: var(--muted); }
+.artifact-top .star-toggle.on, .artifact-row .star-toggle.on { color: #e0a800; }
+.picker-main { display: inline-flex; align-items: center; gap: 5px; }
+.picker-star { display: inline-flex; color: #e0a800; }
+.picker-star .icon path { fill: #ffc83d; }
+.artifacts-filter { display: inline-flex; align-self: flex-start; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.artifacts-filter button { display: inline-flex; align-items: center; gap: 4px; border: none; border-radius: 0; background: none; padding: 3px 10px; font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); }
+.artifacts-filter button + button { border-left: 1px solid var(--line); }
+.artifacts-filter button.on { background: var(--accent-soft); color: var(--text); }
+
+/* The chat beside an artifact (ArtifactChat.tsx): the page, then the chat at its right. Where the two do
+   not fit side by side, the chat covers the page. */
+.artifact-body { flex: 1; min-height: 0; display: flex; position: relative; container-type: inline-size; }
+.artifact-body > .artifact-stage { min-width: 0; }
+.artifact-body .artifact-frame { flex: 1; }
+.artifact-chat-btn { position: absolute; right: 14px; bottom: 14px; z-index: 6; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--text); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); opacity: .85; }
+.artifact-chat-btn:hover { opacity: 1; background: var(--card); }
+.artifact-chat { flex: none; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-left: 1px solid var(--line); }
+.artifact-chat-head { flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.artifact-chat-head .grow { flex: 1; }
+.artifact-chat-head .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 5px; }
+.artifact-chat-picker { flex: 0 1 auto; min-width: 0; }
+.artifact-chat-picker .picker-btn { border-color: transparent; background: none; font-weight: 600; padding-left: 4px; }
+.artifact-chat-picker .picker-btn:hover, .artifact-chat-picker .picker-btn.on { background: rgba(127, 127, 127, .15); }
+.artifact-chat-session { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.artifact-chat-session .transcript-inner, .artifact-chat-session .transcript-inner.gutter { padding-left: 34px; padding-right: 12px; }
+.artifact-chat-session .composer { padding: 8px 10px 10px 34px; }
+.artifact-chat-new { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.artifact-chat-new p { margin: 0; }
+.artifact-chat-new .mono { overflow-wrap: anywhere; }
+.artifact-chat-new h3 { margin: 14px 0 0; font-size: calc(11.5px * var(--fs, 1)); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.artifact-chat-new ul { list-style: none; margin: 0; padding: 0; width: 100%; }
+.artifact-chat-new li button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: none; background: none; padding: 6px 8px; border-radius: 6px; }
+.artifact-chat-new li button:hover { background: rgba(127, 127, 127, .1); }
+.artifact-chat-title { font-weight: 600; overflow-wrap: anywhere; }
+@container (max-width: 700px) {
+  .artifact-body > .splitter { display: none; }
+  .artifact-chat { position: absolute; inset: 0; z-index: 7; width: auto !important; border-left: none; }
+}
 
 /* ---- phone ---- */
 /* The page never zooms (web/index.html viewport, main.tsx gestures); this stops the double-tap zoom and the text inflation. */
@@ -1592,12 +1633,11 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   .session-body > .splitter { display: none; }
   .artifacts-view { flex-direction: column; }
   .artifacts-list { flex: 1; width: auto !important; border-right: none; }
-  .artifacts-view > .splitter, .artifact-detail > .splitter-v { display: none; }
+  .artifacts-view > .splitter { display: none; }
   .artifacts-view.picked .artifacts-list, .artifacts-view:not(.picked) .artifact-detail { display: none; }
-  /* The full width and the history button are for the desktop: here the menu shows the history. */
+  /* The full width is for the desktop. */
   .artifacts-view:not(.picked) .artifacts-list { display: flex; }
   .artifact-detail-actions .artifact-desk, .artifact-detail-actions .artifact-sep { display: none; }
-  .artifacts-view.no-history .more-open .artifact-history { display: block; }
   /* One line, 48px high, so its middle lines up with the button that shows the sidebar: back, the title, the menu. */
   .artifact-detail-head { flex: none; flex-wrap: wrap; align-items: center; gap: 0 4px; min-height: 48px; padding: 4px 8px 4px 42px; }
   .artifact-back, .artifact-more { display: inline-flex; padding: 6px; }
@@ -1605,15 +1645,14 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   .artifact-detail-head h2 { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .artifact-detail-head .artifact-desc { display: none; }
   /* The menu opens the whole title and the description below, across the full width (the head's
-     left padding is for the sidebar button), then the version and Publish, and the history at the bottom.
+     left padding is for the sidebar button), then the version and Publish.
      The title moves down: the line at the top keeps only the buttons. */
-  .artifact-detail-actions, .artifact-detail:not(.more-open) .artifact-history { display: none; }
+  .artifact-detail-actions, .artifact-detail-head .artifact-folder { display: none; }
   .more-open .artifact-detail-head > .grow h2 { visibility: hidden; }
   .more-open .artifact-detail-head .artifact-more-title, .more-open .artifact-detail-head .artifact-more-desc { display: block; flex-basis: calc(100% + 30px); margin: 0 0 0 -30px; padding: 0 4px 6px; }
   .more-open .artifact-detail-head .artifact-more-title { margin-top: -2px; }
   .more-open .artifact-detail-actions { display: flex; flex-wrap: wrap; flex-basis: calc(100% + 30px); margin-left: -30px; padding: 2px 4px 6px; }
   .more-open .artifact-more { color: var(--text); background: rgba(127, 127, 127, .15); }
-  .artifact-detail .artifact-history { height: auto; max-height: 22%; }
   .artifacts-head { padding-left: 38px; }
   .modal { width: 94vw; max-height: 92vh; overflow-y: auto; }
   /* Settings: the tabs go in one row above the page, and a wide table scrolls sideways. */

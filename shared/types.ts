@@ -238,7 +238,7 @@ export type ServerMsg =
   | { type: 'settings'; settings: Settings }
   | { type: 'tasks'; tasks: Task[] }
   // Every artifact (server/artifacts.ts); port: where the server that runs them listens.
-  | { type: 'artifacts'; artifacts: Artifact[]; port: number; prolifica: ProlificaState }
+  | { type: 'artifacts'; artifacts: Artifact[]; port: number; prolifica: ProlificaState; dir?: string }
   // An agent showed something in its session's preview pane (show_artifact).
   | { type: 'preview'; sessionId: string; target: PreviewTarget; at: number }
 
