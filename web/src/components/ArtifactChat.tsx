@@ -90,12 +90,11 @@ export function ArtifactChat({ a, v, onClose }: { a: Artifact; v?: number; onClo
         </div>
         : <div className="artifact-chat-start">
         <div className="artifact-chat-new">
-          {!text.trim() && <>
-            <p>A new session starts in the folder of “{a.title}”.</p>
-            {dir && <p className="muted small mono">{dir}</p>}
-          </>}
+          {/* A send clears all of it: the session shows in its place. */}
+          {!busy && <p>A new session starts in the folder of “{a.title}”.</p>}
+          {!busy && dir && <p className="muted small mono">{dir}</p>}
           {err && <p className="err small">{err}</p>}
-          {related.length > 0 && <>
+          {related.length > 0 && !busy && <>
             <h3>Earlier sessions</h3>
             <ul>{related.map(({ s, why }) => (
               <li key={s.id}><button onClick={() => pick(s.id)}>

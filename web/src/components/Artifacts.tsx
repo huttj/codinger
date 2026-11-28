@@ -9,7 +9,7 @@ import type { Block, Event } from '../../../shared/types.ts'
 import { api, artifactIn, artifactsBase, changed, setPanel, state, useStore, workspaces, wsOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { timeAgo } from '../util.ts'
-import { BackIcon, ChevronIcon, CommentIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
+import { BackIcon, ChevronIcon, CommentIcon, GlobeIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes } from './ArtifactNotes.tsx'
 import { ChatButton, chatOpen, folderOf, setChatOpen } from './ChatButton.tsx'
@@ -20,7 +20,11 @@ const Svg = ({ size = 14, children }: { size?: number; children: React.ReactNode
   <svg className="icon" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{children}</svg>
 )
 export const ArtifactIcon = ({ size }: { size?: number }) => <Svg size={size}><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 5.5h12M5 11V9M8 11V7.5M11 11V8.5" /></Svg>
-const RefreshIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M13 8a5 5 0 11-1.5-3.6" /><path d="M13 2.5v3h-3" /></Svg>
+// What Publish shows of the copy on Prolifica: who can see it, or that there is none.
+const LockIcon = ({ size }: { size?: number }) => <Svg size={size}><rect x="3.5" y="7" width="9" height="6.5" rx="1.2" /><path d="M5.5 7V5a2.5 2.5 0 015 0v2" /></Svg>
+const LinkIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M7 9a2.5 2.5 0 003.5 0l2-2a2.5 2.5 0 00-3.5-3.5l-.7.7" /><path d="M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7" /></Svg>
+const UnpublishedIcon = ({ size }: { size?: number }) => <Svg size={size}><circle cx="8" cy="8" r="5.5" strokeDasharray="2.2 2" /></Svg>
+const VIS_ICON: Record<Visibility, (p: { size?: number }) => React.ReactNode> = { public: GlobeIcon, unlisted: LinkIcon, private: LockIcon }
 export const WideIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9" /></Svg>
 const InfoIcon = ({ size }: { size?: number }) => <Svg size={size}><circle cx="8" cy="8" r="5.75" /><path d="M8 7.25v3.75M8 5h.01" /></Svg>
 export const NarrowIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M13 6.5H9.5V3M3 9.5h3.5V13M9.5 6.5L14 2M6.5 9.5L2 14" /></Svg>
@@ -166,13 +170,20 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
     } finally { setBusy(false) }
   }
   const running = !!a.publishing && !a.publishing.done && !a.publishing.error
+  const VisIcon = VIS_ICON[p?.visibility ?? 'public']
   return (
     <span className="publish">
-      {/* The button, with the link to the version on Prolifica under it. */}
-      <button className="publish-btn" disabled={running} onClick={() => void press()} data-tip={st.prolifica ? 'Publish to Prolifica' : 'Publish to Prolifica (connects Codinger to it first)'}>{waiting ? 'Approve in the browser…' : running ? 'Publishing…' : 'Publish'}</button>
-      {p && <a href={p.url} target="_blank" rel="noreferrer" className="publish-link" data-tip={`Version ${p.version} on Prolifica, published ${timeAgo(p.at)} (${p.visibility})`}>Prolifica v{p.version} <OpenIcon size={10} /></a>}
+      {/* Its icon: who can see the copy on Prolifica, or a dashed circle when there is none. The link to it is in the menu. */}
+      <button className={`publish-btn${p ? ` ${p.visibility}` : ' none'}`} disabled={running} onClick={() => void press()}
+        data-tip={p ? `On Prolifica as v${p.version} (${p.visibility}). Publish or open it` : st.prolifica ? 'Not published. Publish to Prolifica' : 'Not published. Publish to Prolifica (connects Codinger to it first)'}>
+        {p ? VisIcon({ size: 13 }) : <UnpublishedIcon size={13} />}{waiting ? 'Approve in the browser…' : running ? 'Publishing…' : 'Publish'}
+      </button>
       {open && (
         <div className="publish-pop">
+          {p && <div className="publish-there small">
+            <a href={p.url} target="_blank" rel="noreferrer">Prolifica v{p.version} <OpenIcon size={11} /></a>
+            <span className="muted"> · {p.visibility} · published {timeAgo(p.at)}{p.mtime < a.mtime ? ' · changed since' : ''}</span>
+          </div>}
           <div className="small">{upAs != null
             ? `v${local} is on Prolifica already, as v${upAs}.${vis !== p!.visibility ? ' This changes only who can see the page.' : ''}`
             : p && replace ? `This replaces v${p.version} of the page on Prolifica with v${local} here. Earlier versions there stay as they are.`
@@ -308,7 +319,6 @@ export function ArtifactPane({ sid }: { sid: string }) {
   const ours = st.artifacts.filter((a) => artifactIn(a, self ? wsOf(self) : undefined))
   const shown = st.preview[sid]
   const target: PreviewTarget | null = shown?.target ?? (mine[0] ? { artifact: mine[0].name } : null)
-  const [reload, setReload] = useState(0)
   const a = target && 'artifact' in target ? st.artifacts.find((x) => x.name === target.artifact) : undefined
   const v = target && 'artifact' in target ? target.v : undefined
   const key = target ? ('url' in target ? target.url : `${target.artifact}@${v ?? ''}`) : ''
@@ -332,7 +342,6 @@ export function ArtifactPane({ sid }: { sid: string }) {
         <span className="grow" />
         {/* The title at the left; the view's buttons, then the version and Publish together, at the right. */}
         {a && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click (tap Option)'} onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
-        <button className="icon-btn" data-tip="Load again" onClick={() => setReload(Date.now())}><RefreshIcon size={14} /></button>
         {tab && <a className="icon-btn" data-tip="Open in a new tab" href={tab} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>}
         {a && <>
           <span className="artifact-sep" />
@@ -344,7 +353,7 @@ export function ArtifactPane({ sid }: { sid: string }) {
       {target
         ? <div className="artifact-body">
           <div className="artifact-stage">
-            <ArtifactFrame key={key} target={target} at={Math.max(shown?.at ?? 0, reload)} frameRef={frame} />
+            <ArtifactFrame key={key} target={target} at={shown?.at ?? 0} frameRef={frame} />
             {/* Comments on what the page shows (ArtifactNotes.tsx). */}
             {a && <ArtifactNotes key={`notes:${key}`} sid={sid} artifact={a.name} v={v != null && v !== a.latest ? v : undefined} mtime={a.mtime} frame={frame} mode={commenting} setMode={setCommenting} />}
             {a && !chat && !st.share && <ChatButton onClick={() => setChatOpen(true)} />}
@@ -386,8 +395,7 @@ export function ArtifactsView() {
   useEffect(() => { if (pickNext) { pickNext = false; setPicked(true) } })
   const [more, setMore] = useState(false)
   const choose = (name: string) => { state.artifact = name; state.artifactV = undefined; setPicked(true); setMore(false); changed() }
-  // As the preview pane has: load again, a new tab, the full width (no list).
-  const [reload, setReload] = useState(0)
+  // As the preview pane has: a new tab, and the full width (no list).
   const [full, setFullState] = useState(() => localStorage.getItem('codinger.artifactsList') === 'hidden')
   const setFull = (on: boolean) => { setFullState(on); localStorage.setItem('codinger.artifactsList', on ? 'hidden' : 'shown') }
   // The description and the folder: under the head, after a click on the info button.
@@ -453,7 +461,6 @@ export function ArtifactsView() {
             <h2 className="artifact-more-title">{a.title}</h2>
             {a.description && <p className="muted artifact-more-desc">{a.description}</p>}
             <span className="artifact-detail-actions">
-              <button className="icon-btn" data-tip="Load again" onClick={() => setReload(Date.now())}><RefreshIcon size={14} /></button>
               <button className="icon-btn artifact-desk" data-tip={full ? 'Show the list' : 'Hide the list'} onClick={() => setFull(!full)}>{full ? <NarrowIcon size={14} /> : <WideIcon size={14} />}</button>
               {tab && <a className="icon-btn" data-tip="Open in a new tab" href={tab} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>}
               <span className="artifact-sep" />
@@ -470,7 +477,7 @@ export function ArtifactsView() {
           {v != null && <VersionBar a={a} v={v} onLatest={() => setV(undefined)} />}
           <div className="artifact-body">
             <div className="artifact-stage">
-              <ArtifactFrame key={`${a.name}@${v ?? ''}`} target={{ artifact: a.name, v }} at={reload} />
+              <ArtifactFrame key={`${a.name}@${v ?? ''}`} target={{ artifact: a.name, v }} />
               {!chat && <ChatButton onClick={() => setChatOpen(true)} />}
             </div>
             {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} onClose={() => setChatOpen(false)} /></Suspense>}

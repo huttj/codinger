@@ -1471,7 +1471,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .version-picker { flex: none; }
 /* The artifact's name reads as the pane's title; the version is quiet text; Publish is the one button with a border. */
 .artifact-picker .picker-btn { border-color: transparent; background: none; font-weight: 600; padding-left: 4px; }
-.artifact-top .version-picker .picker-btn { border-color: transparent; background: none; color: var(--muted); }
+.artifact-top .version-picker .picker-btn, .artifact-detail-actions .version-picker .picker-btn { border-color: transparent; background: none; color: var(--muted); }
+.artifact-detail-actions .version-picker .picker-btn:hover, .artifact-detail-actions .version-picker .picker-btn.on { background: rgba(127, 127, 127, .15); color: var(--text); }
 .artifact-top .picker-btn:hover, .artifact-top .picker-btn.on { background: rgba(127, 127, 127, .15); color: var(--text); }
 .artifact-top .version-picker .picker-menu { left: auto; right: 0; }
 .artifact-sep { flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--line); }
@@ -1515,12 +1516,12 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-top .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
 .artifact-check { position: fixed; left: -10000px; top: 0; width: 1280px; height: 800px; border: none; visibility: hidden; }
 .artifact-missing { padding: 24px; text-align: center; }
-.publish { position: relative; flex: none; display: inline-flex; flex-direction: column; align-items: stretch; gap: 1px; }
-/* Publish is short, with the link to the page on Prolifica under it (PublishControl). */
-.publish .publish-btn { padding: 1px 12px; line-height: 1.35; }
-.artifact-top .publish .publish-btn { padding: 1px 10px; }
-.publish:has(.publish-link) .publish-btn { padding-top: 0; padding-bottom: 0; }
-.publish-link { display: inline-flex; align-items: center; justify-content: center; gap: 3px; font-size: calc(10.5px * var(--fs, 1)); line-height: 1.2; white-space: nowrap; }
+.publish { position: relative; flex: none; display: inline-flex; align-items: center; }
+/* Publish, with an icon for who can see the copy on Prolifica (PublishControl). */
+.publish .publish-btn { display: inline-flex; align-items: center; gap: 6px; }
+.publish-btn.none .icon { color: var(--muted); }
+.publish-there { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.publish-there a { display: inline-flex; align-items: center; gap: 3px; }
 .publish-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); text-align: left; }
 .publish-pop label { display: flex; flex-direction: column; gap: 4px; font-size: calc(12.5px * var(--fs, 1)); }
 .publish-pop label.check { flex-direction: row; align-items: center; gap: 6px; }
