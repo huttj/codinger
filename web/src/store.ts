@@ -771,14 +771,19 @@ function syncWorkspaces() {
   for (const m of when !== at ? ms : behind) putWorkspaces(m, list, when)
   changed()
 }
-function putWorkspaces(m: Machine, list: Workspace[], at: number) {
+// moveTo: for a workspace you removed, where its sessions, groups and artifacts go (else main).
+function putWorkspaces(m: Machine, list: Workspace[], at: number, moveTo?: Record<string, string>) {
   m.settings = { ...m.settings, workspaces: list, workspacesAt: at }
-  void api('/api/settings', 'PUT', { workspaces: list, workspacesAt: at }, m.name).catch(() => {})
+  void api('/api/settings', 'PUT', { workspaces: list, workspacesAt: at, ...(moveTo ? { moveTo } : {}) }, m.name).catch(() => {})
 }
 // Your change to the list goes to every machine.
-export function saveWorkspaces(list: Workspace[]) {
+export function saveWorkspaces(list: Workspace[], moveTo?: Record<string, string>) {
   const clean = cleanWorkspaces(list), at = Date.now()
-  for (const m of loadedMachines()) putWorkspaces(m, clean, at)
+  for (const m of loadedMachines()) {
+    // The browser shows the move at once; the server makes it.
+    if (moveTo) m.sessions = m.sessions.map((x) => x.workspace && moveTo[x.workspace] ? { ...x, workspace: moveTo[x.workspace] === MAIN ? undefined : moveTo[x.workspace], group: x.group } : x)
+    putWorkspaces(m, clean, at, moveTo)
+  }
   if (!clean.some((w) => w.id === state.workspace)) state.workspace = MAIN
   changed()
 }

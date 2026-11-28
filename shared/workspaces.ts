@@ -4,7 +4,8 @@
 // machines the same (web/src/store.ts): the list with the newest `workspacesAt` wins.
 // "main" is always there: you can rename it and move it, not remove it.
 
-export type Workspace = { id: string; name: string }
+// icon: a name from shared/wsicons.ts.
+export type Workspace = { id: string; name: string; icon?: string }
 
 export const MAIN = 'main'
 // The workspace that the first start makes for the sessions in ~/Desktop/Lessons
@@ -20,7 +21,8 @@ export function cleanWorkspaces(list: unknown): Workspace[] {
     if (!w || typeof w !== 'object') continue
     const id = String((w as any).id ?? '').trim(), name = String((w as any).name ?? '').trim().slice(0, 60)
     if (!id || out.some((x) => x.id === id)) continue
-    out.push({ id, name: name || (id === MAIN ? 'main' : 'Workspace') })
+    const icon = typeof (w as any).icon === 'string' && /^[a-z0-9-]{1,40}$/.test((w as any).icon) ? (w as any).icon as string : undefined
+    out.push({ id, name: name || (id === MAIN ? 'main' : 'Workspace'), ...(icon ? { icon } : {}) })
   }
   if (!out.some((w) => w.id === MAIN)) out.unshift(MAIN_WS)
   return out

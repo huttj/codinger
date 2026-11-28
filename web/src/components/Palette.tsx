@@ -11,9 +11,9 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
-import type { Event, SessionMeta, Task } from '../../../shared/types.ts'
+import type { Event, HistoryItem, SessionMeta, Task } from '../../../shared/types.ts'
 import type { Artifact } from '../../../shared/artifacts.ts'
-import { artifactsBase, changed, here, labelOf, localId, machineOf, media, select, showArchive, state, useStore } from '../store.ts'
+import { api, artifactsBase, changed, currentMachine, currentWorkspace, globalId, here, labelOf, localId, machineOf, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
 import { fatigue, holdKeyboard, timeAgo } from '../util.ts'
 import { onCircle } from '../../../shared/circle.ts'
 import { Mascot } from './Mascot.tsx'
@@ -38,6 +38,8 @@ type Folder = { cwd: string; machine: string; count: number; last: number }
 // why: the field a query matched when the row does not show it ("Last reply: …"), shown in its place.
 type Row = { key: string; why?: string } & (
   | { kind: 'sessions'; s: SessionMeta }
+  // A Claude Code conversation that is not in Codinger (one from a terminal): a pick brings it in.
+  | { kind: 'history'; h: HistoryItem; machine: string }
   | { kind: 'artifacts'; a: Artifact }
   | { kind: 'tasks'; t: Task }
   | { kind: 'files'; path: string }
@@ -164,6 +166,16 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
     return () => { gone = true; clearTimeout(t) }
   }, [query, sel?.id])
 
+  // Claude Code's conversations on the current machine that are not in Codinger (run in a
+  // terminal): with the sessions, tagged "Terminal".
+  const [history, setHistory] = useState<{ items: HistoryItem[]; machine: string } | null>(null)
+  useEffect(() => {
+    const machine = currentMachine()
+    let gone = false
+    void fetch(urlOf('/api/history', machine)).then((r) => r.ok ? r.json() : []).then((items: HistoryItem[]) => { if (!gone) setHistory({ items: items.filter((h) => !h.codingerId), machine }) }).catch(() => {})
+    return () => { gone = true }
+  }, [])
+
   const rows = useMemo(() => {
     const workers = st.sessions.filter((s) => s.kind === 'worker')
     const byId = new Map(workers.map((s) => [s.id, s]))
@@ -198,14 +210,22 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       ['Sessions', titles(f.sids)],
     ])
     const files = !sel ? [] : query ? found ?? [] : recentFiles(st.events[sel.id] ?? [])
+    const terminal = ranked(history?.items ?? [], query, best, (h) => [['', h.title], ['', h.cwd], ['First prompt', h.firstPrompt], ['Last prompt', h.lastPrompt]])
+    // Codinger's sessions and the terminal ones together, the most recent first (best matches: Codinger's first).
+    const when = (r: Row) => r.kind === 'sessions' ? r.s.lastActivity : r.kind === 'history' ? r.h.mtime : 0
+    const both = [
+      ...sessions.map(({ x: s, why }): Row => ({ kind: 'sessions', key: s.id, s, why })),
+      ...terminal.map(({ x: h, why }): Row => ({ kind: 'history', key: `h:${h.id}`, h, machine: history!.machine, why })),
+    ]
+    if (!best || !query) both.sort((a, b) => when(b) - when(a))
     return {
-      sessions: sessions.map(({ x: s, why }): Row => ({ kind: 'sessions', key: s.id, s, why })),
+      sessions: both,
       artifacts: artifacts.map(({ x: a, why }): Row => ({ kind: 'artifacts', key: a.name, a, why })),
       tasks: tasks.map(({ x: t, why }): Row => ({ kind: 'tasks', key: t.id, t, why })),
       files: files.map((p): Row => ({ kind: 'files', key: p, path: p })),
       folders: folders.map(({ x: f, why }): Row => ({ kind: 'folders', key: `${f.machine}\n${f.cwd}`, f, why })),
     }
-  }, [st.sessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id])
+  }, [st.sessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, history])
   // The rows of a tab, in the order the keys move through them.
   const rowsOf = (t: Tab): Row[] => t === 'all' ? TABS.slice(1).flatMap((x) => rows[x.id as Exclude<Tab, 'all'>].slice(0, ALL_MAX)) : rows[t]
   const list = rowsOf(tab)
@@ -217,6 +237,14 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       // An archived session shows with the archived list beside it, so the sidebar marks it.
       if (!!r.s.archived !== state.showArchived) showArchive(!!r.s.archived)
       select(r.s.id)
+    } else if (r.kind === 'history') {
+      // Into Codinger with its transcript, in the workspace on view.
+      const ws = currentWorkspace().id
+      void api<SessionMeta>(`/api/history/${r.h.id}/resume`, 'POST', undefined, r.machine).then(async (m) => {
+        const id = globalId(r.machine, m.id)
+        if (ws !== 'main') await api(`/api/sessions/${id}`, 'PATCH', { workspace: ws })
+        select(id)
+      })
     } else if (r.kind === 'artifacts') openArtifact(r.a.name)
     else if (r.kind === 'tasks') onTask(r.t.id)
     else if (r.kind === 'files' && sel) {
@@ -392,6 +420,13 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
           <Mascot status={r.s.status} look={r.s.look} fatigue={fatigue(r.s.context.used, r.s.context.window)} size={20} child={!!r.s.parentId} starred={r.s.starred} />
           <span className="pal-main"><span className="pal-title">{r.s.title}</span>{sub(r, ltr(home(r.s.cwd)))}</span>
           <span className="pal-meta">{r.s.archived && <span className="pal-tag">Archived</span>}{timeAgo(r.s.lastActivity)}</span>
+        </button>
+      )
+      case 'history': return (
+        <button {...props}>
+          <span className="pal-icon"><TerminalIcon size={15} /></span>
+          <span className="pal-main"><span className="pal-title">{r.h.title}</span>{sub(r, ltr(home(r.h.cwd)))}</span>
+          <span className="pal-meta"><span className="pal-tag">Terminal</span>{timeAgo(r.h.mtime)}</span>
         </button>
       )
       case 'artifacts': return (

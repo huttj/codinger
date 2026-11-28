@@ -15,7 +15,7 @@
 // transcripts, and a CSV of the whole ledger for an audit somewhere else.
 
 import { Fragment, useEffect, useState } from 'react'
-import { api, changed, currentMachine, localId, machineOf, state, useStore, workspaces, wsOf } from '../store.ts'
+import { api, changed, currentMachine, localId, machineOf, state, useStore, wsOf } from '../store.ts'
 import { ChartHead, LineChart, MeasurePick, OTHER, SLOTS, dollars, useMeasure, useView, type Line, type Measure, type Totals, util } from './CostChart.tsx'
 import { cents, daysAgo, daysIn as dayList, fmtDay, money, today } from '../../../shared/costs.ts'
 import { addTok, noTok, tokIn, type Ledger, type Tok, type UsageConv, type UsageReply } from '../../../shared/usage.ts'
@@ -65,23 +65,22 @@ export function dayTotals(u: UsageReply | null) {
   return out
 }
 
-// By workspace: what each conversation spent, under the workspace of its Codinger session (as it
-// is now). A conversation from outside Codinger, or of a session that is gone, is under OUTSIDE.
-// The ledger has dollars by day for each conversation, not tokens.
-type By = 'worked' | 'ran' | 'workspace'
-const OUTSIDE = '-'
+// One workspace (the Costs page's filter, CostPanel.tsx): the work of the conversations whose Codinger
+// session is in it now, by day and folder. A conversation from outside Codinger, or of a session
+// that is gone, is in no workspace. The ledger has dollars by day for each conversation, not tokens.
+type By = 'worked' | 'ran'
 // own: the ledger of the machine the page asks (its sessions are on the current machine).
 function convWs(l: Ledger, c: UsageConv, own: boolean) {
   const s = c.codinger ? state.sessions.find((x) => localId(x.id) === c.codinger && (machineOf(x.id) === l.machine || (own && machineOf(x.id) === currentMachine()))) : undefined
-  return s ? wsOf(s) : OUTSIDE
+  return s ? wsOf(s) : null
 }
-function byWorkspace(l: Ledger, own: boolean): Record<string, Record<string, Tok>> {
+function inWorkspace(l: Ledger, own: boolean, ws: string, by: By): Record<string, Record<string, Tok>> {
   const out: Record<string, Record<string, Tok>> = {}
   for (const c of l.convs) {
-    const ws = convWs(l, c, own)
-    for (const [d, x] of Object.entries(c.spend)) for (const n of Object.values(x)) {
+    if (convWs(l, c, own) !== ws) continue
+    for (const [d, x] of Object.entries(c.spend)) for (const [p, n] of Object.entries(x)) {
       const day = out[d] ??= {}
-      const t = day[ws] ??= noTok()
+      const t = day[by === 'ran' ? c.home : p] ??= noTok()
       t.usd += n
     }
   }
@@ -94,7 +93,8 @@ type Pick = { p: string; slot: number }
 const PICKS = 'codinger.costFolders'
 
 // price: what you pay a month. weekCeil: a full week of your plan, in dollars of API work.
-export function UsageAudit({ price, weekCeil }: { price: number | null; weekCeil: number | null }) {
+// ws: the workspace the page shows, or 'all'.
+export function UsageAudit({ price, weekCeil, ws = 'all' }: { price: number | null; weekCeil: number | null; ws?: string }) {
   const u = useUsage()
   const [on, setOn] = useState<string>('all')
   const [span, setSpan] = useState<Span>('30')
@@ -116,12 +116,10 @@ export function UsageAudit({ price, weekCeil }: { price: number | null; weekCeil
   if (to > today()) to = today()
   const inSpan = (d: string) => d >= from && d <= to
   // A ledger's work by day and folder, or by day and workspace.
-  const wsBooks = by === 'workspace' ? new Map(shown.map((l) => [l, byWorkspace(l, l === u)])) : null
-  const book = (l: Ledger) => wsBooks ? wsBooks.get(l)! : l[by as 'worked' | 'ran']
-  const wsName = (id: string) => id === OUTSIDE ? 'Outside Codinger sessions' : workspaces().find((w) => w.id === id)?.name ?? id
-  const label = (p: string) => wsBooks ? wsName(p) : home(p)
-  const short = (p: string) => wsBooks ? wsName(p) : base(p)
-  const noun = wsBooks ? 'workspaces' : 'folders'
+  const wsBooks = ws !== 'all' ? new Map(shown.map((l) => [l, inWorkspace(l, l === u, ws, by)])) : null
+  const book = (l: Ledger) => wsBooks ? wsBooks.get(l)! : l[by]
+  const label = home, short = base
+  const noun = 'folders'
   // Tokens by folder in the span.
   const folders = new Map<string, Tok>()
   for (const l of shown) for (const [d, x] of Object.entries(book(l))) if (inSpan(d)) for (const [p, t] of Object.entries(x)) addTok(folders.get(p) ?? (folders.set(p, noTok()), folders.get(p)!), t)
@@ -133,11 +131,8 @@ export function UsageAudit({ price, weekCeil }: { price: number | null; weekCeil
   const convsOf = (folder: string) => shown.flatMap((l) => l.convs.map((c) => {
     let usd = 0
     for (const [d, x] of Object.entries(c.spend)) if (inSpan(d)) for (const [p, n] of Object.entries(x)) if (by === 'ran' ? c.home === folder : p === folder) usd += n
-    // By workspace: all it spent in the span, if it is in that workspace.
-    if (wsBooks) {
-      usd = 0
-      if (convWs(l, c, l === u) === folder) for (const [d, x] of Object.entries(c.spend)) if (inSpan(d)) for (const n of Object.values(x)) usd += n
-    }
+    // One workspace: only its conversations.
+    if (wsBooks && convWs(l, c, l === u) !== ws) usd = 0
     return { c, usd, machine: l === u ? null : l.label ?? l.machine }
   })).filter((x) => x.usd >= 0.005).sort((a, b) => b.usd - a.usd)
 
@@ -155,8 +150,7 @@ export function UsageAudit({ price, weekCeil }: { price: number | null; weekCeil
 
   // The graph: each day of the span, for the folders you pick and the rest together.
   const dayKeys = from <= to ? dayList(from, to) : []
-  // By workspace, the folders you picked do not apply: the top 3 workspaces.
-  const chosen = (!wsBooks && picks) || rows.slice(0, 3).map(([p], slot) => ({ p, slot }))
+  const chosen = picks ?? rows.slice(0, 3).map(([p], slot) => ({ p, slot }))
   const picked = new Set(chosen.map((c) => c.p))
   const add = (p: string) => {
     setQ('')
@@ -170,7 +164,7 @@ export function UsageAudit({ price, weekCeil }: { price: number | null; weekCeil
   const daily = (pick: (p: string) => boolean) => dayKeys.map((d) => { let s = 0; for (const l of shown) for (const [p, t] of Object.entries(book(l)[d] ?? {})) if (pick(p)) s += of(t); return s })
   // Plan usage: dollars of your plan, and their share of what you pay for a day.
   const fmt = m === 'tokens' ? count : m === 'used' ? (v: number) => `${money(v)} (${util(v / (price! * 12 / 365) * 100)} utilization)` : money
-  const lines: Line[] = chosen.map(({ p, slot }) => ({ key: p, label: label(p), short: short(p), color: SLOTS[slot], values: daily((x) => x === p), remove: wsBooks ? undefined : () => savePicks(chosen.filter((c) => c.p !== p)) }))
+  const lines: Line[] = chosen.map(({ p, slot }) => ({ key: p, label: label(p), short: short(p), color: SLOTS[slot], values: daily((x) => x === p), remove: () => savePicks(chosen.filter((c) => c.p !== p)) }))
   if (rows.some(([p]) => !picked.has(p))) lines.push({ key: '', label: `Other ${noun}`, color: OTHER, values: daily((x) => !picked.has(x)) })
   const rest = rows.filter(([p]) => !picked.has(p))
   const typed = (v: string) => rest.find(([p]) => label(p).toLowerCase().includes(v.toLowerCase()))
@@ -178,7 +172,7 @@ export function UsageAudit({ price, weekCeil }: { price: number | null; weekCeil
   // Use outside Claude Code, in dollars of API work: each product's share of the
   // weekly limit in the span, at what a full week is worth. All machines share it.
   const outside: { key: string; name: string; usd: number }[] = []
-  if (weekCeil && on === 'all') {
+  if (weekCeil && on === 'all' && !wsBooks) {
     const share: Record<string, number> = {}
     for (const [d, x] of Object.entries(u.surfaces.days)) if (inSpan(d)) for (const [k, n] of Object.entries(x)) if (k !== 'claude_code') share[k] = (share[k] ?? 0) + n
     for (const [k, n] of Object.entries(share)) if (n > 0) outside.push({ key: k, name: u.surfaces.names[k] ?? k, usd: n * weekCeil })
@@ -192,10 +186,9 @@ export function UsageAudit({ price, weekCeil }: { price: number | null; weekCeil
         API work in
         <select value={span} onChange={(e) => setSpan(e.target.value as Span)}>{SPANS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         by
-        <select value={by} data-pid="usage-by" onChange={(e) => { setBy(e.target.value as By); setOpen(null) }}>
+        <select value={by} onChange={(e) => { setBy(e.target.value as By); setOpen(null) }}>
           <option value="worked">the project it worked on</option>
           <option value="ran">the folder the conversation ran in</option>
-          <option value="workspace">the workspace of the session</option>
         </select>
         {u.others.length > 0 && <>on
           <select value={on} onChange={(e) => { setOn(e.target.value); setOpen(null) }}>
@@ -215,16 +208,16 @@ export function UsageAudit({ price, weekCeil }: { price: number | null; weekCeil
         <LineChart key={m} x={dayKeys.map(fmtDay)} lines={lines} fmt={fmt} tick={m === 'tokens' ? count : dollars}
           extra={(i) => <div className="muted">{fmt(lines.reduce((s, l) => s + (l.values[i] ?? 0), 0))} in all {noun}</div>}
           more={<>
-            {!wsBooks && chosen.length < SLOTS.length && rest.length > 0 && <span className="lc-add">
-              <input list="usage-folders" placeholder={wsBooks ? 'Add a workspace' : 'Add a folder'} value={q} onChange={(e) => { const hit = rest.find(([p]) => label(p) === e.target.value); if (hit) add(hit[0]); else setQ(e.target.value) }}
+            {chosen.length < SLOTS.length && rest.length > 0 && <span className="lc-add">
+              <input list="usage-folders" placeholder="Add a folder" value={q} onChange={(e) => { const hit = rest.find(([p]) => label(p) === e.target.value); if (hit) add(hit[0]); else setQ(e.target.value) }}
                 onKeyDown={(e) => { if (e.key === 'Enter' && q) { const hit = typed(q); if (hit) add(hit[0]) } }} />
               <datalist id="usage-folders">{rest.map(([p]) => <option key={p} value={label(p)} />)}</datalist>
             </span>}
-            {picks && !wsBooks && <button className="link" onClick={() => savePicks(null)}>Show the top 3</button>}
+            {picks && <button className="link" onClick={() => savePicks(null)}>Show the top 3</button>}
           </>} />
         <p className="cost-line"><b>All {noun}: {money(total)}</b>{etc != null && <> · ETC {fee(total, etc)}</>}{itc != null && <> · ITC {fee(total, itc)}</>}{outside.map((o) => <span key={o.key} className="muted"> · Outside Claude Code: {o.name}, {money(o.usd)}</span>)}</p>
       </> : <table className="mcp-table cost-table usage-table">
-        <thead><tr><th>{wsBooks ? 'Workspace' : 'Folder'}</th><th>API work</th><th>ETC</th><th>ITC</th><th>Utilization</th><th>Share</th><th>Tokens in</th><th>Tokens out</th></tr></thead>
+        <thead><tr><th>Folder</th><th>API work</th><th>ETC</th><th>ITC</th><th>Utilization</th><th>Share</th><th>Tokens in</th><th>Tokens out</th></tr></thead>
         <tbody>{(hidden.length ? rows.slice(0, FEW) : rows).map(([p, t]) => <Fragment key={p}>
           <tr className="usage-row" onClick={() => setOpen(open === p ? null : p)}>
             <td className="usage-folder"><span className="usage-caret">{open === p ? '▾' : '▸'}</span>{label(p)}</td>
@@ -232,7 +225,7 @@ export function UsageAudit({ price, weekCeil }: { price: number | null; weekCeil
             <td>{!total ? '–' : t.usd / total < 0.005 ? '<1%' : `${Math.round(t.usd / total * 100)}%`}</td>
             <td>{wsBooks ? '–' : count(tokIn(t))}</td><td>{wsBooks ? '–' : count(t.out)}</td>
           </tr>
-          {open === p && <tr className="usage-convs"><td colSpan={8}><Convs list={convsOf(p)} by={by === 'workspace' ? 'ran' : by} folder={p} rate={rate} /></td></tr>}
+          {open === p && <tr className="usage-convs"><td colSpan={8}><Convs list={convsOf(p)} by={by} folder={p} rate={rate} /></td></tr>}
         </Fragment>)}
           {hidden.length > 0 && <tr className="usage-row usage-more" onClick={() => setMore(true)}>
             <td><span className="usage-caret">▸</span>{hidden.length} more {noun}</td><td>{money(hiddenUsd)}</td><td>{fee(hiddenUsd, etc)}</td><td>{fee(hiddenUsd, itc)}</td><td>{used(hiddenUsd)}</td>
@@ -251,6 +244,7 @@ export function UsageAudit({ price, weekCeil }: { price: number | null; weekCeil
       <p className="muted cost-note">
         "The project it worked on" follows the files that the tools read or change. A call with no files counts for the last project the conversation worked on.
         Tokens in include the tokens read from the cache.
+        {wsBooks && <> With one workspace, the numbers count the conversations of the sessions in it now, in dollars only: the ledger has no tokens for each conversation.</>}
         ETC (effective token cost) is what the work cost you: your plan's price over these days, shared out over all the API work in them.
         ITC (ideal token cost) is what it would cost you if you used all of your plan's weekly limit.
         Utilization is how much of your plan the work used: its ITC as a percent of what your plan cost for these days.

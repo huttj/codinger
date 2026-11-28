@@ -4,11 +4,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { SessionMeta } from '../../../shared/types.ts'
-import { MAIN, type Workspace } from '../../../shared/workspaces.ts'
+import { LESSONS, MAIN, type Workspace } from '../../../shared/workspaces.ts'
+import { WS_ICON_NAMES, WsIcon } from './WorkspaceIcons.tsx'
 import { changed, latestIn, currentWorkspace, moveToWorkspace, saveWorkspaces, state, useStore, workspaces, wsOf } from '../store.ts'
 import { NEEDS_YOU } from '../favicon.tsx'
 import { useEscape } from '../escape.ts'
-import { CheckIcon, ChevronIcon, XIcon } from './Icons.tsx'
+import { ChevronIcon, OpenIcon, PencilIcon, TrashIcon } from './Icons.tsx'
 
 // The sessions in a workspace that wait on you, as the tab's icon counts them.
 function needs(sessions: SessionMeta[], ws: string) {
@@ -61,6 +62,9 @@ export function sendItems(s: SessionMeta): { label: string; run(): void }[] {
 
 // ---- the selector -------------------------------------------------------------------
 
+// A workspace's icon: the one you chose, else one for main and Lessons, else layers.
+export const iconOf = (w: Workspace) => w.icon ?? (w.id === MAIN ? 'house' : w.id === LESSONS ? 'graduation-cap' : 'layers')
+
 export function WorkspaceSelect() {
   const st = useStore()
   const [open, setOpen] = useState(false)
@@ -76,14 +80,12 @@ export function WorkspaceSelect() {
   }, [open])
   const list = workspaces()
   const cur = currentWorkspace()
-  // A red dot on the button: a session in another workspace waits on you.
-  const elsewhere = list.some((w) => w.id !== cur.id && needs(st.sessions, w.id) > 0)
   const shown = open || dragOpen
   return (
     <div className="ws-select" ref={box}>
       <button className={`ws-button${shown ? ' on' : ''}`} data-pid="workspace-select" aria-haspopup="listbox" aria-expanded={shown} onClick={() => setOpen(!open)}>
+        <WsIcon name={iconOf(cur)} size={15} />
         <span className="ws-name">{cur.name}</span>
-        {elsewhere && <span className="ws-dot" />}
         <ChevronIcon size={11} className="ws-chevron" />
       </button>
       {shown && (
@@ -91,9 +93,9 @@ export function WorkspaceSelect() {
           {list.map((w) => {
             const n = needs(st.sessions, w.id)
             return (
-              <button key={w.id} role="option" aria-selected={w.id === cur.id} data-ws-drop={w.id} className={`menu-check${dragOver === w.id ? ' drop' : ''}`}
+              <button key={w.id} role="option" aria-selected={w.id === cur.id} data-ws-drop={w.id} className={`${w.id === cur.id ? 'on' : ''}${dragOver === w.id ? ' drop' : ''}`}
                 onClick={() => { setOpen(false); switchWorkspace(w.id) }}>
-                <span>{w.id === cur.id && <CheckIcon size={13} />}</span>
+                <WsIcon name={iconOf(w)} size={15} />
                 <span className="ws-item-name">{w.name}</span>
                 {n > 0 && <span className="need-badge">{Math.min(n, 99)}</span>}
               </button>
@@ -101,7 +103,9 @@ export function WorkspaceSelect() {
           })}
           {!dragOpen && <>
             <hr />
-            <button className="ws-manage" data-pid="workspace-manage" onClick={() => { setOpen(false); setManage(true) }}>Manage workspaces…</button>
+            <button className="ws-manage" data-pid="workspace-manage" onClick={() => { setOpen(false); setManage(true) }}>
+              <span className="ws-item-name">Manage workspaces</span><OpenIcon size={13} />
+            </button>
           </>}
         </div>
       )}
@@ -111,8 +115,9 @@ export function WorkspaceSelect() {
 }
 
 // ---- the Manage dialog --------------------------------------------------------------
-// Add a workspace, rename one, drag one up or down by its handle, or remove one (not main):
-// its sessions, groups and artifacts go to main. Each change goes to all your machines at once.
+// Add a workspace, rename one, give it an icon, drag one up or down by its handle, or remove
+// one (not main): its sessions, groups and artifacts go to the workspace you pick. Each change
+// goes to all your machines at once.
 
 const newId = () => Math.random().toString(36).slice(2, 10)
 
@@ -121,6 +126,9 @@ function WorkspacesDialog({ onClose }: { onClose(): void }) {
   const st = useStore()
   const list = workspaces()
   const [naming, setNaming] = useState<string | null>(null)
+  const [picking, setPicking] = useState<string | null>(null)
+  // A workspace you asked to remove, and where its sessions go.
+  const [removing, setRemoving] = useState<{ id: string; to: string } | null>(null)
   const [drag, setDrag] = useState<{ id: string; dy: number; to: number } | null>(null)
   const rows = useRef<HTMLDivElement>(null)
   const save = saveWorkspaces
@@ -133,10 +141,12 @@ function WorkspacesDialog({ onClose }: { onClose(): void }) {
     setNaming(null)
     if (name.trim() && name.trim() !== w.name) save(list.map((x) => x.id === w.id ? { ...x, name: name.trim() } : x))
   }
+  const setIcon = (w: Workspace, icon: string) => { setPicking(null); save(list.map((x) => x.id === w.id ? { ...x, icon } : x)) }
+  const count = (id: string) => st.sessions.filter((s) => s.kind === 'worker' && wsOf(s) === id).length
   const remove = (w: Workspace) => {
-    const n = st.sessions.filter((s) => s.kind === 'worker' && wsOf(s) === w.id).length
-    if (n && !confirm(`Remove the workspace "${w.name}"? Its ${n} ${n === 1 ? 'session goes' : 'sessions go'} to "${list.find((x) => x.id === MAIN)?.name}".`)) return
-    save(list.filter((x) => x.id !== w.id))
+    // A workspace with nothing in it goes at once; else you pick where its sessions go.
+    if (!count(w.id)) save(list.filter((x) => x.id !== w.id))
+    else setRemoving({ id: w.id, to: MAIN })
   }
   // Press the handle and move up or down: the row follows the pointer, and letting go puts it there.
   const grab = (e: React.PointerEvent, id: string) => {
@@ -187,17 +197,39 @@ function WorkspacesDialog({ onClose }: { onClose(): void }) {
           {list.map((w, i) => {
             const n = st.sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === w.id).length
             const dy = shiftOf(i)
+            const out = removing?.id === w.id ? removing : null
             return (
-              <div key={w.id} className={`ws-row${drag?.id === w.id ? ' dragged' : drag ? ' sliding' : ''}`} style={dy ? { transform: `translateY(${dy}px)` } : undefined}>
-                <span className="ws-handle" role="button" aria-label={`Move ${w.name}`} onPointerDown={(e) => grab(e, w.id)}>⋮⋮</span>
-                {naming === w.id
-                  ? <NameInput name={w.name} onDone={(name) => rename(w, name)} />
-                  : <span className="ws-row-name" onDoubleClick={() => setNaming(w.id)}>{w.name}</span>}
-                <span className="muted ws-row-n">{n} {n === 1 ? 'session' : 'sessions'}</span>
-                {naming !== w.id && <button type="button" className="link" onClick={() => setNaming(w.id)}>Rename</button>}
-                {w.id !== MAIN
-                  ? <button type="button" className="icon-btn" aria-label={`Remove ${w.name}`} onClick={() => remove(w)}><XIcon size={13} /></button>
-                  : <span className="ws-row-pad" />}
+              <div key={w.id} className={`ws-row${drag?.id === w.id ? ' dragged' : drag ? ' sliding' : ''}${out ? ' removing' : ''}`} style={dy ? { transform: `translateY(${dy}px)` } : undefined}>
+                <div className="ws-row-line">
+                  <span className="ws-handle" role="button" aria-label={`Move ${w.name}`} onPointerDown={(e) => grab(e, w.id)}>⋮⋮</span>
+                  <button type="button" className={`icon-btn ws-icon-btn${picking === w.id ? ' on' : ''}`} aria-label={`Icon of ${w.name}`} data-pid="workspace-icon" onClick={() => setPicking(picking === w.id ? null : w.id)}><WsIcon name={iconOf(w)} size={16} /></button>
+                  {naming === w.id
+                    ? <NameInput name={w.name} onDone={(name) => rename(w, name)} />
+                    : <span className="ws-row-name" onDoubleClick={() => setNaming(w.id)}>{w.name}</span>}
+                  <span className="muted ws-row-n">{n} {n === 1 ? 'session' : 'sessions'}</span>
+                  {naming !== w.id && <button type="button" className="icon-btn" aria-label={`Rename ${w.name}`} onClick={() => setNaming(w.id)}><PencilIcon size={13} /></button>}
+                  {w.id !== MAIN
+                    ? <button type="button" className="icon-btn" aria-label={`Remove ${w.name}`} onClick={() => remove(w)}><TrashIcon size={13} /></button>
+                    : <span className="ws-row-pad" />}
+                </div>
+                {picking === w.id && (
+                  <div className="ws-icons" role="listbox" aria-label="Icons">
+                    {WS_ICON_NAMES.map((name) => (
+                      <button key={name} type="button" role="option" aria-selected={iconOf(w) === name} aria-label={name} className={`icon-btn${iconOf(w) === name ? ' on' : ''}`} onClick={() => setIcon(w, name)}><WsIcon name={name} size={16} /></button>
+                    ))}
+                  </div>
+                )}
+                {out && (
+                  <div className="ws-remove">
+                    <span>Move its {count(w.id)} {count(w.id) === 1 ? 'session' : 'sessions'}, groups and artifacts to</span>
+                    <select value={out.to} data-pid="workspace-remove-to" onChange={(e) => setRemoving({ ...out, to: e.target.value })}>
+                      {list.filter((x) => x.id !== w.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    </select>
+                    <span className="grow" />
+                    <button type="button" onClick={() => setRemoving(null)}>Cancel</button>
+                    <button type="button" className="danger" onClick={() => { setRemoving(null); save(list.filter((x) => x.id !== w.id), { [w.id]: out.to }) }}>Remove</button>
+                  </div>
+                )}
               </div>
             )
           })}

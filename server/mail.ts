@@ -6,7 +6,7 @@
 // when the child goes idle after work the parent sent it. A child's message to its parent waits for the child's next tool call: if
 // its turn ends first, the parent gets one message that says so, and no separate idle note. Past MAX_RUN messages in a row from one sender, with no word from you in
 // either session, a message waits for your OK. A message to a session in another workspace
-// waits for your yes or no, as one to an archived session does.
+// waits for your yes or no, as one to an archived session does, except between a parent and its children.
 
 import { randomUUID } from 'node:crypto'
 import type { Mail, Part, PermissionMode, SessionMeta } from '../shared/types.ts'
@@ -50,7 +50,8 @@ const workers = () => [...ctx.sessions.values()].map((s) => s.meta).filter((m) =
 const childrenOf = (id: string) => workers().filter((m) => m.parentId === id)
 // Codinger's own words, not a message that a session wrote.
 const isNote = (m: Pick<Mail, 'idle' | 'decided'>) => !!(m.idle || m.decided)
-const apart = (a: SessionMeta, b: SessionMeta) => ctx.workspace(a).id !== ctx.workspace(b).id
+// In other workspaces, and not parent and child: a message between them needs your OK.
+const apart = (a: SessionMeta, b: SessionMeta) => ctx.workspace(a).id !== ctx.workspace(b).id && !relation(a, b)
 
 // What b is to a.
 function relation(a: SessionMeta, b: SessionMeta): 'parent' | 'child' | null {
@@ -268,7 +269,7 @@ export function mailTools(id: string): Tool[] {
     },
     {
       name: 'send_message',
-      description: 'Send a message to another session. It goes in at once if the session is between turns, or when its turn ends. A session with an item marked critical for the user takes nothing before the user\'s next message there: yours goes in with it. Any session takes your messages, unless it closed its inbox with set_inbox (see list_sessions); your parent and your children always do. A message to your archived child waits for the user\'s OK: after a yes it takes the child out of the archive, and after a no you hear that it did not go. A message to a session in another workspace also waits for the user\'s OK. To answer a message you got, use reply.',
+      description: 'Send a message to another session. It goes in at once if the session is between turns, or when its turn ends. A session with an item marked critical for the user takes nothing before the user\'s next message there: yours goes in with it. Any session takes your messages, unless it closed its inbox with set_inbox (see list_sessions); your parent and your children always do. A message to your archived child waits for the user\'s OK: after a yes it takes the child out of the archive, and after a no you hear that it did not go. A message to a session in another workspace (not your parent or your child) also waits for the user\'s OK. To answer a message you got, use reply.',
       inputSchema: { type: 'object', required: ['to', 'message'], properties: { to: { type: 'string', description: 'The session id' }, message: { type: 'string' } } },
       run: ({ to, message }) => {
         const m = me().meta, s = session(to)

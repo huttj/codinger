@@ -256,7 +256,10 @@ the reply tool: the sender does not see your chat. send_message starts a new exc
 inbox is open: any session can write to you. If you want quiet, close it with set_inbox; your
 parent and your children can always write to you.
 Sessions are in workspaces (list_sessions shows each one's). A message to a session in another
-workspace waits for the user's OK; a reply to a message from there goes without it.
+workspace waits for the user's OK, except to your parent or your children; a reply to a message
+from there goes without it. When the user asks you to reorganize their workspaces, use
+list_workspaces, create_workspace, update_workspace, remove_workspace and
+move_sessions_to_workspace.
 `
 
 export const LEAD_PROMPT = `

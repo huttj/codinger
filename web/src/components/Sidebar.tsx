@@ -210,7 +210,7 @@ export function Sidebar({ width }: { width: number }) {
     <aside className="sidebar" style={{ width }}>
       <div className="side-actions">
         <WorkspaceSelect />
-        <button className="primary" onClick={() => setNewIn({ cwd: '', machine: tab === 'local' ? LOCAL : others[0]?.name })}>+ New<span className="new-word"> session</span></button>
+        <button className="primary" onClick={() => setNewIn({ cwd: '', machine: tab === 'local' ? LOCAL : others[0]?.name })}>+ New</button>
         {/* Opens the palette (Palette.tsx), as ⌘K does: the way in on a phone. */}
         <button className="icon-btn side-search" aria-label="Search" data-tip="Search (⌘K)" onClick={() => window.dispatchEvent(new Event('codinger:palette'))}><SearchIcon size={16} /></button>
         {/* Only on a phone, where the sidebar covers the page: its close button. A lost connection shows as a banner (main.tsx: Offline). */}
@@ -661,7 +661,8 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
   )
 }
 
-type MenuItem = { label: string; run(): unknown } | 'line' | { head: string }
+// sub: a submenu, which opens at the right of its item.
+type MenuItem = { label: string; run(): unknown } | 'line' | { head: string } | { label: string; sub: MenuItem[] }
 type MenuAt = { x: number; y: number; items: MenuItem[] }
 
 // What a right click on a session offers: read or unread, and a group to move it to.
@@ -676,11 +677,14 @@ function rowItems(s: SessionMeta): MenuItem[] {
   const groups = mine.filter((g) => g.id !== s.group)
   const star: MenuItem = { label: s.starred ? 'Remove star' : 'Star', run: () => api(`/api/sessions/${s.id}`, 'PATCH', { starred: !s.starred }) }
   const send = sendItems(s)
-  return [read, star, 'line', { head: 'Move to' },
+  const toGroup: MenuItem[] = [
     ...groups.map((g) => ({ label: g.name, run: () => moveToGroup(s, g.id) })),
     ...(wsOf(s) === currentWorkspace().id ? [{ label: 'New group', run: () => moveToGroup(s, newGroup(machine)) }] : []),
     ...(s.group && mine.some((g) => g.id === s.group) ? [{ label: 'No group', run: () => moveToGroup(s, NONE) }] : []),
-    ...(send.length ? ['line' as const, { head: 'Send to workspace' }, ...send] : []),
+  ]
+  return [read, star, 'line', { head: 'Move to' },
+    ...(toGroup.length ? [{ label: 'Group', sub: toGroup }] : []),
+    ...(send.length ? [{ label: 'Workspace', sub: send }] : []),
   ]
 }
 
@@ -707,11 +711,36 @@ function CtxMenu({ at, onClose }: { at: MenuAt; onClose(): void }) {
     const r = box.current?.getBoundingClientRect()
     if (r) setPos({ left: Math.min(at.x, innerWidth - r.width - 6), top: Math.max(6, Math.min(at.y, innerHeight - r.height - 6)) })
   }, [at])
+  // The open submenu: its item's index, and where it shows (at the item's right, or its left if
+  // there is no room).
+  const [sub, setSub] = useState<{ i: number; left: number; top: number } | null>(null)
+  const subBox = useRef<HTMLDivElement>(null)
+  const openSub = (i: number, el: HTMLElement) => {
+    const r = el.getBoundingClientRect()
+    setSub({ i, left: r.right + 2, top: r.top - 5 })
+  }
+  useEffect(() => {
+    const r = subBox.current?.getBoundingClientRect()
+    if (!r || !sub) return
+    const item = box.current?.querySelectorAll<HTMLElement>('[data-sub]')[0]?.getBoundingClientRect()
+    const left = r.right > innerWidth - 6 && item ? box.current!.getBoundingClientRect().left - r.width - 2 : sub.left
+    const top = Math.max(6, Math.min(sub.top, innerHeight - r.height - 6))
+    if (left !== sub.left || top !== sub.top) setSub({ ...sub, left, top })
+  }, [sub])
+  const items = (list: MenuItem[], nested: boolean) => list.map((x, i) => x === 'line' ? <hr key={i} />
+    : 'head' in x ? <div key={i} className="ctx-head">{x.head}</div>
+    : 'sub' in x ? <button key={i} data-sub className={`ctx-sub-item${sub?.i === i ? ' on' : ''}`}
+        onMouseEnter={(e) => openSub(i, e.currentTarget)} onClick={(e) => openSub(i, e.currentTarget)}>
+        <span>{x.label}</span><ChevronIcon size={11} />
+      </button>
+    : <button key={i} onMouseEnter={nested ? undefined : () => setSub(null)} onClick={() => { onClose(); void x.run() }}>{x.label}</button>)
+  const open = sub && at.items[sub.i]
   return (
     <div className="menu ctx-menu" ref={box} style={pos} onContextMenu={(e) => e.preventDefault()}>
-      {at.items.map((x, i) => x === 'line' ? <hr key={i} />
-        : 'head' in x ? <div key={i} className="ctx-head">{x.head}</div>
-        : <button key={i} onClick={() => { onClose(); void x.run() }}>{x.label}</button>)}
+      {items(at.items, false)}
+      {open && typeof open === 'object' && 'sub' in open && (
+        <div className="menu ctx-menu ctx-sub" ref={subBox} style={{ left: sub.left, top: sub.top }}>{items(open.sub, true)}</div>
+      )}
     </div>
   )
 }

@@ -106,28 +106,37 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .conn { width: 8px; height: 8px; border-radius: 50%; }
 .conn.on { background: var(--ok); } .conn.off { background: var(--bad); }
 .side-actions { padding: 10px; display: flex; gap: 6px; }
-.side-actions button.primary { flex: 1 0 auto; white-space: nowrap; }
-/* In a narrow sidebar the button says only "+ New", so the workspace's name has room. */
-.side-actions { container-type: inline-size; }
-@container (max-width: 300px) { .side-actions .new-word { display: none; } }
-/* The workspace selector (Workspaces.tsx), at the left of New session. */
-.ws-select { position: relative; flex: 0 1 auto; min-width: 0; max-width: 60%; display: flex; }
-.ws-button { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+.side-actions button.primary { flex: none; white-space: nowrap; }
+/* The workspace selector (Workspaces.tsx) takes the room that "+ New" and Search leave. All three are 30px high; Search is square. */
+.side-actions > button, .ws-button { height: 30px; }
+.side-actions > .side-search { flex: none; width: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.ws-select { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+.ws-button { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px; }
 .ws-button.on { border-color: var(--accent); }
-.ws-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-icon { flex: none; }
+.ws-name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-chevron { flex: none; transform: rotate(90deg); color: var(--muted); }
-.ws-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #e5534b; }
-.ws-menu { left: 0; right: auto; width: max-content; min-width: 200px; max-width: 280px; z-index: 40; }
-.ws-menu button.ws-manage { white-space: nowrap; }
-.ws-menu button { border: none; background: none; text-align: left; padding: 6px 10px; border-radius: 5px; font-size: calc(13px * var(--fs, 1)); display: flex; align-items: center; gap: 6px; }
+.ws-menu { left: 0; right: auto; width: max-content; min-width: 100%; max-width: 280px; z-index: 40; }
+.ws-menu button { border: none; background: none; text-align: left; padding: 6px 12px 6px 10px; border-radius: 5px; font-size: calc(13px * var(--fs, 1)); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .ws-menu button:hover { background: rgba(127, 127, 127, .12); }
+/* The workspace on view: an accent fill, not a check. */
+.ws-menu button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .ws-menu button.drop { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
 .ws-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-manage { color: var(--muted); }
+.ws-menu button.ws-manage { color: var(--muted); gap: 16px; }
+.ws-menu button.ws-manage:hover { color: var(--text); }
 .modal.ws-modal { width: min(460px, 92vw); }
 .ws-help { margin: 0; font-size: calc(12.5px * var(--fs, 1)); }
 .ws-rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.ws-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; min-height: 36px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.ws-row { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; min-height: 36px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.ws-row-line { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.ws-icon-btn { color: var(--text); }
+.ws-icon-btn.on, .ws-icons .icon-btn.on { background: var(--accent-soft); color: var(--accent); }
+.ws-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); gap: 2px; padding: 4px 0 2px 22px; }
+.ws-icons .icon-btn { padding: 6px; display: flex; justify-content: center; color: var(--text); }
+.ws-remove { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 0 2px 22px; font-size: calc(12.5px * var(--fs, 1)); }
+.ws-remove .grow { flex: 1; }
+.ws-row.removing { background: color-mix(in srgb, var(--bad) 6%, var(--bg)); }
 .ws-row:last-child { border-bottom: none; }
 .ws-row.sliding { transition: transform .15s; }
 .ws-row.dragged { position: relative; z-index: 2; background: var(--card); box-shadow: 0 4px 14px rgba(0, 0, 0, .2); }
@@ -136,6 +145,8 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .ws-input { flex: 1; min-width: 0; padding: 2px 6px; }
 .ws-row-n { flex: none; font-size: calc(12px * var(--fs, 1)); }
 .ws-row-pad { flex: none; width: 19px; }
+/* The workspace of a session in another one (ArtifactChat.tsx). */
+.ws-tag { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 0 5px; border-radius: 4px; background: rgba(127, 127, 127, .12); }
 .tree { flex: 1; overflow-y: auto; }
 .group { margin-bottom: 8px; }
 .group-head { display: flex; align-items: center; gap: 6px; padding: 4px 12px; font-size: calc(11.5px * var(--fs, 1)); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
@@ -167,6 +178,10 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .side-filter button.on { background: var(--card); color: var(--text); font-weight: 600; }
 .ctx-menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 0; }
 .ctx-head { padding: 4px 10px 2px; color: var(--muted); font-size: calc(11.5px * var(--fs, 1)); }
+.ctx-menu button.ctx-sub-item { display: flex; align-items: center; gap: 18px; }
+.ctx-sub-item > span { flex: 1; }
+.ctx-sub-item.on { background: rgba(127, 127, 127, .12); }
+.ctx-menu.ctx-sub { min-width: 120px; }
 .row { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; border: none; border-radius: 0; background: none; padding: 6px 10px; }
 .row:hover { background: rgba(127, 127, 127, .08); }
 .row.active { background: var(--accent-soft); }
@@ -1437,6 +1452,10 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 /* The session menu (SessionView.tsx): the permission modes, with a check on the one in use. */
 .menu .menu-label { padding: 6px 10px 2px; font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); }
 .head-actions .menu button { white-space: nowrap; }
+.head-actions .menu button.menu-sub { display: flex; align-items: center; gap: 18px; }
+.menu-sub > span { flex: 1; }
+.head-actions .menu button.menu-back { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.menu-back .back { transform: rotate(180deg); }
 .head-actions .menu button.menu-check { display: flex; align-items: center; gap: 6px; }
 .menu-check > span { width: 13px; display: inline-flex; }
 .menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 6px; width: auto; }

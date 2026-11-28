@@ -6,7 +6,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { SessionMeta } from '../../../shared/types.ts'
-import { api, currentWorkspace, here, loadEvents, select, state, useStore } from '../store.ts'
+import { api, currentWorkspace, here, loadEvents, select, state, useStore, workspaces, wsOf } from '../store.ts'
+import { WsIcon } from './WorkspaceIcons.tsx'
+import { iconOf } from './Workspaces.tsx'
 import { timeAgo } from '../util.ts'
 import { OpenIcon, PlusIcon, SendIcon, XIcon } from './Icons.tsx'
 import { Composer } from './SessionView.tsx'
@@ -41,6 +43,9 @@ export function relatedSessions(a: Artifact, sessions: SessionMeta[]): { s: Sess
 export function ArtifactChat({ a, v, onClose }: { a: Artifact; v?: number; onClose(): void }) {
   const st = useStore()
   const related = relatedSessions(a, st.sessions)
+  // A session of another workspace names its workspace.
+  const cur = currentWorkspace().id
+  const elsewhere = (s: SessionMeta) => { const w = wsOf(s); return w === cur ? undefined : workspaces().find((x) => x.id === w) }
   const [sid, setSid] = useState<string>(() => localStorage.getItem(chatKey(a.name)) ?? '')
   useEffect(() => setSid(localStorage.getItem(chatKey(a.name)) ?? ''), [a.name])
   const pick = (id: string) => { setSid(id); if (id) localStorage.setItem(chatKey(a.name), id); else localStorage.removeItem(chatKey(a.name)) }
@@ -71,7 +76,7 @@ export function ArtifactChat({ a, v, onClose }: { a: Artifact; v?: number; onClo
   }
   const choices = [
     { value: '', label: 'New session', sub: 'In the folder of the artifact' },
-    ...related.map(({ s, why }) => ({ value: s.id, label: s.title, sub: [why, timeAgo(s.lastActivity), s.archived && 'archived'].filter(Boolean).join(' · ') })),
+    ...related.map(({ s, why }) => ({ value: s.id, label: s.title, sub: [why, timeAgo(s.lastActivity), s.archived && 'archived', elsewhere(s)?.name].filter(Boolean).join(' · ') })),
   ]
   return <>
     <Splitter width={w} setWidth={setW} min={300} max={900} initial={380} reverse />
@@ -99,7 +104,8 @@ export function ArtifactChat({ a, v, onClose }: { a: Artifact; v?: number; onClo
             <ul>{related.map(({ s, why }) => (
               <li key={s.id}><button onClick={() => pick(s.id)}>
                 <span className="artifact-chat-title">{s.title}</span>
-                <span className="muted small">{[why, timeAgo(s.lastActivity), s.archived && 'archived'].filter(Boolean).join(' · ')}</span>
+                <span className="muted small">{[why, timeAgo(s.lastActivity), s.archived && 'archived'].filter(Boolean).join(' · ')}
+                  {(() => { const w = elsewhere(s); return w && <span className="ws-tag"><WsIcon name={iconOf(w)} size={11} />{w.name}</span> })()}</span>
               </button></li>
             ))}</ul>
           </>}

@@ -4,7 +4,7 @@
 // price and says when a review is ready; Settings has the whole of it.
 
 import { useEffect, useMemo, useState } from 'react'
-import { api, changed, currentMachine, state, useStore } from '../store.ts'
+import { api, changed, currentMachine, state, useStore, workspaces } from '../store.ts'
 import { PLANS, cents, daysAgo, daysIn, fmtDay, lastMonth, lastWeek, money, prevMonth, prevWeek, review, today, totals, weekOf, type CostsReply, type Period } from '../../../shared/costs.ts'
 import { XIcon } from './Icons.tsx'
 import { timeAgo } from '../util.ts'
@@ -94,6 +94,11 @@ export function CostPanel() {
   const [payView, setPayView] = useView('pay')
   const u = useUsage()
   const work = useMemo(() => dayTotals(u), [u])
+  // The workspace the page counts: all of them, or one (Where the work went counts only its sessions).
+  const [ws, setWs] = useState(() => localStorage.getItem('codinger.costWorkspace') ?? 'all')
+  const pickWs = (v: string) => { setWs(v); localStorage.setItem('codinger.costWorkspace', v) }
+  const wsList = workspaces()
+  const wsOn = wsList.some((w) => w.id === ws) ? ws : 'all'
   if (!c) return <div className="muted">{costsErr ? `Codinger could not read the costs of ${currentMachine() || 'this machine'} (${costsErr}). It tries again in 15 seconds.` : 'Reading your usage…'}</div>
   const price = priceOf(c)
   const tier = tierOf(c)
@@ -118,8 +123,19 @@ export function CostPanel() {
   const itc = price != null && weekCeil ? price * 12 / 52 / weekCeil : null
   const tot = (d: string): Totals | undefined => { const w = work.get(d), x = c.days[d]; return w || x ? { usd: x?.usd ?? 0, tin: w?.tin ?? 0, tout: w?.tout ?? 0 } : undefined }
 
+  const wsPick = wsList.length > 1 && (
+    <label className="settings-check cost-ws">
+      Workspace
+      <select value={wsOn} data-pid="cost-workspace" onChange={(e) => pickWs(e.target.value)}>
+        <option value="all">All workspaces</option>
+        {wsList.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+      </select>
+      {wsOn !== 'all' && <span className="muted">Your plan, what you pay and the reviews are for all workspaces.</span>}
+    </label>
+  )
   return (
     <>
+      {wsPick}
       <PriceForm c={c} />
       {c.extra && <div className="cost-line">
         <b>Extra usage:</b> {c.extra.enabled ? 'on' : `off${c.extra.reason === 'out_of_credits' ? ' (no credits)' : c.extra.reason ? ` (${c.extra.reason.replace(/_/g, ' ')})` : ''}`}.
@@ -143,7 +159,7 @@ export function CostPanel() {
         {c.since && <p className="muted cost-note">The record starts on {fmtDay(c.since)}. Claude Code deletes transcripts after 30 days, so Codinger keeps its own record and a copy of the transcripts.</p>}
       </div>}
 
-      <UsageAudit price={price} weekCeil={weekCeil} />
+      <UsageAudit price={price} weekCeil={weekCeil} ws={wsOn} />
 
       <div>
         <h3 className="cost-h">At full utilization</h3>

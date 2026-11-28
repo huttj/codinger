@@ -208,7 +208,7 @@ function ChildrenButton({ m }: { m: SessionMeta }) {
 }
 
 // The menu, or its autopilot panel, or closed.
-type Menu = null | 'list' | 'autopilot'
+type Menu = null | 'list' | 'autopilot' | 'workspace'
 
 // Stop, the permission mode, autopilot, Close and the rest, out of the way behind one button.
 function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Menu; setOpen(v: Menu): void; onPublish(): void }) {
@@ -235,7 +235,7 @@ function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Me
     worker && <button key="autopilot" className={autopilotOn(m) ? 'autopilot-on' : ''} onClick={() => setOpen('autopilot')}>
       {autopilotOn(m) ? `Autopilot · ${budgetLabel(ap!.unit, Math.max(0, ap!.budget - ap!.used))} left` : 'Autopilot'}
     </button>,
-    ...(worker && !m.archived && sendItems(m).length ? [<div key="ws" className="menu-label">Send to workspace</div>, ...sendItems(m).map((x) => <button key={`ws:${x.label}`} onClick={act(x.run)}>{x.label}</button>), <hr key="ws-sep" />] : []),
+    worker && !m.archived && sendItems(m).length > 0 && <button key="ws" className="menu-sub" onClick={() => setOpen('workspace')}><span>Send to workspace</span><ChevronIcon size={11} /></button>,
     worker && <button key="star" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { starred: !m.starred }))}>{m.starred ? 'Remove star' : 'Star'}</button>,
     worker && <button key="publish" onClick={act(onPublish)}>{m.share ? 'Published transcript' : 'Publish transcript'}</button>,
     worker && !m.archived && <button key="close" title="Archive session" onClick={act(() => closeSession(m.id))}>Close</button>,
@@ -302,6 +302,12 @@ function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Me
       <button className={`icon-tall${busy ? ' busy' : ''}`} title="More" onPointerDown={press} onClick={toggle}><MoreIcon size={15} /></button>
       {open === 'list' && <div className="menu">{items}</div>}
       {open === 'autopilot' && <AutopilotPanel m={m} onClose={() => setOpen(null)} />}
+      {/* Send to workspace: the workspaces in place of the menu, with a way back. */}
+      {open === 'workspace' && <div className="menu">
+        <button className="menu-back" onClick={() => setOpen('list')}><ChevronIcon size={11} className="back" /> Send to workspace</button>
+        <hr />
+        {sendItems(m).map((x) => <button key={x.label} onClick={act(x.run)}>{x.label}</button>)}
+      </div>}
     </div>
   )
 }

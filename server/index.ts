@@ -54,7 +54,8 @@ import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
 import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, uncommitted } from './files.ts'
 import { LESSONS, MAIN, cleanWorkspaces, workspaceIn } from '../shared/workspaces.ts'
-import { ARTIFACTS, artifactWorkspaces, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, listArtifacts, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
+import { WS_ICONS, WS_ICON_LIST } from '../shared/wsicons.ts'
+import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, listArtifacts, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import type { ShareOpts } from '../shared/share.ts'
@@ -265,7 +266,7 @@ function launchFor(meta: SessionMeta): () => Launch {
         '--mcp-config', JSON.stringify({ mcpServers: { codinger: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp/${MCP_TOKEN}/look/${meta.id}` } } }),
         // Started with your MCP servers off: only Codinger's, until one is turned on (server/mcpservers.ts).
         ...(meta.mcp ? ['--strict-mcp-config'] : []),
-        '--allowedTools', `mcp__codinger__set_look,mcp__codinger__set_title,mcp__codinger__claim_changes,mcp__codinger__start_task,mcp__codinger__stop_task,mcp__codinger__list_tasks,mcp__codinger__show_artifact,mcp__codinger__show_file,${MAIL_TOOLS.map((t) => `mcp__codinger__${t}`).join(',')}${settings.estimates !== false ? ESTIMATE_TOOLS.map((t) => `,mcp__codinger__${t}`).join('') : ''}${meta.mcp && settings.mcpClaude !== false ? ',mcp__codinger__use_mcp_server' : ''}`,
+        '--allowedTools', `mcp__codinger__set_look,mcp__codinger__set_title,mcp__codinger__claim_changes,mcp__codinger__start_task,mcp__codinger__stop_task,mcp__codinger__list_tasks,mcp__codinger__show_artifact,mcp__codinger__show_file,${MAIL_TOOLS.map((t) => `mcp__codinger__${t}`).join(',')},mcp__codinger__list_workspaces,mcp__codinger__create_workspace,mcp__codinger__update_workspace,mcp__codinger__move_sessions_to_workspace${settings.estimates !== false ? ESTIMATE_TOOLS.map((t) => `,mcp__codinger__${t}`).join('') : ''}${meta.mcp && settings.mcpClaude !== false ? ',mcp__codinger__use_mcp_server' : ''}`,
         // Agents ask with <ask> cards. The permission card cannot send answers to this tool, so an Allow would give the agent no answer.
         '--disallowedTools', 'AskUserQuestion',
         // Artifacts live in one folder for every session (server/artifacts.ts).
@@ -359,6 +360,42 @@ if (!settings.workspaces) {
 // The workspace a session is in: its own, or main if it has none or you removed it.
 const wsOf = (m: SessionMeta | undefined) => workspaceIn(m?.workspace, settings.workspaces ?? [])
 artifactWorkspaces((sid) => wsOf(sessions.get(sid)?.meta))
+// After the list changed: the sessions, groups and artifacts of a workspace that is gone go to
+// the one moveTo names for it, else to main. The caller saves and broadcasts the settings.
+function workspacesRemoved(moveTo: Record<string, unknown>) {
+  const known = new Set((settings.workspaces ?? []).map((w) => w.id))
+  const dest = (ws: string) => { const to = String(moveTo[ws] ?? ''); return known.has(to) && to !== MAIN ? to : undefined }
+  let n = 0
+  for (const x of sessions.values()) if (x.meta.workspace && !known.has(x.meta.workspace)) {
+    const to = dest(x.meta.workspace)
+    if (to) x.meta.workspace = to; else delete x.meta.workspace
+    n++
+  }
+  if (settings.groups?.some((g) => g.workspace && !known.has(g.workspace))) settings = { ...settings, groups: settings.groups.map(({ workspace, ...g }) => {
+    const to = workspace && !known.has(workspace) ? dest(workspace) : workspace
+    return { ...g, ...(to ? { workspace: to } : {}) }
+  }) }
+  for (const [from, to] of Object.entries(moveTo)) if (!known.has(from) && known.has(String(to))) moveArtifactWorkspace(from, String(to))
+  if (n) metaChanged()
+}
+// A session into another workspace, with the sessions it started that were in its old one.
+// They go in with no group there.
+function toWorkspace(m: SessionMeta, ws: string) {
+  const from = wsOf(m), to = workspaceIn(ws, settings.workspaces ?? [])
+  const move = (x: SessionMeta) => {
+    if (to === MAIN) delete x.workspace; else x.workspace = to
+    x.group = undefined
+    for (const c of sessions.values()) if (c.meta.parentId === x.id && wsOf(c.meta) === from) move(c.meta)
+  }
+  if (to !== from) move(m)
+}
+// A change an agent made to the list (workspaceTools): the browser takes it to your other machines.
+function saveWorkspaceList(list: unknown, moveTo: Record<string, unknown> = {}) {
+  settings = { ...settings, workspaces: cleanWorkspaces(list), workspacesAt: Date.now() }
+  workspacesRemoved(moveTo)
+  saveSettings(settings)
+  broadcast({ type: 'settings', settings })
+}
 // Busy sessions the last server handed on keep going; any other claude process it left is stopped.
 Proc.sweep(new Set([...sessions.values()].map((s) => s.reattach()).filter((k): k is string => !!k)))
 // The others that were mid-turn lost their turn: they go on, if you asked for that
@@ -533,6 +570,92 @@ function taskTurn(s: Session) {
 function sendTasks(s: Session) {
   const t = tasksEnded(s)
   if (t.length) s.send([{ kind: 'text', text: t.map(endText).join('\n\n') }], { from: 'codinger', ...hiddenFor(s, []), tasks: t.map((x) => x.id) })
+}
+
+// Workspaces (shared/workspaces.ts), for an agent the user asks to reorganize them: list them,
+// make, change and remove one, and move sessions between them. A change goes to the user's other
+// machines through the browser, as the user's own changes do.
+const WS_ONLY_IF_ASKED = 'Only when the user asks for it.'
+function workspaceTools(id: string): Tool[] {
+  const list = () => settings.workspaces ?? []
+  const find = (x: unknown) => {
+    const k = String(x ?? '').trim()
+    const w = list().find((w) => w.id === k) ?? list().find((w) => w.name.toLowerCase() === k.toLowerCase())
+    if (!w) throw new Error(`No workspace "${k}". Call list_workspaces.`)
+    return w
+  }
+  const iconOf = (x: unknown) => {
+    if (x == null || x === '') return {}
+    if (!WS_ICONS[String(x)]) throw new Error(`No icon "${x}". Pick one of: ${WS_ICON_LIST}.`)
+    return { icon: String(x) }
+  }
+  const worker = (x: unknown) => {
+    const s = sessions.get(String(x ?? '').trim())
+    if (!s || s.meta.kind !== 'worker') throw new Error(`No session "${x}". Call list_sessions.`)
+    return s
+  }
+  return [
+    {
+      name: 'list_workspaces',
+      description: 'The user\'s workspaces in Codinger, in their order: id, name, icon, and how many sessions each has (active and archived). Each session, sidebar group and artifact is in one workspace; "main" is always there.',
+      inputSchema: { type: 'object', properties: {} },
+      run: () => list().map((w) => {
+        const in_ = [...sessions.values()].filter((s) => s.meta.kind === 'worker' && wsOf(s.meta) === w.id)
+        return { id: w.id, name: w.name, icon: w.icon ?? null, sessions: in_.filter((s) => !s.meta.archived).length, archived: in_.filter((s) => s.meta.archived).length, ...(wsOf(sessions.get(id)?.meta) === w.id ? { you_are_here: true } : {}) }
+      }),
+    },
+    {
+      name: 'create_workspace',
+      description: `Make a workspace at the end of the list. ${WS_ONLY_IF_ASKED} icon: a Lucide icon name from this list: ${WS_ICON_LIST}.`,
+      inputSchema: { type: 'object', required: ['name'], properties: { name: { type: 'string' }, icon: { type: 'string' } } },
+      run: ({ name, icon }) => {
+        const n = String(name ?? '').trim()
+        if (!n) throw new Error('Give a name')
+        const w = { id: randomUUID().slice(0, 8), name: n, ...iconOf(icon) }
+        saveWorkspaceList([...list(), w])
+        return `Made the workspace "${n}" (\`${w.id}\`).`
+      },
+    },
+    {
+      name: 'update_workspace',
+      description: `Rename a workspace, change its icon, or move it in the list (position: 1 is the top). ${WS_ONLY_IF_ASKED}`,
+      inputSchema: { type: 'object', required: ['workspace'], properties: { workspace: { type: 'string', description: 'Its id or name' }, name: { type: 'string' }, icon: { type: 'string' }, position: { type: 'number' } } },
+      run: ({ workspace, name, icon, position }) => {
+        const w = find(workspace)
+        const next = { ...w, ...(String(name ?? '').trim() ? { name: String(name).trim() } : {}), ...iconOf(icon) }
+        const rest = list().filter((x) => x.id !== w.id)
+        const at = Number.isFinite(position) ? Math.max(0, Math.min(rest.length, Math.round(position) - 1)) : list().indexOf(w)
+        rest.splice(at, 0, next)
+        saveWorkspaceList(rest)
+        return `Changed the workspace "${next.name}".`
+      },
+    },
+    {
+      name: 'remove_workspace',
+      description: `Remove a workspace (not main). Its sessions, groups and artifacts go to move_to (main by default). ${WS_ONLY_IF_ASKED}`,
+      inputSchema: { type: 'object', required: ['workspace'], properties: { workspace: { type: 'string', description: 'Its id or name' }, move_to: { type: 'string', description: 'The id or name of the workspace that gets its sessions' } } },
+      run: ({ workspace, move_to }) => {
+        const w = find(workspace)
+        if (w.id === MAIN) throw new Error('"main" cannot be removed.')
+        const to = move_to ? find(move_to) : list().find((x) => x.id === MAIN)!
+        if (to.id === w.id) throw new Error('move_to must be another workspace.')
+        saveWorkspaceList(list().filter((x) => x.id !== w.id), { [w.id]: to.id })
+        return `Removed the workspace "${w.name}". Its sessions, groups and artifacts went to "${to.name}".`
+      },
+    },
+    {
+      name: 'move_sessions_to_workspace',
+      description: `Move sessions (yours too) to a workspace. Each one goes in with no group there, with the sessions it started. ${WS_ONLY_IF_ASKED}`,
+      inputSchema: { type: 'object', required: ['sessions', 'workspace'], properties: { sessions: { type: 'array', items: { type: 'string' }, description: 'Session ids (list_sessions)' }, workspace: { type: 'string', description: 'Its id or name' } } },
+      run: ({ sessions: ids, workspace }) => {
+        const w = find(workspace)
+        const list_ = (Array.isArray(ids) ? ids : [ids]).map(worker)
+        for (const s of list_) toWorkspace(s.meta, w.id)
+        metaChanged()
+        return `Moved ${list_.map((s) => `"${s.meta.title}"`).join(', ')} to "${w.name}".`
+      },
+    },
+  ]
 }
 
 function taskTools(id: string): Tool[] {
@@ -1245,14 +1368,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       const before = settings.emoji ?? cleanEmojiUse(body.emojiSeed)
       settings = { ...settings, emoji: bumpEmoji(before, body.emojiUsed) }
     }
-    // A workspace you removed: its sessions and groups go to main.
-    if (Array.isArray(body.workspaces)) {
-      const known = new Set(settings.workspaces!.map((w) => w.id))
-      let n = 0
-      for (const x of sessions.values()) if (x.meta.workspace && !known.has(x.meta.workspace)) { delete x.meta.workspace; n++ }
-      if (settings.groups?.some((g) => g.workspace && !known.has(g.workspace))) settings = { ...settings, groups: settings.groups.map(({ workspace, ...g }) => workspace && !known.has(workspace) ? g : { ...g, ...(workspace ? { workspace } : {}) }) }
-      if (n) metaChanged()
-    }
+    if (Array.isArray(body.workspaces)) workspacesRemoved(body.moveTo && typeof body.moveTo === 'object' ? body.moveTo : {})
     saveSettings(settings)
     broadcast({ type: 'settings', settings })
     if (body.autoUpdate) updateModeChanged()
@@ -1498,15 +1614,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     }
     // Into another workspace, with the sessions it started that were in its old one. They go in
     // with no group there.
-    if (typeof body.workspace === 'string' && s.meta.kind === 'worker') {
-      const from = wsOf(s.meta), to = workspaceIn(body.workspace, settings.workspaces ?? [])
-      const move = (m: SessionMeta) => {
-        if (to === MAIN) delete m.workspace; else m.workspace = to
-        m.group = undefined
-        for (const c of sessions.values()) if (c.meta.parentId === m.id && wsOf(c.meta) === from) move(c.meta)
-      }
-      if (to !== from) move(s.meta)
-    }
+    if (typeof body.workspace === 'string' && s.meta.kind === 'worker') toWorkspace(s.meta, body.workspace)
     if (typeof body.starred === 'boolean' && s.meta.kind === 'worker') s.meta.starred = body.starred || undefined
     if (typeof body.archived === 'boolean' && s.meta.kind === 'worker') { s.meta.archived = body.archived; if (body.archived) s.stop() }
     if (MODES.includes(body.permissionMode)) {
@@ -1731,7 +1839,7 @@ const server = http.createServer(async (req, res) => {
       return await handleMcp(req, res, lead ? [...tools, lookTool(lead.meta.id)] : tools)
     }
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
-    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), mcpTool(look), artifactTool(look), fileTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta)] : []), ...taskTools(look), ...mailTools(look), ...askTools(look)])
+    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), mcpTool(look), artifactTool(look), fileTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta)] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look), ...askTools(look)])
     // The web UI asks this first; here it is a machine's own page.
     if (url.pathname === '/_remote/whoami') return send(res, 200, { web: false })
     if (url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || /^\/api\/remote\/push\/(key|subscribe|unsubscribe)$/.test(url.pathname)) return await remoteProxy(req, res, url)

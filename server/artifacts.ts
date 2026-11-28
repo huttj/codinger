@@ -136,6 +136,12 @@ function mtimeOf(dir: string): number {
 // Codinger kept the workspace in each touch.
 let workspaceOf: (sid: string) => string = () => 'main'
 export function artifactWorkspaces(f: (sid: string) => string) { workspaceOf = f }
+// A workspace you removed: the changes made in it count for the workspace its things went to.
+export function moveArtifactWorkspace(from: string, to: string) {
+  let n = 0
+  for (const r of Object.values(record)) for (const t of [...(r.created ? [r.created] : []), ...r.edits]) if (t.ws === from) { t.ws = to; n++ }
+  if (n) { saveRecord(); artifactsChanged() }
+}
 // The workspaces an artifact shows in: those of the sessions that changed it, or, if none
 // did (a script wrote it), those of the sessions that showed it.
 function workspacesOf(r: Rec): string[] {
