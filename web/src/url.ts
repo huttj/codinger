@@ -81,7 +81,15 @@ function sync() {
   else history.replaceState(history.state, '', url)
 }
 
+// ?window=artifact&a=<name>&v=<n>: a page with only that artifact and its chat (Artifacts.tsx:
+// ArtifactWindow), which "Open in a new tab" opens. Its address stays as it is.
+export const artifactWindow: { name: string; v?: number } | null = (() => {
+  const q = new URLSearchParams(location.search)
+  return q.get('window') === 'artifact' && q.get('a') ? { name: q.get('a')!, v: num(q.get('v')) } : null
+})()
+
 export function initUrl() {
+  if (artifactWindow) return
   const q = new URLSearchParams(location.search)
   if (q.has('new') || q.has('prompt')) linkedNew = { cwd: q.get('cwd') ?? '', title: q.get('title') ?? '', prompt: q.get('prompt') ?? '' }
   for (const k of NEW_KEYS) q.delete(k)

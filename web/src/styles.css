@@ -1515,8 +1515,12 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-top .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
 .artifact-check { position: fixed; left: -10000px; top: 0; width: 1280px; height: 800px; border: none; visibility: hidden; }
 .artifact-missing { padding: 24px; text-align: center; }
-.publish { position: relative; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-.publish-link { display: inline-flex; align-items: center; gap: 3px; font-size: calc(12.5px * var(--fs, 1)); }
+.publish { position: relative; flex: none; display: inline-flex; flex-direction: column; align-items: stretch; gap: 1px; }
+/* Publish is short, with the link to the page on Prolifica under it (PublishControl). */
+.publish .publish-btn { padding: 1px 12px; line-height: 1.35; }
+.artifact-top .publish .publish-btn { padding: 1px 10px; }
+.publish:has(.publish-link) .publish-btn { padding-top: 0; padding-bottom: 0; }
+.publish-link { display: inline-flex; align-items: center; justify-content: center; gap: 3px; font-size: calc(10.5px * var(--fs, 1)); line-height: 1.2; white-space: nowrap; }
 .publish-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); text-align: left; }
 .publish-pop label { display: flex; flex-direction: column; gap: 4px; font-size: calc(12.5px * var(--fs, 1)); }
 .publish-pop label.check { flex-direction: row; align-items: center; gap: 6px; }
@@ -1541,15 +1545,15 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .artifact-back, .artifact-more, .artifact-more-title, .artifact-more-desc { display: none; flex: none; }
 .artifact-detail-head > .grow { flex: 1; min-width: 0; }
-.artifact-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.artifact-detail-head h2 { margin: 0 0 4px; font-size: calc(16px * var(--fs, 1)); }
+.artifact-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.artifact-detail-head h2 { margin: 0; font-size: calc(16px * var(--fs, 1)); }
 .artifact-detail-head p { margin: 0; font-size: calc(13px * var(--fs, 1)); }
-.artifact-desc { display: flex; align-items: baseline; gap: 8px; }
-.artifact-desc p { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.artifact-desc.open { display: block; }
-.artifact-desc.open p { white-space: normal; }
-.artifact-desc button.link { flex: none; padding: 0; color: var(--accent); }
-.artifact-folder { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-detail-head h2 .artifact-info-btn { flex: none; padding: 2px; color: var(--muted); }
+.artifact-detail-head h2 .artifact-info-btn.on { color: var(--text); }
+/* The description and the folder, after a click on the info button beside the title. */
+.artifact-info { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 16px 12px; border-bottom: 1px solid var(--line); font-size: calc(13px * var(--fs, 1)); }
+.artifact-info p { margin: 0; color: var(--muted); max-width: 80ch; }
+.artifact-info code { overflow-wrap: anywhere; }
 .artifact-detail-head > .grow h2 { display: flex; align-items: center; gap: 4px; }
 .artifact-detail-head h2 .star-toggle { flex: none; padding: 2px; }
 .artifact-h2-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1585,6 +1589,14 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-chat-session { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .artifact-chat-session .transcript-inner, .artifact-chat-session .transcript-inner.gutter { padding-left: 34px; padding-right: 12px; }
 .artifact-chat-session .composer { padding: 8px 10px 10px 34px; }
+.artifact-chat-start { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.artifact-chat-first { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 8px 10px 10px; border-top: 1px solid var(--line); }
+.artifact-chat-first textarea { flex: 1; min-width: 0; resize: none; font: inherit; line-height: 1.4; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); max-height: 200px; }
+.artifact-chat-first textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.artifact-chat-first button { flex: none; display: inline-flex; align-items: center; justify-content: center; height: 34px; min-width: 40px; padding: 0 10px; }
+/* The tab with only an artifact and its chat (ArtifactWindow). */
+.artifact-window-app main { height: 100vh; height: 100dvh; }
+.artifact-window { height: 100%; display: flex; flex-direction: column; }
 .artifact-chat-new { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .artifact-chat-new p { margin: 0; }
 .artifact-chat-new .mono { overflow-wrap: anywhere; }
@@ -1672,11 +1684,11 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   .artifact-back, .artifact-more { display: inline-flex; padding: 6px; }
   .artifact-detail-head > .grow { min-height: 40px; display: flex; flex-direction: column; justify-content: center; }
   .artifact-detail-head h2 { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .artifact-detail-head .artifact-desc { display: none; }
+  .artifact-detail-head .artifact-info-btn, .artifact-info { display: none; }
   /* The menu opens the whole title and the description below, across the full width (the head's
      left padding is for the sidebar button), then the version and Publish.
      The title moves down: the line at the top keeps only the buttons. */
-  .artifact-detail-actions, .artifact-detail-head .artifact-folder { display: none; }
+  .artifact-detail-actions { display: none; }
   .more-open .artifact-detail-head > .grow h2 { visibility: hidden; }
   .more-open .artifact-detail-head .artifact-more-title, .more-open .artifact-detail-head .artifact-more-desc { display: block; flex-basis: calc(100% + 30px); margin: 0 0 0 -30px; padding: 0 4px 6px; }
   .more-open .artifact-detail-head .artifact-more-title { margin-top: -2px; }

@@ -3,17 +3,18 @@
 // picks an earlier one: a session that changed the artifact or that ran in its folder.
 // The panel shows the session's own Transcript and Composer (SessionView.tsx).
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { SessionMeta } from '../../../shared/types.ts'
-import { api, currentWorkspace, here, loadEvents, select, setComposer, state, useStore } from '../store.ts'
+import { api, currentWorkspace, here, loadEvents, select, state, useStore } from '../store.ts'
 import { timeAgo } from '../util.ts'
-import { OpenIcon, PlusIcon, XIcon } from './Icons.tsx'
+import { OpenIcon, PlusIcon, SendIcon, XIcon } from './Icons.tsx'
 import { Composer } from './SessionView.tsx'
 import { Transcript } from './Transcript.tsx'
 import { Picker } from './Artifacts.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { chatKey, folderOf } from './ChatButton.tsx'
+import { artifactWindow } from '../url.ts'
 
 // The sessions that changed the artifact or ran in its folder (or a folder in it), newest first.
 // why: what each one did to it.
@@ -49,13 +50,19 @@ export function ArtifactChat({ a, v, onClose }: { a: Artifact; v?: number; onClo
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const dir = folderOf(a)
+  // The first message of a new session: the session starts when it goes, and the message names the artifact.
+  const [text, setText] = useState('')
+  const input = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { const el = input.current; if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 200)}px` } }, [text, m])
   const start = async () => {
+    if (!text.trim() || busy || !dir) return
     setBusy(true); setErr(null)
     try {
       const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd: dir, title: a.title, workspace: currentWorkspace().id })
       const id = here(meta.id)
       const ver = v != null && v !== a.latest ? `, version ${v}` : ''
-      setComposer(id, { text: `About the artifact “${a.title}” (\`${dir}\`${ver}): ` })
+      await api(`/api/sessions/${id}/send`, 'POST', { parts: [{ kind: 'text', text: `About the artifact “${a.title}” (\`${dir}\`${ver}):\n\n${text}`, images: [] }] })
+      setText('')
       pick(id)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -73,7 +80,7 @@ export function ArtifactChat({ a, v, onClose }: { a: Artifact; v?: number; onClo
         <Picker label="Session" className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />
         <span className="grow" />
         {m && <button className="icon-btn" data-tip="New session" aria-label="New session" onClick={() => pick('')}><PlusIcon size={14} /></button>}
-        {m && <button className="icon-btn" data-tip="Open the session" aria-label="Open the session" onClick={() => select(m.id)}><OpenIcon size={14} /></button>}
+        {m && <button className="icon-btn" data-tip="Open the session" aria-label="Open the session" onClick={() => artifactWindow ? window.open(`${location.pathname}?s=${encodeURIComponent(m.id)}`, '_blank') : select(m.id)}><OpenIcon size={14} /></button>}
         <button className="icon-btn" data-tip="Close the chat" aria-label="Close the chat" onClick={onClose}><XIcon size={13} /></button>
       </div>
       {m
@@ -81,10 +88,12 @@ export function ArtifactChat({ a, v, onClose }: { a: Artifact; v?: number; onClo
           <Transcript sid={m.id} />
           <Composer m={m} />
         </div>
-        : <div className="artifact-chat-new">
-          <p>A new session starts in the folder of “{a.title}”. Its first message names the artifact.</p>
-          {dir && <p className="muted small mono">{dir}</p>}
-          <button className="primary" disabled={busy || !dir} onClick={() => void start()}>{busy ? 'Starting…' : 'Start a session'}</button>
+        : <div className="artifact-chat-start">
+        <div className="artifact-chat-new">
+          {!text.trim() && <>
+            <p>A new session starts in the folder of “{a.title}”.</p>
+            {dir && <p className="muted small mono">{dir}</p>}
+          </>}
           {err && <p className="err small">{err}</p>}
           {related.length > 0 && <>
             <h3>Earlier sessions</h3>
@@ -95,6 +104,13 @@ export function ArtifactChat({ a, v, onClose }: { a: Artifact; v?: number; onClo
               </button></li>
             ))}</ul>
           </>}
+        </div>
+        <form className="artifact-chat-first" onSubmit={(e) => { e.preventDefault(); void start() }}>
+          <textarea ref={input} rows={1} value={text} disabled={busy} placeholder="Message a new session" aria-label="Message a new session"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void start() } }} />
+          <button className="primary" type="submit" disabled={busy || !text.trim() || !dir} aria-label="Send">{busy ? 'Starting…' : <SendIcon size={14} />}</button>
+        </form>
         </div>}
     </aside>
   </>

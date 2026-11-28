@@ -3,7 +3,7 @@
 // all with the sessions that made them, and publishing to Prolifica. Artifacts run from
 // a server on another port, so their scripts never share Codinger's origin.
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event } from '../../../shared/types.ts'
 import { api, artifactIn, artifactsBase, changed, setPanel, state, useStore, workspaces, wsOf } from '../store.ts'
@@ -22,6 +22,7 @@ const Svg = ({ size = 14, children }: { size?: number; children: React.ReactNode
 export const ArtifactIcon = ({ size }: { size?: number }) => <Svg size={size}><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 5.5h12M5 11V9M8 11V7.5M11 11V8.5" /></Svg>
 const RefreshIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M13 8a5 5 0 11-1.5-3.6" /><path d="M13 2.5v3h-3" /></Svg>
 export const WideIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9" /></Svg>
+const InfoIcon = ({ size }: { size?: number }) => <Svg size={size}><circle cx="8" cy="8" r="5.75" /><path d="M8 7.25v3.75M8 5h.01" /></Svg>
 export const NarrowIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M13 6.5H9.5V3M3 9.5h3.5V13M9.5 6.5L14 2M6.5 9.5L2 14" /></Svg>
 
 export const SHOW_ARTIFACT = 'mcp__codinger__show_artifact'
@@ -35,6 +36,9 @@ function srcOf(target: PreviewTarget, a: Artifact | undefined, port: number, at:
   // The page tells the bridge which window holds it; t: a change to its files (or a show) loads it again.
   return `${base}/${encodeURIComponent(target.artifact)}${v}/?app=${encodeURIComponent(location.origin)}&t=${v ? 0 : a?.mtime ?? 0}-${at}`
 }
+
+// A Codinger page with only the artifact, and its chat (ArtifactWindow): what "Open in a new tab" opens.
+export const windowUrl = (name: string, v?: number) => `${location.pathname}?window=artifact&a=${encodeURIComponent(name)}${v != null ? `&v=${v}` : ''}`
 
 const showIn = (sid: string, target: PreviewTarget) => { state.preview = { ...state.preview, [sid]: { target, at: Date.now() } }; changed() }
 
@@ -64,7 +68,7 @@ export function ArtifactFrame({ target, at = 0, hidden, inline, frameRef }: { ta
 export function ArtifactCard({ sid, name, v, caption }: { sid: string; name: string; v?: number; caption: string }) {
   const st = useStore()
   const a = st.artifacts.find((x) => x.name === name)
-  const tab = a && srcOf({ artifact: name, v }, a, st.artifactsPort, 0)
+  const tab = a && !st.share && windowUrl(name, v)
   const title = caption.trim() || a?.title || name
   // A published transcript has no preview pane.
   const pane = !st.share && !!a
@@ -164,8 +168,9 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   const running = !!a.publishing && !a.publishing.done && !a.publishing.error
   return (
     <span className="publish">
-      {p && <a href={p.url} target="_blank" rel="noreferrer" className="publish-link" data-tip={`Version ${p.version} on Prolifica, published ${timeAgo(p.at)} (${p.visibility})`}>Prolifica v{p.version} <OpenIcon size={11} /></a>}
+      {/* The button, with the link to the version on Prolifica under it. */}
       <button className="publish-btn" disabled={running} onClick={() => void press()} data-tip={st.prolifica ? 'Publish to Prolifica' : 'Publish to Prolifica (connects Codinger to it first)'}>{waiting ? 'Approve in the browser…' : running ? 'Publishing…' : 'Publish'}</button>
+      {p && <a href={p.url} target="_blank" rel="noreferrer" className="publish-link" data-tip={`Version ${p.version} on Prolifica, published ${timeAgo(p.at)} (${p.visibility})`}>Prolifica v{p.version} <OpenIcon size={10} /></a>}
       {open && (
         <div className="publish-pop">
           <div className="small">{upAs != null
@@ -307,7 +312,7 @@ export function ArtifactPane({ sid }: { sid: string }) {
   const a = target && 'artifact' in target ? st.artifacts.find((x) => x.name === target.artifact) : undefined
   const v = target && 'artifact' in target ? target.v : undefined
   const key = target ? ('url' in target ? target.url : `${target.artifact}@${v ?? ''}`) : ''
-  const tab = target && srcOf(target, a, st.artifactsPort, 0)
+  const tab = target && ('url' in target ? target.url : windowUrl(target.artifact, target.v))
   const frame = useRef<HTMLIFrameElement>(null)
   // Comment mode: a click in the page starts a comment (ArtifactNotes.tsx).
   const [commenting, setCommenting] = useState(false)
@@ -354,28 +359,6 @@ export function ArtifactPane({ sid }: { sid: string }) {
 // Whether a session has anything for its preview pane.
 export const hasPreview = (sid: string) => !!state.preview[sid] || state.artifacts.some((a) => a.edits.some((e) => e.sid === sid))
 
-// The description on one line, with Show more when it does not fit there.
-function Description({ text }: { text: string }) {
-  const ref = useRef<HTMLParagraphElement>(null)
-  const [open, setOpen] = useState(false)
-  const [cut, setCut] = useState(false)
-  useLayoutEffect(() => {
-    const p = ref.current
-    if (!p || open) return
-    const check = () => setCut(p.scrollWidth > p.clientWidth + 1)
-    check()
-    const ro = new ResizeObserver(check)
-    ro.observe(p)
-    return () => ro.disconnect()
-  }, [text, open])
-  return (
-    <div className={`artifact-desc${open ? ' open' : ''}`}>
-      <p ref={ref} className="muted">{text}</p>
-      {(cut || open) && <button className="link small" onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</button>}
-    </div>
-  )
-}
-
 // Show an artifact on the Artifacts page from elsewhere (the command palette): on a phone, the
 // artifact itself, not the list.
 let pickNext = false
@@ -405,8 +388,11 @@ export function ArtifactsView() {
   const choose = (name: string) => { state.artifact = name; state.artifactV = undefined; setPicked(true); setMore(false); changed() }
   // As the preview pane has: load again, a new tab, the full width (no list).
   const [reload, setReload] = useState(0)
-  const [full, setFull] = useState(false)
-  const tab = a && srcOf({ artifact: a.name, v }, a, st.artifactsPort, 0)
+  const [full, setFullState] = useState(() => localStorage.getItem('codinger.artifactsList') === 'hidden')
+  const setFull = (on: boolean) => { setFullState(on); localStorage.setItem('codinger.artifactsList', on ? 'hidden' : 'shown') }
+  // The description and the folder: under the head, after a click on the info button.
+  const [info, setInfo] = useState(false)
+  const tab = a && windowUrl(a.name, v)
   // The list's width: drag its border.
   const [listW, setListW] = useWidth('artifactsList', 300)
   // The list: starred first; with the filter on, only those.
@@ -458,22 +444,29 @@ export function ArtifactsView() {
           <div className="artifact-detail-head">
             <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
             <div className="grow">
-              <h2><span className="artifact-h2-text">{a.title}</span><ArtifactStar a={a} /></h2>
-              {a.description && <Description key={a.name} text={a.description} />}
-              {folderOf(a) && <div className="artifact-folder muted small mono">{folderOf(a)}</div>}
+              <h2>
+                <span className="artifact-h2-text">{a.title}</span><ArtifactStar a={a} />
+                <button className={`icon-btn artifact-info-btn${info ? ' on' : ''}`} aria-expanded={info} aria-label="About this artifact" onClick={() => setInfo(!info)}><InfoIcon size={14} /></button>
+              </h2>
             </div>
             <button className="icon-btn artifact-more" aria-label="Version and publishing" aria-expanded={more} onClick={() => setMore(!more)}><MoreIcon size={18} /></button>
             <h2 className="artifact-more-title">{a.title}</h2>
             {a.description && <p className="muted artifact-more-desc">{a.description}</p>}
             <span className="artifact-detail-actions">
               <button className="icon-btn" data-tip="Load again" onClick={() => setReload(Date.now())}><RefreshIcon size={14} /></button>
+              <button className="icon-btn artifact-desk" data-tip={full ? 'Show the list' : 'Hide the list'} onClick={() => setFull(!full)}>{full ? <NarrowIcon size={14} /> : <WideIcon size={14} />}</button>
               {tab && <a className="icon-btn" data-tip="Open in a new tab" href={tab} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>}
-              <button className="icon-btn artifact-desk" data-tip={full ? 'Show the list' : 'Use the full width'} onClick={() => setFull(!full)}>{full ? <NarrowIcon size={14} /> : <WideIcon size={14} />}</button>
               <span className="artifact-sep" />
               <VersionPicker a={a} v={v} onPick={setV} />
               <PublishControl key={a.name} a={a} v={v} />
             </span>
           </div>
+          {info && (
+            <div className="artifact-info">
+              {a.description && <p>{a.description}</p>}
+              {folderOf(a) && <code className="small">{folderOf(a)}</code>}
+            </div>
+          )}
           {v != null && <VersionBar a={a} v={v} onLatest={() => setV(undefined)} />}
           <div className="artifact-body">
             <div className="artifact-stage">
@@ -484,6 +477,26 @@ export function ArtifactsView() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+// The page "Open in a new tab" opens (url.ts: artifactWindow): the artifact across the whole
+// window, on Codinger's origin, so its chat can show beside it.
+export function ArtifactWindow({ name, v }: { name: string; v?: number }) {
+  const st = useStore()
+  const a = st.artifacts.find((x) => x.name === name)
+  useEffect(() => { document.title = a ? (v != null && v !== a.latest ? `${a.title} · v${v}` : a.title) : name }, [a?.title, v])
+  const chat = !!a && chatOpen()
+  return (
+    <div className="artifact-window">
+      <div className="artifact-body">
+        <div className="artifact-stage">
+          <ArtifactFrame target={{ artifact: name, v }} />
+          {a && !chat && <ChatButton onClick={() => setChatOpen(true)} />}
+        </div>
+        {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} onClose={() => setChatOpen(false)} /></Suspense>}
+      </div>
     </div>
   )
 }

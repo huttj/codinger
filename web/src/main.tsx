@@ -7,12 +7,12 @@ import { Sidebar } from './components/Sidebar.tsx'
 import { SessionView } from './components/SessionView.tsx'
 import { Splitter, useWidth } from './components/Splitter.tsx'
 import { AppearanceDialog } from './components/AppearanceDialog.tsx'
-import { ArtifactCheck, ArtifactsView, PublishToasts } from './components/Artifacts.tsx'
+import { ArtifactCheck, ArtifactsView, ArtifactWindow, PublishToasts } from './components/Artifacts.tsx'
 import { useFavicon } from './favicon.tsx'
 import { ChevronIcon, MenuIcon } from './components/Icons.tsx'
 import { initTooltips } from './tooltip.ts'
 import { initPeek } from './peek.ts'
-import { closeLinkedNew, initUrl, linkedNew } from './url.ts'
+import { artifactWindow, closeLinkedNew, initUrl, linkedNew } from './url.ts'
 import { NewSession } from './components/NewSession.tsx'
 import { Lightbox } from './components/Lightbox.tsx'
 import { Palette } from './components/Palette.tsx'
@@ -36,12 +36,27 @@ function App() {
   const ws = currentWorkspace()
   useFavicon(st.sessions.filter((s) => wsOf(s) === ws.id), st.settings.appearance)
   const tabTitle = workspaces().length > 1 ? `${ws.name} · Codinger` : 'Codinger'
-  useEffect(() => { document.title = tabTitle }, [tabTitle])
+  // The tab with only an artifact has the artifact's title (ArtifactWindow).
+  useEffect(() => { if (!artifactWindow) document.title = tabTitle }, [tabTitle])
   useCritterIcons(st.sessions)
 
   // The first load asks for a colour; the welcome stays until you close it.
   const [welcome, setWelcome] = useState(false)
   useEffect(() => { if (st.loaded && !st.settings.appearance) setWelcome(true) }, [st.loaded])
+
+  // A tab with only an artifact and its chat.
+  if (artifactWindow) return (
+    <div className="app artifact-window-app">
+      <main>
+        <SignIn />
+        <ArtifactWindow name={artifactWindow.name} v={artifactWindow.v} />
+      </main>
+      <div className="toasts">
+        <Offline />
+        {st.error && <div className="toast" onClick={() => { state.error = null; changed() }}>{st.error}</div>}
+      </div>
+    </div>
+  )
 
   return (
     <div className={`app${st.sideOpen ? ' side-open' : ''}${st.sideHidden ? ' side-hidden' : ''}`}>
