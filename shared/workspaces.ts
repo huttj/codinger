@@ -1,0 +1,30 @@
+// Workspaces: areas of work kept apart, one level above the sidebar's groups. Each session,
+// each group and each artifact is in a workspace; the sidebar shows one workspace at a time.
+// Every machine keeps the list in its settings, and the browser keeps the lists of all your
+// machines the same (web/src/store.ts): the list with the newest `workspacesAt` wins.
+// "main" is always there: you can rename it and move it, not remove it.
+
+export type Workspace = { id: string; name: string }
+
+export const MAIN = 'main'
+// The workspace that the first start makes for the sessions in ~/Desktop/Lessons
+// (server/index.ts); a fixed id, so that two machines that make it agree.
+export const LESSONS = 'lessons'
+
+export const MAIN_WS: Workspace = { id: MAIN, name: 'main' }
+
+// A list as it can be kept: ids once each, a name for each, and main in it.
+export function cleanWorkspaces(list: unknown): Workspace[] {
+  const out: Workspace[] = []
+  for (const w of Array.isArray(list) ? list : []) {
+    if (!w || typeof w !== 'object') continue
+    const id = String((w as any).id ?? '').trim(), name = String((w as any).name ?? '').trim().slice(0, 60)
+    if (!id || out.some((x) => x.id === id)) continue
+    out.push({ id, name: name || (id === MAIN ? 'main' : 'Workspace') })
+  }
+  if (!out.some((w) => w.id === MAIN)) out.unshift(MAIN_WS)
+  return out
+}
+
+// The workspace a thing is in: its own if the list has it, else main (no value, or one you removed).
+export const workspaceIn = (id: string | undefined | null, list: Workspace[]) => id && list.some((w) => w.id === id) ? id : MAIN

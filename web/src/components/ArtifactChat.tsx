@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { SessionMeta } from '../../../shared/types.ts'
-import { api, here, loadEvents, select, setComposer, state, useStore } from '../store.ts'
+import { api, currentWorkspace, here, loadEvents, select, setComposer, state, useStore } from '../store.ts'
 import { timeAgo } from '../util.ts'
 import { OpenIcon, PlusIcon, XIcon } from './Icons.tsx'
 import { Composer } from './SessionView.tsx'
@@ -52,7 +52,7 @@ export function ArtifactChat({ a, v, onClose }: { a: Artifact; v?: number; onClo
   const start = async () => {
     setBusy(true); setErr(null)
     try {
-      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd: dir, title: a.title })
+      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd: dir, title: a.title, workspace: currentWorkspace().id })
       const id = here(meta.id)
       const ver = v != null && v !== a.latest ? `, version ${v}` : ''
       setComposer(id, { text: `About the artifact “${a.title}” (\`${dir}\`${ver}): ` })

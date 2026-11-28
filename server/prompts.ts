@@ -255,6 +255,8 @@ A message from another session comes in as "[Message \`m…\` from session …]"
 the reply tool: the sender does not see your chat. send_message starts a new exchange. Your
 inbox is open: any session can write to you. If you want quiet, close it with set_inbox; your
 parent and your children can always write to you.
+Sessions are in workspaces (list_sessions shows each one's). A message to a session in another
+workspace waits for the user's OK; a reply to a message from there goes without it.
 `
 
 export const LEAD_PROMPT = `

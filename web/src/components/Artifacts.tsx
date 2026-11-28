@@ -6,7 +6,8 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event } from '../../../shared/types.ts'
-import { api, artifactsBase, changed, setPanel, state, useStore } from '../store.ts'
+import { api, artifactIn, artifactsBase, changed, setPanel, state, useStore, workspaces, wsOf } from '../store.ts'
+import { workspaceIn } from '../../../shared/workspaces.ts'
 import { timeAgo } from '../util.ts'
 import { BackIcon, ChevronIcon, CommentIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
@@ -297,6 +298,9 @@ export function ArtifactStar({ a, tip = true }: { a: Artifact; tip?: boolean }) 
 export function ArtifactPane({ sid }: { sid: string }) {
   const st = useStore()
   const mine = st.artifacts.filter((a) => a.edits.some((e) => e.sid === sid))
+  // The artifacts of the session's workspace.
+  const self = st.sessions.find((x) => x.id === sid)
+  const ours = st.artifacts.filter((a) => artifactIn(a, self ? wsOf(self) : undefined))
   const shown = st.preview[sid]
   const target: PreviewTarget | null = shown?.target ?? (mine[0] ? { artifact: mine[0].name } : null)
   const [reload, setReload] = useState(0)
@@ -309,8 +313,9 @@ export function ArtifactPane({ sid }: { sid: string }) {
   const [commenting, setCommenting] = useState(false)
   // The chat beside the page (ArtifactChat.tsx).
   const chat = !!a && chatOpen() && !st.share
-  // The picker: the starred artifacts, then the others this session worked on.
-  const choices = byStar([...new Set([...(a ? [a] : []), ...st.artifacts.filter((x) => x.starred), ...mine])])
+  // The picker: the starred artifacts of its workspace, then the others this session worked on,
+  // then the other artifacts of its workspace.
+  const choices = byStar([...new Set([...(a ? [a] : []), ...ours.filter((x) => x.starred), ...mine, ...ours])])
   return (
     <div className="artifact-pane">
       <div className="artifact-top">
@@ -376,6 +381,9 @@ function Description({ text }: { text: string }) {
 let pickNext = false
 export function openArtifact(name: string) {
   state.page = 'artifacts'; state.artifact = name; state.artifactV = undefined; state.sideOpen = false
+  // An artifact of another workspace opens in its first one.
+  const a = state.artifacts.find((x) => x.name === name)
+  if (a && !artifactIn(a)) state.workspace = workspaceIn(a.workspaces?.[0], workspaces())
   pickNext = true
   changed()
 }
@@ -386,7 +394,9 @@ export function ArtifactsView() {
   // The artifact and the version on view are in the page's address (url.ts).
   const v = st.artifactV
   const setV = (n?: number) => { state.artifactV = n; changed() }
-  const a = st.artifacts.find((x) => x.name === st.artifact) ?? st.artifacts[0]
+  // Only the artifacts of the workspace on view.
+  const inWs = st.artifacts.filter((x) => artifactIn(x))
+  const a = inWs.find((x) => x.name === st.artifact) ?? inWs[0]
   // On a phone the list and the artifact take turns: a tap shows the artifact, Back the list.
   // There the version and Publish wait behind a menu button.
   const [picked, setPicked] = useState(false)
@@ -402,8 +412,8 @@ export function ArtifactsView() {
   // The list: starred first; with the filter on, only those.
   const [onlyStars, setOnlyStars] = useState(() => localStorage.getItem('codinger.artifactsFilter') === 'starred')
   const filter = (on: boolean) => { setOnlyStars(on); localStorage.setItem('codinger.artifactsFilter', on ? 'starred' : 'all') }
-  const stars = st.artifacts.filter((x) => x.starred).length
-  const list = onlyStars && stars ? st.artifacts.filter((x) => x.starred) : byStar(st.artifacts)
+  const stars = inWs.filter((x) => x.starred).length
+  const list = onlyStars && stars ? inWs.filter((x) => x.starred) : byStar(inWs)
   const chat = chatOpen()
   return (
     <div className={`artifacts-view${picked ? ' picked' : ''}${full ? ' full' : ''}`}>
@@ -424,7 +434,7 @@ export function ArtifactsView() {
             <button className={onlyStars ? 'on' : ''} aria-pressed={onlyStars} onClick={() => filter(true)}><StarIcon size={11} /> Starred</button>
           </div>
         )}
-        {!st.artifacts.length && <div className="muted artifacts-empty">No artifacts yet. Ask an agent to make one, for example a chart of some data.</div>}
+        {!list.length && <div className="muted artifacts-empty">{st.artifacts.length ? 'No artifacts in this workspace yet.' : 'No artifacts yet.'} Ask an agent to make one, for example a chart of some data.</div>}
         {list.map((x) => {
           const sids = new Set(x.edits.map((e) => e.sid))
           return (

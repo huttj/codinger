@@ -8,6 +8,7 @@ import type { UpdateMode, UpdateStatus } from './update.ts'
 import type { Published } from './share.ts'
 import type { EmojiUse } from './emoji.ts'
 import type { FileVerdict, LineComment } from './review.ts'
+import type { Workspace } from './workspaces.ts'
 
 export type Status =
   | 'new'        // never sent anything
@@ -64,6 +65,7 @@ export type SessionMeta = {
   titleUndone?: string
   order?: number          // its place among its siblings in the sidebar, once dragged there
   group?: string          // the sidebar group you put it in (Settings.groups); a child starts in its parent's
+  workspace?: string      // its workspace (shared/workspaces.ts); none: main. A child starts in its parent's
   // The prompt cache: when the last API call started (at the latest), and its TTL (ms). See shared/cache.ts.
   cache?: { at: number; ttl: number }
   notes?: NotesState
@@ -102,9 +104,10 @@ export type MailFilter = { mode: 'any' | 'only' | 'none'; ids?: string[] }
 // OK takes the receiver out of the archive. decided: Codinger's note to the sender of such a
 // message, with your answer. step: from a child to its parent, it waits for the
 // child's next tool call or the end of its turn; endTurn: the child's turn ended after it.
+// cross: held because the sender is in another workspace; your OK lets it go.
 export type Mail = {
   id: string; from: string; title: string; text: string; ts: number
-  replyTo?: { id: string; text: string }; idle?: boolean; held?: boolean; reopens?: boolean; decided?: boolean; step?: boolean; endTurn?: boolean
+  replyTo?: { id: string; text: string }; idle?: boolean; held?: boolean; reopens?: boolean; cross?: boolean; decided?: boolean; step?: boolean; endTurn?: boolean
 }
 
 // Autopilot (server/autopilot.ts): after each turn Codinger tells Claude to go on, until the
@@ -204,10 +207,13 @@ export type Usage = { fiveHour?: number; sevenDay?: number; resetsAt?: number; s
 // estimates: agents may estimate in agent time and dollars, and save each estimate with what the work took (server/estimates.ts); on by default.
 // plan: what you pay a month (yearly: you pay for a year, usd is that over 12), for the plan
 // you confirmed it for. reviewSeen: the last weekly and monthly review you closed. See shared/costs.ts.
-export type SessionGroup = { id: string; name: string }
+// A group is in one workspace (none: main).
+export type SessionGroup = { id: string; name: string; workspace?: string }
 export type Settings = {
   leadAutoSend: boolean; autoModeMigrated?: boolean; trackedFiles?: string[]; selfRestart?: boolean; resumeCut?: boolean
   appearance?: Appearance; groupOrder?: string[]; groups?: SessionGroup[]; cacheGuard?: number
+  // Your workspaces, in your order, and when you last changed the list (0: the first start made it). See shared/workspaces.ts.
+  workspaces?: Workspace[]; workspacesAt?: number
   notes?: boolean; estimates?: boolean; keepWarmHours?: number; keepWarmMax?: number; keepWarmUsage?: number
   // MCP servers: new sessions start with them off (default), except those always on;
   // Claude may turn one on itself (default) or must ask you.

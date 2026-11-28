@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect } from 'react'
-import { api, changed, globalId, opened, select, start, state, useStore, currentMachine, labelOf, localId, machineOf } from './store.ts'
+import { api, changed, globalId, opened, select, start, state, useStore, currentMachine, currentWorkspace, labelOf, localId, machineOf, workspaces, wsOf } from './store.ts'
 import type { SessionMeta } from '../../shared/types.ts'
 import { useState } from 'react'
 import { Sidebar } from './components/Sidebar.tsx'
@@ -27,8 +27,16 @@ function App() {
   // The lead agent is hidden for now: only workers show.
   const sel = st.sessions.find((s) => s.id === st.selected && s.kind === 'worker')
   useEffect(() => { if (sel) opened(sel.id) }, [sel?.id])
+  // The open session is always in the workspace on view: one that opens from elsewhere (an
+  // address, a notification, back and forward) brings its workspace with it.
+  const selWs = sel ? wsOf(sel) : null
+  useEffect(() => { if (selWs && selWs !== state.workspace) { state.workspace = selWs; changed() } }, [sel?.id, selWs])
 
-  useFavicon(st.sessions, st.settings.appearance)
+  // The tab counts and names only the workspace on view.
+  const ws = currentWorkspace()
+  useFavicon(st.sessions.filter((s) => wsOf(s) === ws.id), st.settings.appearance)
+  const tabTitle = workspaces().length > 1 ? `${ws.name} · Codinger` : 'Codinger'
+  useEffect(() => { document.title = tabTitle }, [tabTitle])
   useCritterIcons(st.sessions)
 
   // The first load asks for a colour; the welcome stays until you close it.

@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
+import { workspaces, wsOf } from '../store.ts'
+import { sendItems } from './Workspaces.tsx'
 import { api, archiveAsksOf, changed, closeSession, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useStore, deselect, globalId, machineOf, localId, quietly, panelOf, setPanel, type PanelTab } from '../store.ts'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
@@ -233,6 +235,7 @@ function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Me
     worker && <button key="autopilot" className={autopilotOn(m) ? 'autopilot-on' : ''} onClick={() => setOpen('autopilot')}>
       {autopilotOn(m) ? `Autopilot · ${budgetLabel(ap!.unit, Math.max(0, ap!.budget - ap!.used))} left` : 'Autopilot'}
     </button>,
+    ...(worker && !m.archived && sendItems(m).length ? [<div key="ws" className="menu-label">Send to workspace</div>, ...sendItems(m).map((x) => <button key={`ws:${x.label}`} onClick={act(x.run)}>{x.label}</button>), <hr key="ws-sep" />] : []),
     worker && <button key="star" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { starred: !m.starred }))}>{m.starred ? 'Remove star' : 'Star'}</button>,
     worker && <button key="publish" onClick={act(onPublish)}>{m.share ? 'Published transcript' : 'Publish transcript'}</button>,
     worker && !m.archived && <button key="close" title="Archive session" onClick={act(() => closeSession(m.id))}>Close</button>,
@@ -374,7 +377,7 @@ function ArchiveAsk({ to, x }: { to: SessionMeta; x: Mail }) {
   return (
     <div className="inbox-item archive-ask" data-pid="archive-ask">
       <div className="inbox-head">
-        <span className="inbox-from"><MailIcon size={12} /> Asks to write to {to.archived ? 'an archived session' : 'a session'}</span>
+        <span className="inbox-from"><MailIcon size={12} /> Asks to write to {x.cross ? `a session in workspace ${workspaces().find((w) => w.id === wsOf(to))?.name ?? ''}` : to.archived ? 'an archived session' : 'a session'}</span>
         <button className="link inbox-on" onClick={() => select(to.id)}>{to.title}</button>
       </div>
       <div className="mail-text">{x.text}</div>
@@ -417,7 +420,7 @@ function Mailbox({ m }: { m: SessionMeta }) {
           <div className="inbox-head">
             <span className="inbox-from"><MailIcon size={12} /> {x.idle ? `${name(x)} is idle` : x.replyTo ? `Reply from ${name(x)}` : `From ${name(x)}`}</span>
             <span className="inbox-on">
-              {x.reopens ? `Waits for your OK: ${name(x)} asks to take this session out of the archive with this message.` : x.held ? `Waits for your OK: ${name(x)} sent ${MAX_RUN} messages in a row here, and you wrote in neither session since.` : x.step ? `Goes in when ${name(x)} goes on or ends its turn` : 'Goes in when this turn ends'}
+              {x.cross ? `Waits for your OK: ${name(x)} is in another workspace and asks to write here.` : x.reopens ? `Waits for your OK: ${name(x)} asks to take this session out of the archive with this message.` : x.held ? `Waits for your OK: ${name(x)} sent ${MAX_RUN} messages in a row here, and you wrote in neither session since.` : x.step ? `Goes in when ${name(x)} goes on or ends its turn` : 'Goes in when this turn ends'}
             </span>
             {x.held && <button className="link" onClick={() => act(x.id, true)}>Send</button>}
             <button className="icon-btn" title="Discard the message" onClick={() => act(x.id, false)}><XIcon size={13} /></button>

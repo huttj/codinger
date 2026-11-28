@@ -53,7 +53,8 @@ import {
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
 import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, uncommitted } from './files.ts'
-import { ARTIFACTS, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, listArtifacts, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
+import { LESSONS, MAIN, cleanWorkspaces, workspaceIn } from '../shared/workspaces.ts'
+import { ARTIFACTS, artifactWorkspaces, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, listArtifacts, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import type { ShareOpts } from '../shared/share.ts'
@@ -236,7 +237,7 @@ const hooks: Hooks = {
         if (b?.type === 'tool_use') {
           noteEdit(b.name, b.input, { kind: 'session', sid: s.meta.id, title: s.meta.title, seq: a.seq })
           toolEnded(s.meta.cwd, b.id, b.name, b.input, s.meta.id, a.ts)
-          if (!event.isError && noteTool(b.name, b.input, { sid: s.meta.id, seq: a.seq, ts: event.ts, tool: b.id })) artifactsChanged()
+          if (!event.isError && noteTool(b.name, b.input, { sid: s.meta.id, seq: a.seq, ts: event.ts, tool: b.id, ws: wsOf(s.meta) })) artifactsChanged()
           break
         }
       }
@@ -337,6 +338,27 @@ if (!settings.autoModeMigrated) {
   saveSettings(settings)
   metaChanged()
 }
+// Workspaces came in November 2026. On the first start every session goes to main, except those
+// in ~/Desktop/Lessons: they go to a new workspace "Lessons", with the groups that have only them.
+if (!settings.workspaces) {
+  const lessons = path.join(os.homedir(), 'Desktop', 'Lessons')
+  const inLessons = (m: SessionMeta) => m.kind === 'worker' && (m.cwd === lessons || m.cwd.startsWith(lessons + path.sep))
+  const all = [...sessions.values()].map((s) => s.meta)
+  const moved = all.filter(inLessons)
+  for (const m of moved) m.workspace = LESSONS
+  const groups = (settings.groups ?? []).map((g) => {
+    const list = all.filter((m) => m.group === g.id)
+    return list.length && list.every(inLessons) ? { ...g, workspace: LESSONS } : g
+  })
+  // A session in Lessons that was in a group of main's: no group in Lessons.
+  for (const m of moved) if (m.group && !groups.some((g) => g.id === m.group && g.workspace === LESSONS)) m.group = undefined
+  settings = { ...settings, groups, workspaces: cleanWorkspaces(moved.length ? [{ id: MAIN, name: 'main' }, { id: LESSONS, name: 'Lessons' }] : []), workspacesAt: 0 }
+  saveSettings(settings)
+  metaChanged()
+}
+// The workspace a session is in: its own, or main if it has none or you removed it.
+const wsOf = (m: SessionMeta | undefined) => workspaceIn(m?.workspace, settings.workspaces ?? [])
+artifactWorkspaces((sid) => wsOf(sessions.get(sid)?.meta))
 // Busy sessions the last server handed on keep going; any other claude process it left is stopped.
 Proc.sweep(new Set([...sessions.values()].map((s) => s.reattach()).filter((k): k is string => !!k)))
 // The others that were mid-turn lost their turn: they go on, if you asked for that
@@ -351,7 +373,7 @@ function resumeCut(s: Session) {
 }
 startNotes({ sessions: () => sessions.values(), settings: () => settings, usage: () => usage, changed: metaChanged })
 startTasks({ changed: (tasks) => broadcast({ type: 'tasks', tasks }), ended: taskEnded })
-startMail({ sessions, create: createSession, hidden: hiddenFor, changed: metaChanged, push: remoteNotify })
+startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify })
 startAsks({
   session: (id) => { const s = sessions.get(id); return s && s.meta.kind === 'worker' ? { title: s.meta.title } : undefined },
   push: remoteNotify,
@@ -367,7 +389,7 @@ function get(id: string): Session {
   return s
 }
 
-function createSession(o: { cwd: string; title?: string; model?: string | null; permissionMode?: PermissionMode; flags?: string[]; parentId?: string | null; group?: string | null; mkdir?: boolean; mcp?: string[] }): Session {
+function createSession(o: { cwd: string; title?: string; model?: string | null; permissionMode?: PermissionMode; flags?: string[]; parentId?: string | null; group?: string | null; workspace?: string | null; mkdir?: boolean; mcp?: string[] }): Session {
   const flags = Array.isArray(o.flags) ? o.flags.map((f) => String(f).trim()).filter(Boolean) : []
   for (const f of flags) { const p = flagProblem(f); if (p) throw new HttpError(400, p) }
   const cwd = path.resolve(expandHome(String(o.cwd ?? '').trim()))
@@ -377,12 +399,15 @@ function createSession(o: { cwd: string; title?: string; model?: string | null; 
   if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new HttpError(400, `Not a directory: ${cwd}`)
   const mode = MODES.includes(o.permissionMode as PermissionMode) ? o.permissionMode! : 'auto'
   const group = o.group ? String(o.group) : o.parentId ? sessions.get(o.parentId)?.meta.group : undefined
+  const workspace = workspaceIn(o.workspace ? String(o.workspace) : o.parentId ? sessions.get(o.parentId)?.meta.workspace : undefined, settings.workspaces ?? [])
   const s = adopt(newMeta({
     cwd, title: o.title?.trim() || path.basename(cwd), model: o.model || null, permissionMode: mode,
     ...(flags.length ? { flags } : {}),
     parentId: o.parentId && sessions.has(o.parentId) ? o.parentId : null,
     // Its group: the one asked for, else its parent's.
     ...(group ? { group } : {}),
+    // Its workspace: the one asked for, else its parent's, else main.
+    ...(workspace !== MAIN ? { workspace } : {}),
     // Only the MCP servers picked in the new session dialog. With no pick: none when you start
     // sessions with them off (that setting wins over the ones kept on for every new session),
     // else the ones kept on for every new session, or all of them if you never chose those.
@@ -778,7 +803,7 @@ function artifactTool(id: string): Tool {
       // This call's place in the conversation, for its line there and the artifact's history.
       const ev = s.getEvents().findLast((e) => e.t === 'assistant' && e.blocks.some((b) => b.type === 'tool_use' && b.name.endsWith('show_artifact')))
       const call = ev?.t === 'assistant' ? ev.blocks.findLast((b) => b.type === 'tool_use' && b.name.endsWith('show_artifact')) : undefined
-      const v = showArtifact(name, { sid: id, seq: ev?.seq ?? 0, ts: Date.now(), show: true, tool: call?.type === 'tool_use' ? call.id : undefined })
+      const v = showArtifact(name, { sid: id, seq: ev?.seq ?? 0, ts: Date.now(), show: true, ws: wsOf(sessions.get(id)?.meta), tool: call?.type === 'tool_use' ? call.id : undefined })
       artifactsChanged()
       broadcast({ type: 'preview', sessionId: id, target: { artifact: name }, at: Date.now() })
       return `Shown in the preview pane (http://127.0.0.1:${artifactsPort}/${name}/), version ${v}. To show this version in a message, write ![caption](artifact:${name}@${v}) on a line of its own. ${await reportOf(name)}`
@@ -1201,7 +1226,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       ...(['ask', 'always', 'never'].includes(body.autoUpdate) ? { autoUpdate: body.autoUpdate } : {}),
       ...(body.appearance ? { appearance: cleanAppearance(body.appearance) } : {}),
       ...(Array.isArray(body.groupOrder) ? { groupOrder: body.groupOrder.map(String) } : {}),
-      ...(Array.isArray(body.groups) ? { groups: body.groups.filter((g: any) => g && g.id).map((g: any) => ({ id: String(g.id), name: String(g.name ?? '').trim() || 'Group' })) } : {}),
+      ...(Array.isArray(body.groups) ? { groups: body.groups.filter((g: any) => g && g.id).map((g: any) => ({ id: String(g.id), name: String(g.name ?? '').trim() || 'Group', ...(g.workspace && g.workspace !== MAIN ? { workspace: String(g.workspace) } : {}) })) } : {}),
+      ...(Array.isArray(body.workspaces) ? { workspaces: cleanWorkspaces(body.workspaces), workspacesAt: Number.isFinite(body.workspacesAt) ? body.workspacesAt : Date.now() } : {}),
       ...(Number.isFinite(body.cacheGuard) && body.cacheGuard >= 0 ? { cacheGuard: Math.round(body.cacheGuard) } : {}),
       ...(typeof body.notes === 'boolean' ? { notes: body.notes } : {}),
       ...(typeof body.estimates === 'boolean' ? { estimates: body.estimates } : {}),
@@ -1218,6 +1244,14 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     if (typeof body.emojiUsed === 'string' && body.emojiUsed.length <= 32) {
       const before = settings.emoji ?? cleanEmojiUse(body.emojiSeed)
       settings = { ...settings, emoji: bumpEmoji(before, body.emojiUsed) }
+    }
+    // A workspace you removed: its sessions and groups go to main.
+    if (Array.isArray(body.workspaces)) {
+      const known = new Set(settings.workspaces!.map((w) => w.id))
+      let n = 0
+      for (const x of sessions.values()) if (x.meta.workspace && !known.has(x.meta.workspace)) { delete x.meta.workspace; n++ }
+      if (settings.groups?.some((g) => g.workspace && !known.has(g.workspace))) settings = { ...settings, groups: settings.groups.map(({ workspace, ...g }) => workspace && !known.has(workspace) ? g : { ...g, ...(workspace ? { workspace } : {}) }) }
+      if (n) metaChanged()
     }
     saveSettings(settings)
     broadcast({ type: 'settings', settings })
@@ -1462,6 +1496,17 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       }
       move(s.meta)
     }
+    // Into another workspace, with the sessions it started that were in its old one. They go in
+    // with no group there.
+    if (typeof body.workspace === 'string' && s.meta.kind === 'worker') {
+      const from = wsOf(s.meta), to = workspaceIn(body.workspace, settings.workspaces ?? [])
+      const move = (m: SessionMeta) => {
+        if (to === MAIN) delete m.workspace; else m.workspace = to
+        m.group = undefined
+        for (const c of sessions.values()) if (c.meta.parentId === m.id && wsOf(c.meta) === from) move(c.meta)
+      }
+      if (to !== from) move(s.meta)
+    }
     if (typeof body.starred === 'boolean' && s.meta.kind === 'worker') s.meta.starred = body.starred || undefined
     if (typeof body.archived === 'boolean' && s.meta.kind === 'worker') { s.meta.archived = body.archived; if (body.archived) s.stop() }
     if (MODES.includes(body.permissionMode)) {
@@ -1632,7 +1677,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (c === 'keep-warm') { resumeKeepWarm(s.meta); return send(res, 200, { ok: true }) }
       if (c === 'continue') {
         if (!readNotes(s.meta)) throw new HttpError(400, 'This session has no notes yet')
-        const n = createSession({ cwd: s.meta.cwd, title: `${s.meta.title} (continued)`, model: s.meta.model, permissionMode: s.meta.permissionMode, flags: s.meta.flags, parentId: s.meta.parentId, group: s.meta.group })
+        const n = createSession({ cwd: s.meta.cwd, title: `${s.meta.title} (continued)`, model: s.meta.model, permissionMode: s.meta.permissionMode, flags: s.meta.flags, parentId: s.meta.parentId, group: s.meta.group, workspace: s.meta.workspace })
         return send(res, 200, { meta: n.meta, text: `Read \`${notesFile(s.meta.id)}\`: notes from an earlier session. Continue the work from there.` })
       }
       const err = notesNow(s, !!body.force)

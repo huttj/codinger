@@ -1,0 +1,222 @@
+// Workspaces (shared/workspaces.ts): the selector at the top of the sidebar, its Manage
+// dialog, and the places a session can be sent to another workspace from: a menu item, or a
+// drag of the session onto the selector and then onto a workspace's name in its list.
+
+import { useEffect, useRef, useState } from 'react'
+import type { SessionMeta } from '../../../shared/types.ts'
+import { MAIN, type Workspace } from '../../../shared/workspaces.ts'
+import { changed, latestIn, currentWorkspace, moveToWorkspace, saveWorkspaces, state, useStore, workspaces, wsOf } from '../store.ts'
+import { NEEDS_YOU } from '../favicon.tsx'
+import { useEscape } from '../escape.ts'
+import { CheckIcon, ChevronIcon, XIcon } from './Icons.tsx'
+
+// The sessions in a workspace that wait on you, as the tab's icon counts them.
+function needs(sessions: SessionMeta[], ws: string) {
+  return sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === ws && (NEEDS_YOU.includes(s.status) || s.status === 'error' || !!s.pendingCritical)).length
+}
+
+export function switchWorkspace(id: string) {
+  state.workspace = id
+  // The open session stays open if it is in that workspace; the Artifacts page stays.
+  const sel = state.sessions.find((s) => s.id === state.selected)
+  if (sel && wsOf(sel) !== id) state.selected = latestIn(id)
+  changed()
+}
+
+// ---- drag onto a workspace ----------------------------------------------------------
+// A session you drag (Sidebar.tsx) opens the selector's list when it comes over the selector;
+// the name under the pointer shows the drop outline, and letting go there sends it.
+let dragOpen = false
+let dragOver: string | null = null
+const inside = (el: Element | null, x: number, y: number) => {
+  const r = el?.getBoundingClientRect()
+  return !!r && x >= r.left && x <= r.right && y >= r.top && y < r.bottom
+}
+// The workspace under the pointer, for a session in `from`; null if none (or its own).
+export function workspaceAt(x: number, y: number, from: string): string | null {
+  if (workspaces().length < 2) return null
+  const button = document.querySelector('.ws-select > .ws-button')
+  const list = document.querySelector('.ws-select > .ws-menu')
+  let over: string | null = null
+  if (inside(list, x, y)) {
+    const item = [...document.querySelectorAll<HTMLElement>('.ws-menu [data-ws-drop]')].find((el) => inside(el, x, y))
+    over = item?.dataset.wsDrop ?? null
+    if (over === from) over = null
+  }
+  const open = dragOpen ? inside(button, x, y) || inside(list, x, y) || over != null : inside(button, x, y)
+  if (open !== dragOpen || over !== dragOver) { dragOpen = open; dragOver = over; changed() }
+  return over
+}
+export function workspaceDragEnd() {
+  if (!dragOpen && !dragOver) return
+  dragOpen = false; dragOver = null
+  changed()
+}
+
+// "Send to workspace" items for a session's menus: the other workspaces.
+export function sendItems(s: SessionMeta): { label: string; run(): void }[] {
+  const ws = wsOf(s)
+  return workspaces().filter((w) => w.id !== ws).map((w) => ({ label: w.name, run: () => moveToWorkspace(s, w.id) }))
+}
+
+// ---- the selector -------------------------------------------------------------------
+
+export function WorkspaceSelect() {
+  const st = useStore()
+  const [open, setOpen] = useState(false)
+  const [manage, setManage] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', down)
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
+  }, [open])
+  const list = workspaces()
+  const cur = currentWorkspace()
+  // A red dot on the button: a session in another workspace waits on you.
+  const elsewhere = list.some((w) => w.id !== cur.id && needs(st.sessions, w.id) > 0)
+  const shown = open || dragOpen
+  return (
+    <div className="ws-select" ref={box}>
+      <button className={`ws-button${shown ? ' on' : ''}`} data-pid="workspace-select" aria-haspopup="listbox" aria-expanded={shown} onClick={() => setOpen(!open)}>
+        <span className="ws-name">{cur.name}</span>
+        {elsewhere && <span className="ws-dot" />}
+        <ChevronIcon size={11} className="ws-chevron" />
+      </button>
+      {shown && (
+        <div className="menu ws-menu" role="listbox">
+          {list.map((w) => {
+            const n = needs(st.sessions, w.id)
+            return (
+              <button key={w.id} role="option" aria-selected={w.id === cur.id} data-ws-drop={w.id} className={`menu-check${dragOver === w.id ? ' drop' : ''}`}
+                onClick={() => { setOpen(false); switchWorkspace(w.id) }}>
+                <span>{w.id === cur.id && <CheckIcon size={13} />}</span>
+                <span className="ws-item-name">{w.name}</span>
+                {n > 0 && <span className="need-badge">{Math.min(n, 99)}</span>}
+              </button>
+            )
+          })}
+          {!dragOpen && <>
+            <hr />
+            <button className="ws-manage" data-pid="workspace-manage" onClick={() => { setOpen(false); setManage(true) }}>Manage workspaces…</button>
+          </>}
+        </div>
+      )}
+      {manage && <WorkspacesDialog onClose={() => setManage(false)} />}
+    </div>
+  )
+}
+
+// ---- the Manage dialog --------------------------------------------------------------
+// Add a workspace, rename one, drag one up or down by its handle, or remove one (not main):
+// its sessions, groups and artifacts go to main. Each change goes to all your machines at once.
+
+const newId = () => Math.random().toString(36).slice(2, 10)
+
+function WorkspacesDialog({ onClose }: { onClose(): void }) {
+  useEscape(onClose)
+  const st = useStore()
+  const list = workspaces()
+  const [naming, setNaming] = useState<string | null>(null)
+  const [drag, setDrag] = useState<{ id: string; dy: number; to: number } | null>(null)
+  const rows = useRef<HTMLDivElement>(null)
+  const save = saveWorkspaces
+  const add = () => {
+    const w = { id: newId(), name: 'New workspace' }
+    save([...list, w])
+    setNaming(w.id)
+  }
+  const rename = (w: Workspace, name: string) => {
+    setNaming(null)
+    if (name.trim() && name.trim() !== w.name) save(list.map((x) => x.id === w.id ? { ...x, name: name.trim() } : x))
+  }
+  const remove = (w: Workspace) => {
+    const n = st.sessions.filter((s) => s.kind === 'worker' && wsOf(s) === w.id).length
+    if (n && !confirm(`Remove the workspace "${w.name}"? Its ${n} ${n === 1 ? 'session goes' : 'sessions go'} to "${list.find((x) => x.id === MAIN)?.name}".`)) return
+    save(list.filter((x) => x.id !== w.id))
+  }
+  // Press the handle and move up or down: the row follows the pointer, and letting go puts it there.
+  const grab = (e: React.PointerEvent, id: string) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const els = [...(rows.current?.querySelectorAll<HTMLElement>('.ws-row') ?? [])]
+    const from = list.findIndex((w) => w.id === id)
+    const mids = els.map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 })
+    const y0 = e.clientY
+    const slot = (y: number) => {
+      const at = mids[from] + y - y0
+      return mids.filter((m, k) => k !== from && m < at).length
+    }
+    const move = (ev: PointerEvent) => setDrag({ id, dy: ev.clientY - y0, to: slot(ev.clientY) })
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      setDrag(null)
+      const to = slot(ev.clientY)
+      if (ev.type === 'pointerup' && to !== from) {
+        const next = list.filter((w) => w.id !== id)
+        next.splice(to, 0, list[from])
+        save(next)
+      }
+    }
+    setDrag({ id, dy: 0, to: from })
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+  // While a row moves, the others slide aside to show where it goes.
+  const height = rows.current?.querySelector<HTMLElement>('.ws-row')?.offsetHeight ?? 36
+  const shiftOf = (i: number) => {
+    if (!drag) return 0
+    const from = list.findIndex((w) => w.id === drag.id)
+    if (list[i].id === drag.id) return drag.dy
+    if (i > from && i <= drag.to) return -height
+    if (i < from && i >= drag.to) return height
+    return 0
+  }
+  return (
+    <div className="modal-back top" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="modal ws-modal" data-pid="workspaces-dialog">
+        <h2>Workspaces</h2>
+        <p className="muted ws-help">Each workspace has its own sessions, groups and artifacts. All your machines show the same workspaces. You can rename "main", but you cannot remove it.</p>
+        <div className="ws-rows" ref={rows}>
+          {list.map((w, i) => {
+            const n = st.sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === w.id).length
+            const dy = shiftOf(i)
+            return (
+              <div key={w.id} className={`ws-row${drag?.id === w.id ? ' dragged' : drag ? ' sliding' : ''}`} style={dy ? { transform: `translateY(${dy}px)` } : undefined}>
+                <span className="ws-handle" role="button" aria-label={`Move ${w.name}`} onPointerDown={(e) => grab(e, w.id)}>⋮⋮</span>
+                {naming === w.id
+                  ? <NameInput name={w.name} onDone={(name) => rename(w, name)} />
+                  : <span className="ws-row-name" onDoubleClick={() => setNaming(w.id)}>{w.name}</span>}
+                <span className="muted ws-row-n">{n} {n === 1 ? 'session' : 'sessions'}</span>
+                {naming !== w.id && <button type="button" className="link" onClick={() => setNaming(w.id)}>Rename</button>}
+                {w.id !== MAIN
+                  ? <button type="button" className="icon-btn" aria-label={`Remove ${w.name}`} onClick={() => remove(w)}><XIcon size={13} /></button>
+                  : <span className="ws-row-pad" />}
+              </div>
+            )
+          })}
+        </div>
+        <div className="modal-actions">
+          <button type="button" data-pid="workspace-add" onClick={add}>+ Add workspace</button>
+          <span style={{ flex: 1 }} />
+          <button type="button" className="primary" onClick={onClose}>Done</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// A name as you type it: Enter or a click elsewhere keeps it, Escape does not.
+function NameInput({ name, onDone }: { name: string; onDone(name: string): void }) {
+  const [v, setV] = useState(name)
+  const done = useRef(false)
+  const finish = (x: string) => { if (!done.current) { done.current = true; onDone(x) } }
+  return <input className="ws-input" autoFocus value={v} onFocus={(e) => e.target.select()} onChange={(e) => setV(e.target.value)}
+    onBlur={() => finish(v)} onKeyDown={(e) => { if (e.key === 'Enter') finish(v); if (e.key === 'Escape') { e.preventDefault(); finish(name) } }} />
+}

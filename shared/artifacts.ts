@@ -2,8 +2,9 @@
 // The shape is Prolifica's, so one can be published there as it is.
 
 // A tool call that wrote an artifact's files, or showed it: where in which session.
-// tool: the tool call's id; v: the version of the artifact it left; show: a show_artifact call.
-export type ArtifactTouch = { sid: string; seq: number; ts: number; tool?: string; v?: number; show?: boolean }
+// tool: the tool call's id; v: the version of the artifact it left; show: a show_artifact call;
+// ws: the workspace the session was in then (shared/workspaces.ts).
+export type ArtifactTouch = { sid: string; seq: number; ts: number; tool?: string; v?: number; show?: boolean; ws?: string }
 
 export type Artifact = {
   name: string            // its folder under ~/.codinger/artifacts
@@ -12,6 +13,8 @@ export type Artifact = {
   mtime: number           // the latest change to any of its files
   created?: ArtifactTouch // the first tool call Codinger saw write it
   edits: ArtifactTouch[]  // every one since, oldest first (the last 100)
+  // The workspaces it shows in: those of the sessions that changed it (or showed it, if none changed it); none: main.
+  workspaces?: string[]
   published?: ArtifactPublished
   starred?: number        // when the user starred it
   latest?: number         // its newest version

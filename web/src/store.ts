@@ -10,6 +10,7 @@ import { itemsOf } from '../../shared/blocks.ts'
 import { applyAppearance, holdingAppearance } from './appearance.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
 import type { LineComment, Verdict } from '../../shared/review.ts'
+import { MAIN, MAIN_WS, cleanWorkspaces, workspaceIn, type Workspace } from '../../shared/workspaces.ts'
 
 // reaction: an emoji alone, shown at the left of its passage, not as a card;
 // whole: on a whole paragraph or list item (the reaction button), so not highlighted.
@@ -111,6 +112,7 @@ type State = {
   archiveQuery: string               // the archived view shows only the sessions whose folder has this text
   archiveByFolder: boolean           // the archived view puts sessions under their folders, not under your groups
   machineOrder: string[]             // other machines, in the order you dragged them to
+  workspace: string                  // the workspace the sidebar, the artifacts and the tab show (shared/workspaces.ts)
   // A published transcript, shown read-only (web/src/share.tsx): where its files come from, and
   // whether its tool calls have their input and output or one line each. Null in Codinger itself.
   share: { file(url: string): string; tools: 'line' | 'full' } | null
@@ -164,6 +166,7 @@ export const state = {
   archiveByFolder: saved('codinger.archiveByFolder', false),
   sideHidden: saved('codinger.sideHidden', false),
   machineOrder: saved('codinger.machineOrder', []),
+  workspace: saved('codinger.workspace', MAIN),
   share: null,
 } as Partial<State> as State
 
@@ -177,9 +180,10 @@ export const localId = (id: string) => id.includes(SEP) ? id.slice(id.indexOf(SE
 export const globalId = (machine: string, id: string) => machine ? `${machine}${SEP}${id}` : id
 // A session id that a server sent (in a message, a task, a tool call): on the current machine.
 export const here = (id: string) => globalId(currentMachine(), id)
-// The messages a session wants to send to archived sessions: each waits for your yes or no.
+// The messages a session wants to send to archived sessions, or to sessions in another
+// workspace: each waits for your yes or no.
 export const archiveAsksOf = (sessions: SessionMeta[], id: string) =>
-  sessions.flatMap((to) => (to.mail ?? []).filter((x) => x.reopens && globalId(machineOf(to.id), x.from) === id).map((mail) => ({ to, mail })))
+  sessions.flatMap((to) => (to.mail ?? []).filter((x) => (x.reopens || x.cross) && globalId(machineOf(to.id), x.from) === id).map((mail) => ({ to, mail })))
 
 const blank = (name: string): Machine => ({ name, connected: false, loaded: false, sessions: [], settings: { leadAutoSend: false }, usage: {}, tasks: [], platform: '', home: '', auth: { state: 'ok' }, stale: false })
 
@@ -192,7 +196,10 @@ export function machineList() {
 
 // What to show when the selected session is gone: the latest active one, anywhere.
 // The lead is not shown (Codinger's own lead agent is hidden for now).
-const fallback = () => state.sessions.filter((s) => s.kind === 'worker' && !s.archived).sort((a, b) => b.lastActivity - a.lastActivity)[0]?.id ?? ''
+// In the workspace on view, if it has one.
+const fallback = () => latestIn(currentWorkspace().id) || (state.sessions.filter((s) => s.kind === 'worker' && !s.archived).sort((a, b) => b.lastActivity - a.lastActivity)[0]?.id ?? '')
+// The latest active session in a workspace.
+export const latestIn = (ws: string) => state.sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === ws).sort((a, b) => b.lastActivity - a.lastActivity)[0]?.id ?? ''
 
 // The machine of the selected session; what Settings, usage and tasks show.
 export function currentMachine(): string {
@@ -269,6 +276,7 @@ export function changed() {
     localStorage.setItem('codinger.archiveByFolder', JSON.stringify(state.archiveByFolder))
     localStorage.setItem('codinger.sideHidden', JSON.stringify(state.sideHidden))
     localStorage.setItem('codinger.machineOrder', JSON.stringify(state.machineOrder))
+    localStorage.setItem('codinger.workspace', JSON.stringify(state.workspace))
     if (state.artifact) localStorage.setItem('codinger.artifact', state.artifact)
     localStorage.setItem('codinger.panels', JSON.stringify(state.panels))
   }, 300)
@@ -423,6 +431,7 @@ function onServer(m: ServerMsg, machine: string) {
   const looks = looksFrom() === machine
   switch (m.type) {
     case 'hello':
+      queueMicrotask(syncWorkspaces)
       Object.assign(M, { sessions: own(m.sessions), settings: m.settings, usage: m.usage, loaded: true, platform: m.platform, home: m.home, auth: m.auth ?? { state: 'ok' }, stale: !!m.stale, staleAt: m.staleAt, update: m.update, remote: m.remote, device: m.device })
       if (looks) applyAppearance(m.settings.appearance)
       if (state.restarting === machine) state.restarting = null
@@ -436,6 +445,7 @@ function onServer(m: ServerMsg, machine: string) {
       if (looks && holdingAppearance()) { M.settings = { ...m.settings, appearance: M.settings.appearance }; break }
       M.settings = m.settings
       if (looks) applyAppearance(m.settings.appearance)
+      queueMicrotask(syncWorkspaces)
       break
     case 'usage': M.usage = m.usage; break
     case 'tasks': M.tasks = m.tasks; break
@@ -511,6 +521,9 @@ export async function loadEvents(id: string, force = false) {
 // hideSide: on a phone, a session you pick covers the sidebar; a close or a fallback leaves it as it is.
 export function select(id: string, hideSide = true) {
   state.selected = id
+  // A session opens in its own workspace.
+  const s = state.sessions.find((x) => x.id === id)
+  if (s?.kind === 'worker') state.workspace = wsOf(s)
   state.page = null
   if (hideSide) state.sideOpen = false
   changed()
@@ -718,3 +731,64 @@ export async function rewind(sid: string, seq: number, parts?: Part[]) {
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
+
+// ---- workspaces -------------------------------------------------------------------
+// One list for all your machines (shared/workspaces.ts): each keeps it in its settings, and the
+// newest list wins. Lists that the first start made (at 0) and that differ join into one.
+
+const loadedMachines = () => machineList().filter((m) => m.loaded)
+function newestWorkspaces(): { list: Workspace[]; at: number } {
+  const ms = loadedMachines().filter((m) => m.settings.workspaces)
+  if (!ms.length) return { list: [MAIN_WS], at: 0 }
+  const at = Math.max(...ms.map((m) => m.settings.workspacesAt ?? 0))
+  const top = ms.filter((m) => (m.settings.workspacesAt ?? 0) === at)
+  return { list: cleanWorkspaces(top.flatMap((m) => m.settings.workspaces!)), at }
+}
+let wsCache: { v: number; list: Workspace[] } | null = null
+// Your workspaces, in your order.
+export function workspaces(): Workspace[] {
+  if (wsCache?.v !== version) wsCache = { v: version, list: newestWorkspaces().list }
+  return wsCache.list
+}
+// The workspace a session is in.
+export const wsOf = (s: Pick<SessionMeta, 'workspace'>) => workspaceIn(s.workspace, workspaces())
+// The workspace on view: the one you chose, if it is still there.
+export const currentWorkspace = (): Workspace => workspaces().find((w) => w.id === state.workspace) ?? workspaces()[0]
+// The workspaces an artifact shows in.
+export const artifactIn = (a: { workspaces?: string[] }, ws = currentWorkspace().id) =>
+  (a.workspaces?.length ? a.workspaces : [MAIN]).some((w) => workspaceIn(w, workspaces()) === ws)
+
+const same = (a: Workspace[] | undefined, b: Workspace[]) => JSON.stringify(a) === JSON.stringify(b)
+// A machine whose list is older than the newest gets the newest.
+function syncWorkspaces() {
+  const { list, at } = newestWorkspaces()
+  // A machine whose server is older than workspaces has no list, and would not keep one.
+  const ms = loadedMachines().filter((m) => m.connected && m.settings.workspaces)
+  const behind = ms.filter((m) => !same(m.settings.workspaces, list) || (m.settings.workspacesAt ?? 0) !== at)
+  if (!behind.length) return
+  // Two lists from first starts that differ: the joined list is a change of its own.
+  const when = at || (ms.some((m) => m.settings.workspaces && !same(m.settings.workspaces, list)) ? Date.now() : 0)
+  for (const m of when !== at ? ms : behind) putWorkspaces(m, list, when)
+  changed()
+}
+function putWorkspaces(m: Machine, list: Workspace[], at: number) {
+  m.settings = { ...m.settings, workspaces: list, workspacesAt: at }
+  void api('/api/settings', 'PUT', { workspaces: list, workspacesAt: at }, m.name).catch(() => {})
+}
+// Your change to the list goes to every machine.
+export function saveWorkspaces(list: Workspace[]) {
+  const clean = cleanWorkspaces(list), at = Date.now()
+  for (const m of loadedMachines()) putWorkspaces(m, clean, at)
+  if (!clean.some((w) => w.id === state.workspace)) state.workspace = MAIN
+  changed()
+}
+// Send a session (and the sessions it started there) to another workspace, with no group there.
+export function moveToWorkspace(s: SessionMeta, ws: string) {
+  const m = state.machines[machineOf(s.id)]
+  if (!m || wsOf(s) === ws) return
+  m.sessions = m.sessions.map((x) => x.id === s.id ? { ...x, workspace: ws === MAIN ? undefined : ws, group: undefined } : x)
+  // The open session went away from the workspace on view: the latest one there shows instead.
+  if (state.selected === s.id) state.selected = latestIn(state.workspace)
+  changed()
+  void api(`/api/sessions/${s.id}`, 'PATCH', { workspace: ws })
+}

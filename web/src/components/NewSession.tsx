@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
 import type { ImageRef, PermissionMode, SessionMeta } from '../../../shared/types.ts'
-import { api, currentMachine, globalId, localId, LOCAL, machineList, machineOf, select, setComposer, state } from '../store.ts'
+import { api, currentMachine, currentWorkspace, globalId, localId, LOCAL, machineList, machineOf, select, setComposer, state, workspaces } from '../store.ts'
 import { DirPicker } from './DirPicker.tsx'
 import { FlagPicker } from './FlagPicker.tsx'
 import { McpPicker } from './McpDialog.tsx'
@@ -17,6 +17,9 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   const [machine, setMachine] = useState(start)
   const [cwd, setCwd] = useState(initial)
   const [title, setTitle] = useState(initialTitle)
+  // The workspace on view, unless you pick another.
+  const start0 = currentWorkspace().id
+  const [workspace, setWorkspace] = useState(start0)
   // family: '' for the default, else an alias; version: '' for the version Claude Code picks, else a model ID.
   const [family, setFamily] = useState('')
   const [version, setVersion] = useState('')
@@ -73,7 +76,7 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   const create = async () => {
     setBusy(true); setErr(null)
     try {
-      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd, title, model: model || null, permissionMode: mode, flags, parentId: parentId ? localId(parentId) : null, ...(mcp ? { mcp } : {}), group: machine === start ? group : undefined, mkdir: missing }, machine)
+      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd, title, model: model || null, permissionMode: mode, flags, parentId: parentId ? localId(parentId) : null, ...(mcp ? { mcp } : {}), group: machine === start && workspace === start0 ? group : undefined, workspace, mkdir: missing }, machine)
       const id = globalId(machine, meta.id)
       if (prompt.trim() || images.length) await api(`/api/sessions/${id}/send`, 'POST', { parts: [{ kind: 'text', text: prompt, images }] })
       else setComposer(id, { text: '' })
@@ -101,6 +104,13 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
           <DirPicker value={cwd} onChange={setCwd} onPick={() => focusField(first.current?.querySelector<HTMLElement>('[contenteditable]'))} autoFocus={!initial} machine={machine} />
         </div>
         <label>Title <input value={title} placeholder="Defaults to the folder name" onChange={(e) => setTitle(e.target.value)} /></label>
+        {workspaces().length > 1 && (
+          <label>Workspace
+            <select value={workspace} data-pid="new-session-workspace" onChange={(e) => setWorkspace(e.target.value)}>
+              {workspaces().map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </label>
+        )}
         <button type="button" className="adv-toggle" aria-expanded={advanced} onClick={() => showAdvanced(!advanced)}>
           <span className="adv-label"><ChevronIcon size={12} className={advanced ? 'open' : undefined} />Advanced settings{!advanced && summary && <span className="muted"> · {summary}</span>}</span>
         </button>

@@ -5,7 +5,8 @@
 // a yes takes the child out of the archive, so a parent can reuse a child that has the context. A child's parent hears
 // when the child goes idle after work the parent sent it. A child's message to its parent waits for the child's next tool call: if
 // its turn ends first, the parent gets one message that says so, and no separate idle note. Past MAX_RUN messages in a row from one sender, with no word from you in
-// either session, a message waits for your OK.
+// either session, a message waits for your OK. A message to a session in another workspace
+// waits for your yes or no, as one to an archived session does.
 
 import { randomUUID } from 'node:crypto'
 import type { Mail, Part, PermissionMode, SessionMeta } from '../shared/types.ts'
@@ -20,6 +21,7 @@ export const MAX_CHILDREN = 8   // children of one session that are not archived
 type Ctx = {
   sessions: Map<string, Session>
   create(o: { cwd: string; title: string; model?: string | null; permissionMode: PermissionMode; parentId: string }): Session
+  workspace(m: SessionMeta): { id: string; name: string }
   hidden(s: Session, parts: Part[]): { hidden?: string; tasks?: string[] }
   changed(): void
   push(n: { title: string; body: string; session: string }): Promise<string | null>
@@ -48,6 +50,7 @@ const workers = () => [...ctx.sessions.values()].map((s) => s.meta).filter((m) =
 const childrenOf = (id: string) => workers().filter((m) => m.parentId === id)
 // Codinger's own words, not a message that a session wrote.
 const isNote = (m: Pick<Mail, 'idle' | 'decided'>) => !!(m.idle || m.decided)
+const apart = (a: SessionMeta, b: SessionMeta) => ctx.workspace(a).id !== ctx.workspace(b).id
 
 // What b is to a.
 function relation(a: SessionMeta, b: SessionMeta): 'parent' | 'child' | null {
@@ -87,12 +90,17 @@ function refusal(from: SessionMeta, to: SessionMeta, reply = false): string | nu
   return `"${to.title}" (${to.id}) closed its inbox: it takes messages only from ${f.mode === 'only' ? 'its parent, its children and the sessions it named' : 'its parent and its children'}.`
 }
 
-function post(to: Session, m: Omit<Mail, 'id' | 'ts'>): Mail {
+// reply: an answer to a message the receiver sent, which goes to another workspace without your OK.
+function post(to: Session, m: Omit<Mail, 'id' | 'ts'>, reply = false): Mail {
   const mail: Mail = { ...m, id: `m${randomUUID().slice(0, 7)}`, ts: Date.now() }
   // A message to an archived session waits for your yes or no, in the sender's session too.
   if (to.meta.archived && !isNote(m)) {
     mail.held = mail.reopens = true
     void ctx.push({ title: m.title, body: `Asks to write to archived "${excerpt(to.meta.title, 40)}": ${excerpt(m.text, 90)}`, session: m.from })
+  } else if (!isNote(m) && !reply && metaOf(m.from) && apart(metaOf(m.from)!, to.meta)) {
+    // To another workspace: it waits for your yes or no, in the sender's session too.
+    mail.held = mail.cross = true
+    void ctx.push({ title: m.title, body: `Asks to write to "${excerpt(to.meta.title, 40)}" in workspace ${ctx.workspace(to.meta).name}: ${excerpt(m.text, 90)}`, session: m.from })
   } else if (!isNote(m) && (to.meta.mailRun?.[m.from] ?? 0) >= MAX_RUN) mail.held = true
   if (!isNote(m) && metaOf(m.from)?.parentId === to.meta.id) mail.step = true
   to.meta.mail = [...to.meta.mail ?? [], mail]
@@ -111,7 +119,8 @@ function cacheOf(m: SessionMeta): string {
 function sent(to: Session, m: Mail): string {
   const t = `"${to.meta.title}"`
   return (
-    m.reopens ? `Held for the user's OK as \`${m.id}\`: ${t} is archived. The user sees your message in your session and says yes or no. Do not send it again, and do not wait for the answer: go on with other work. After a yes, ${t} leaves the archive with its whole context and gets the message, and you hear from it as usual. After a no, you get a message that says so.`
+    m.cross ? `Held for the user's OK as \`${m.id}\`: ${t} is in another workspace ("${ctx.workspace(to.meta).name}"). The user sees your message in your session and says yes or no. Do not send it again, and do not wait for the answer: go on with other work. After a yes, ${t} gets the message. After a no, you get a message that says so.`
+    : m.reopens ? `Held for the user's OK as \`${m.id}\`: ${t} is archived. The user sees your message in your session and says yes or no. Do not send it again, and do not wait for the answer: go on with other work. After a yes, ${t} leaves the archive with its whole context and gets the message, and you hear from it as usual. After a no, you get a message that says so.`
     : m.held ? `Held for the user's OK as \`${m.id}\`: ${t} got ${MAX_RUN} messages in a row from you, and the user wrote in neither session since. Ask the user to press Send on it in ${t}.`
     : m.step ? `Sent to ${t} as \`${m.id}\`. It goes in at your next tool call, or when your turn ends: then it also tells ${t} that you are idle.`
     : to.meta.pendingCritical && to.meta.mail?.some((x) => x.id === m.id) ? `Waiting as \`${m.id}\`: ${t} has an item marked critical open for the user. Nothing goes in before the user's next message there; yours goes in with it. This is the only delivery there is until then.`
@@ -198,11 +207,12 @@ export function userWrote(s: Session) {
 export function release(s: Session, id: string, send: boolean, note = '') {
   const m = s.meta.mail?.find((x) => x.id === id)
   if (!m) throw new Error('No such message')
-  const asked = m.reopens
+  const asked = m.reopens || m.cross
   if (send) {
     m.held = false
+    if (m.reopens) s.meta.archived = false
     delete m.reopens
-    if (asked) s.meta.archived = false
+    delete m.cross
     s.meta.mailRun = { ...s.meta.mailRun, [m.from]: 0 }
   } else s.meta.mail = s.meta.mail!.filter((x) => x !== m)
   ctx.changed()
@@ -218,18 +228,19 @@ export function mailTools(id: string): Tool[] {
   return [
     {
       name: 'list_sessions',
-      description: 'The other Codinger sessions (each a full Claude Code session with a name): id, title, directory, status, parent and children, what each is to you, and whether it takes messages from you (every session does, unless it closed its inbox with set_inbox). It also lists your archived children, and for each child its context use and its prompt cache: a message to a child whose cache expired writes its whole context to the cache again, at full price.',
+      description: 'The other Codinger sessions (each a full Claude Code session with a name): id, title, directory, status, workspace, parent and children, what each is to you, and whether it takes messages from you (every session does, unless it closed its inbox with set_inbox; a message to a session in another workspace waits for the user\'s OK). It also lists your archived children, and for each child its context use and its prompt cache: a message to a child whose cache expired writes its whole context to the cache again, at full price.',
       inputSchema: { type: 'object', properties: {} },
       run: () => {
         const m = me().meta
         return workers().filter((x) => !x.archived || x.parentId === m.id).map((x) => ({
-          id: x.id, title: x.title, cwd: x.cwd, status: x.status,
+          id: x.id, title: x.title, cwd: x.cwd, status: x.status, workspace: ctx.workspace(x).name,
           ...(x.archived ? { archived: true } : {}),
           ...(x.id === m.id ? { you: true } : { is: relation(m, x) ?? (x.parentId && x.parentId === m.parentId ? 'sibling' : 'other') }),
           ...(x.parentId === m.id ? { context: `${Math.round(x.context.used / 1000)}k of ${Math.round(x.context.window / 1000)}k tokens`, cache: cacheOf(x) } : {}),
           parent: x.parentId, children: childrenOf(x.id).filter((c) => !c.archived).map((c) => c.id),
           inbox: x.mailFilter?.mode === 'none' ? 'parent and children' : x.mailFilter?.mode === 'only' ? `parent, children and ${x.mailFilter.ids?.join(', ')}` : 'any',
           ...(x.id === m.id ? {} : { takes_messages_from_you: !refusal(m, x) }),
+          ...(x.id !== m.id && apart(m, x) ? { needs_user_ok: 'in another workspace' } : {}),
         }))
       },
     },
@@ -257,7 +268,7 @@ export function mailTools(id: string): Tool[] {
     },
     {
       name: 'send_message',
-      description: 'Send a message to another session. It goes in at once if the session is between turns, or when its turn ends. A session with an item marked critical for the user takes nothing before the user\'s next message there: yours goes in with it. Any session takes your messages, unless it closed its inbox with set_inbox (see list_sessions); your parent and your children always do. A message to your archived child waits for the user\'s OK: after a yes it takes the child out of the archive, and after a no you hear that it did not go. To answer a message you got, use reply.',
+      description: 'Send a message to another session. It goes in at once if the session is between turns, or when its turn ends. A session with an item marked critical for the user takes nothing before the user\'s next message there: yours goes in with it. Any session takes your messages, unless it closed its inbox with set_inbox (see list_sessions); your parent and your children always do. A message to your archived child waits for the user\'s OK: after a yes it takes the child out of the archive, and after a no you hear that it did not go. A message to a session in another workspace also waits for the user\'s OK. To answer a message you got, use reply.',
       inputSchema: { type: 'object', required: ['to', 'message'], properties: { to: { type: 'string', description: 'The session id' }, message: { type: 'string' } } },
       run: ({ to, message }) => {
         const m = me().meta, s = session(to)
@@ -281,7 +292,7 @@ export function mailTools(id: string): Tool[] {
         const why = refusal(m, s.meta, true)
         if (why) throw new Error(why)
         if (!String(message ?? '').trim()) throw new Error('Give a message')
-        return sent(s, post(s, { from: id, title: m.title, text: String(message), replyTo: { id: mid, text: excerpt(orig.text) } }))
+        return sent(s, post(s, { from: id, title: m.title, text: String(message), replyTo: { id: mid, text: excerpt(orig.text) } }, true))
       },
     },
     {

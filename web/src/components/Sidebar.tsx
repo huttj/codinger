@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
-import { api, archiveAsksOf, changed, closeSession, showArchive, currentMachine, LOCAL, localId, machineList, machineOf, offline, select, state, useStore, type Machine, labelOf } from '../store.ts'
-import { HistoryDialog } from './HistoryDialog.tsx'
+import { artifactIn } from '../store.ts'
+import { api, archiveAsksOf, changed, closeSession, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf } from '../store.ts'
+import { workspaceIn } from '../../../shared/workspaces.ts'
+import { WorkspaceSelect, sendItems, workspaceAt, workspaceDragEnd } from './Workspaces.tsx'
 import { fatigue, timeAgo } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { NewSession } from './NewSession.tsx'
@@ -73,7 +75,7 @@ export function treeOf(list: SessionMeta[]): { s: SessionMeta; depth: number; pa
 // line) only moves between groups. A finger holds still a moment first, so that
 // a swipe scrolls the list.
 type Drag = { key: string; id: string; dx: number; dy: number; shift: Record<string, number>; over: string | null }
-function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id: string, group: string) => void) {
+function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id: string, group: string) => void, onWorkspace?: (id: string, ws: string) => void) {
   const [drag, setDrag] = useState<Drag | null>(null)
   const moved = useRef(false)
   // from: the group it is in, if it can move to another; free: it follows the pointer both ways.
@@ -109,6 +111,9 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
       })?.dataset.group
       return g == null || g === from ? null : g
     }
+    // The workspace of a session you drag: the others take it (Workspaces.tsx).
+    const dragged = state.sessions.find((x) => x.id === id)
+    const wsFrom = dragged ? wsOf(dragged) : ''
     let held = e.pointerType !== 'touch'
     const hold = held ? 0 : window.setTimeout(() => {
       held = moved.current = true
@@ -124,8 +129,10 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
       if (!moved.current && Math.hypot(free ? dx : 0, dy) < 5) return
       if (!moved.current) { moved.current = true; document.body.classList.add('sorting') }
       const over = groupAt(ev.clientX, ev.clientY)
+      // A session over the workspace selector, or a workspace's name in its list.
+      const ws = from != null && onWorkspace ? workspaceAt(ev.clientX, ev.clientY, wsFrom) : null
       const shift: Record<string, number> = {}
-      if (!free && over == null) {
+      if (!free && over == null && ws == null) {
         const to = slot(dy)
         others.forEach((x, j) => { if (j < i && j >= to) shift[x] = size; else if (j >= i && j < to) shift[x] = -size })
       }
@@ -140,13 +147,16 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
       nav.removeEventListener('scroll', scrolled)
       document.body.classList.remove('sorting')
       setDrag(null)
+      workspaceDragEnd()
     }
     const cancel = () => { end(); setTimeout(() => { moved.current = false }) }
     const up = (ev: PointerEvent) => {
+      const ws = moved.current && from != null && onWorkspace ? workspaceAt(ev.clientX, ev.clientY, wsFrom) : null
       end()
       if (!moved.current) return
       // The click that ends a drag selects nothing.
       setTimeout(() => { moved.current = false })
+      if (ws != null) return onWorkspace?.(id, ws)
       const over = groupAt(ev.clientX, ev.clientY)
       if (over != null) return onMove?.(id, over)
       if (free) return
@@ -182,7 +192,6 @@ const short = shortPath
 export function Sidebar({ width }: { width: number }) {
   const st = useStore()
   const [newIn, setNewIn] = useState<{ cwd: string; machine?: string; group?: string } | null>(null)
-  const [history, setHistory] = useState(false)
   // Settings, on its page: in the page's address (url.ts). true: the page you looked at last.
   const setSettings = (p: Page | true) => { state.settingsPage = p === true ? localStorage.getItem('codinger.settingsPage') ?? 'general' : p; changed() }
   const [tasks, setTasks] = useState(false)
@@ -200,8 +209,8 @@ export function Sidebar({ width }: { width: number }) {
   return (
     <aside className="sidebar" style={{ width }}>
       <div className="side-actions">
-        <button className="primary" onClick={() => setNewIn({ cwd: '', machine: tab === 'local' ? LOCAL : others[0]?.name })}>+ New session</button>
-        <button onClick={() => setHistory(true)} title={`Continue any Claude Code conversation on ${st.web ? currentMachine() : 'this machine'}, including terminal ones`}>Resume…</button>
+        <WorkspaceSelect />
+        <button className="primary" onClick={() => setNewIn({ cwd: '', machine: tab === 'local' ? LOCAL : others[0]?.name })}>+ New<span className="new-word"> session</span></button>
         {/* Opens the palette (Palette.tsx), as ⌘K does: the way in on a phone. */}
         <button className="icon-btn side-search" aria-label="Search" data-tip="Search (⌘K)" onClick={() => window.dispatchEvent(new Event('codinger:palette'))}><SearchIcon size={16} /></button>
         {/* Only on a phone, where the sidebar covers the page: its close button. A lost connection shows as a banner (main.tsx: Offline). */}
@@ -231,7 +240,7 @@ export function Sidebar({ width }: { width: number }) {
                   <ChevronIcon size={11} className="machine-chevron" />
                   <DeviceIcon m={m} />
                   <span className="machine-name">{labelOf(m.name)}</span>
-                  {shut && !st.showArchived && <NeedBadge list={st.machines[m.name]?.sessions ?? []} />}
+                  {shut && !st.showArchived && <NeedBadge list={(st.machines[m.name]?.sessions ?? []).filter((s) => wsOf(s) === currentWorkspace().id)} />}
                   {!m.connected && <span className="conn off" />}
                   <button className="link" title={`New session on ${m.name}`} onClick={(e) => { e.stopPropagation(); setNewIn({ cwd: '', machine: m.name }) }}>+</button>
                 </div>
@@ -242,7 +251,7 @@ export function Sidebar({ width }: { width: number }) {
           {away.map((name) => <div key={name} className="machine off"><div className="machine-head"><span className="machine-name">{labelOf(name)}</span><span className="muted">not connected</span></div></div>)}
           {!others.length && !away.length && <div className="muted pad">No other machines. Connect one in Settings → Remote access on that machine.</div>}
         </>}
-        {tab === 'local' && !local?.sessions.some((s) => s.kind === 'worker' && s.archived === st.showArchived) && <div className="muted pad">{st.showArchived ? 'No archived sessions.' : 'No sessions yet.'}</div>}
+        {tab === 'local' && !local?.sessions.some((s) => s.kind === 'worker' && s.archived === st.showArchived && wsOf(s) === currentWorkspace().id) && <div className="muted pad">{st.showArchived ? 'No archived sessions in this workspace.' : workspaces().length > 1 ? 'No sessions in this workspace yet.' : 'No sessions yet.'}</div>}
       </nav>
       <CostBanner open={() => setSettings('cost')} />
       <div className="side-bottom">
@@ -265,7 +274,7 @@ export function Sidebar({ width }: { width: number }) {
             </div>
           )}
         </div>
-        {st.artifacts.length > 0 && <button className={`link side-artifacts${st.page === 'artifacts' ? ' on' : ''}`} title={`Artifacts: ${st.artifacts.length}`} onClick={() => { state.page = state.page === 'artifacts' ? null : 'artifacts'; state.sideOpen = false; changed() }}><ArtifactIcon size={14} /></button>}
+        {st.artifacts.length > 0 && <button className={`link side-artifacts${st.page === 'artifacts' ? ' on' : ''}`} title={`Artifacts: ${st.artifacts.filter((a) => artifactIn(a)).length}`} onClick={() => { state.page = state.page === 'artifacts' ? null : 'artifacts'; state.sideOpen = false; changed() }}><ArtifactIcon size={14} /></button>}
         {st.tasks.length > 0 && (() => {
           const running = st.tasks.filter((t) => !t.ended).length
           return <button className="link side-tasks" title={`Tasks: ${running} running`} onClick={() => setTasks(true)}><TerminalIcon size={14} />{running > 0 && <span>{running}</span>}</button>
@@ -275,7 +284,6 @@ export function Sidebar({ width }: { width: number }) {
       </div>
       </div>
       {newIn !== null && <NewSession cwd={newIn.cwd} machine={newIn.machine} group={newIn.group} onClose={() => setNewIn(null)} />}
-      {history && <HistoryDialog onClose={() => setHistory(false)} />}
       {st.settingsPage && <SettingsDialog onClose={() => { state.settingsPage = null; changed() }} />}
       {tasks && <TasksDialog onClose={() => setTasks(false)} />}
       {menu && <CtxMenu at={menu} onClose={() => setMenu(null)} />}
@@ -310,7 +318,7 @@ function ArchiveFilter({ machines }: { machines: string[] }) {
   const folders = new Map<string, { path: string; n: number; newest: number }>()
   const sessions: { s: SessionMeta; machine: string; path: string }[] = []
   for (const machine of machines) for (const s of st.machines[machine]?.sessions ?? []) {
-    if (s.kind !== 'worker' || !s.archived) continue
+    if (s.kind !== 'worker' || !s.archived || wsOf(s) !== currentWorkspace().id) continue
     const path = shortPath(s.cwd, machine)
     const f = folders.get(path) ?? { path, n: 0, newest: 0 }
     folders.set(path, { path, n: f.n + 1, newest: Math.max(f.newest, s.createdAt) })
@@ -399,6 +407,9 @@ function DeviceIcon({ m, tip = true }: { m: Machine; tip?: boolean }) {
 // none: those go last, under "No group".
 const NONE = ''
 const groupsOf = (machine: string): SessionGroup[] => state.machines[machine]?.settings.groups ?? []
+// The groups of the workspace on view; a group of a workspace you removed is in main.
+const groupWs = (g: SessionGroup) => workspaceIn(g.workspace, workspaces())
+const shownGroups = (machine: string) => groupsOf(machine).filter((g) => groupWs(g) === currentWorkspace().id)
 function saveGroups(machine: string, groups: SessionGroup[]) {
   const m = state.machines[machine]
   if (!m) return
@@ -409,7 +420,8 @@ function saveGroups(machine: string, groups: SessionGroup[]) {
 // A group you are naming: a new one, or one you double-clicked.
 let naming: string | null = null
 function newGroup(machine: string) {
-  const g = { id: Math.random().toString(36).slice(2, 10), name: 'New group' }
+  const ws = currentWorkspace().id
+  const g = { id: Math.random().toString(36).slice(2, 10), name: 'New group', ...(ws !== 'main' ? { workspace: ws } : {}) }
   naming = g.id
   saveGroups(machine, [...groupsOf(machine), g])
   return g.id
@@ -440,7 +452,7 @@ export function dragToGroup(e: React.PointerEvent, s: SessionMeta) {
       const b = el.getBoundingClientRect()
       return x >= b.left && x <= b.right && y >= b.top && y < b.bottom
     })?.dataset.group
-    const known = new Set(groupsOf(machine).map((x) => x.id))
+    const known = new Set(shownGroups(machine).map((x) => x.id))
     const now = s.group && known.has(s.group) ? s.group : NONE
     return g == null || g === now ? null : g
   }
@@ -462,7 +474,7 @@ export function dragToGroup(e: React.PointerEvent, s: SessionMeta) {
       document.body.classList.add('sorting')
     }
     ghost.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`
-    show(groupAt(ev.clientX, ev.clientY))
+    show(workspaceAt(ev.clientX, ev.clientY, wsOf(s)) == null ? groupAt(ev.clientX, ev.clientY) : null)
   }
   const end = () => {
     window.removeEventListener('pointermove', move)
@@ -472,10 +484,13 @@ export function dragToGroup(e: React.PointerEvent, s: SessionMeta) {
     src.style.visibility = ''
     document.body.classList.remove('sorting')
     show(null)
+    workspaceDragEnd()
   }
   const up = (ev: PointerEvent) => {
-    const g = ghost ? groupAt(ev.clientX, ev.clientY) : null
+    const ws = ghost ? workspaceAt(ev.clientX, ev.clientY, wsOf(s)) : null
+    const g = ghost && ws == null ? groupAt(ev.clientX, ev.clientY) : null
     end()
+    if (ws != null) return moveToWorkspace(s, ws)
     if (g != null) moveToGroup(s, g === '+' ? newGroup(machine) : g)
   }
   window.addEventListener('pointermove', move)
@@ -489,13 +504,16 @@ export function dragToGroup(e: React.PointerEvent, s: SessionMeta) {
 function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: string, group: string): void; onMenu(e: React.MouseEvent, items: MenuItem[]): void }) {
   const st = useStore()
   const m = st.machines[machine]
-  const groups = m?.settings.groups ?? []
+  // Only the workspace on view: its groups, and its sessions.
+  const ws = currentWorkspace().id
+  const groups = (m?.settings.groups ?? []).filter((g) => groupWs(g) === ws)
+  const all0 = m?.settings.groups ?? []
   const known = new Set(groups.map((g) => g.id))
   const gid = (s: SessionMeta) => s.group && known.has(s.group) ? s.group : NONE
   // Archived: only the sessions whose folder has the text you typed, and by folder if you ask.
   const q = st.showArchived ? st.archiveQuery.trim().toLowerCase() : ''
   const byDir = st.showArchived && st.archiveByFolder
-  const shown = (m?.sessions ?? []).filter((s) => s.kind === 'worker' && s.archived === st.showArchived)
+  const shown = (m?.sessions ?? []).filter((s) => s.kind === 'worker' && s.archived === st.showArchived && wsOf(s) === ws)
   const match = archiveMatch(q, shown.map((s) => ({ cwd: s.cwd, machine, title: s.title })))
   const workers = shown.filter((s) => match({ cwd: s.cwd, machine, title: s.title }))
   const tier = tiers(workers, (a, b) => byDir ? a.cwd === b.cwd : gid(a) === gid(b))
@@ -517,7 +535,8 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
   const { start, sortable, over } = useDragSort((key, ids) => {
     if (!m) return
     if (key === `${machine}|groups`) {
-      saveGroups(machine, ids.map((id) => groups.find((g) => g.id === id)!).filter(Boolean))
+      // The groups of other workspaces keep their places after these.
+      saveGroups(machine, [...ids.map((id) => groups.find((g) => g.id === id)!).filter(Boolean), ...all0.filter((g) => !known.has(g.id))])
       return
     }
     m.sessions = m.sessions.map((s) => ids.includes(s.id) ? { ...s, order: ids.indexOf(s.id) } : s)
@@ -526,17 +545,20 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
   }, (id, group) => {
     const s = m?.sessions.find((x) => x.id === id)
     if (s) moveToGroup(s, group === '+' ? newGroup(machine) : group)
+  }, (id, to) => {
+    const s = m?.sessions.find((x) => x.id === id)
+    if (s) moveToWorkspace(s, to)
   })
   const rename = (g: SessionGroup, name: string) => {
     naming = null
-    if (name.trim() && name.trim() !== g.name) saveGroups(machine, groups.map((x) => x.id === g.id ? { ...x, name: name.trim() } : x))
+    if (name.trim() && name.trim() !== g.name) saveGroups(machine, all0.map((x) => x.id === g.id ? { ...x, name: name.trim() } : x))
     else changed()
   }
   const groupMenu = (g: SessionGroup) => (e: React.MouseEvent) => onMenu(e, [
     { label: 'Rename', run: () => { naming = g.id; changed() } },
-    { label: 'Delete group', run: () => saveGroups(machine, groups.filter((x) => x.id !== g.id)) },
+    { label: 'Delete group', run: () => saveGroups(machine, all0.filter((x) => x.id !== g.id)) },
   ])
-  if (!sections.length) return q && (m?.sessions ?? []).some((s) => s.kind === 'worker' && s.archived) ? <div className="muted pad">No folder or session matches “{st.archiveQuery.trim()}”.</div> : null
+  if (!sections.length) return q && (m?.sessions ?? []).some((s) => s.kind === 'worker' && s.archived && wsOf(s) === ws) ? <div className="muted pad">No folder or session matches “{st.archiveQuery.trim()}”.</div> : null
   const dropOn = (g: string) => over === g || (headOver?.machine === machine && headOver.group === g)
   return <div className="groups" data-machine={machine}>{sections.map(({ g, list }) => {
     const shutKey = `group:${machine}:${g.id}`
@@ -649,12 +671,16 @@ function rowItems(s: SessionMeta): MenuItem[] {
     ? { label: 'Mark as read', run: () => api(`/api/sessions/${s.id}/seen`) }
     : { label: 'Mark as unread', run: () => api(`/api/sessions/${s.id}/unread`) }
   if (s.kind !== 'worker') return [read]
-  const groups = groupsOf(machine).filter((g) => g.id !== s.group)
+  // The groups of its own workspace.
+  const mine = groupsOf(machine).filter((g) => groupWs(g) === wsOf(s))
+  const groups = mine.filter((g) => g.id !== s.group)
   const star: MenuItem = { label: s.starred ? 'Remove star' : 'Star', run: () => api(`/api/sessions/${s.id}`, 'PATCH', { starred: !s.starred }) }
+  const send = sendItems(s)
   return [read, star, 'line', { head: 'Move to' },
     ...groups.map((g) => ({ label: g.name, run: () => moveToGroup(s, g.id) })),
-    { label: 'New group', run: () => moveToGroup(s, newGroup(machine)) },
-    ...(s.group && groupsOf(machine).some((g) => g.id === s.group) ? [{ label: 'No group', run: () => moveToGroup(s, NONE) }] : []),
+    ...(wsOf(s) === currentWorkspace().id ? [{ label: 'New group', run: () => moveToGroup(s, newGroup(machine)) }] : []),
+    ...(s.group && mine.some((g) => g.id === s.group) ? [{ label: 'No group', run: () => moveToGroup(s, NONE) }] : []),
+    ...(send.length ? ['line' as const, { head: 'Send to workspace' }, ...send] : []),
   ]
 }
 

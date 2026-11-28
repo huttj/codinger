@@ -132,12 +132,25 @@ function mtimeOf(dir: string): number {
   return Math.round(t)
 }
 
+// The workspace a session is in now (index.ts sets it): for the touches from before
+// Codinger kept the workspace in each touch.
+let workspaceOf: (sid: string) => string = () => 'main'
+export function artifactWorkspaces(f: (sid: string) => string) { workspaceOf = f }
+// The workspaces an artifact shows in: those of the sessions that changed it, or, if none
+// did (a script wrote it), those of the sessions that showed it.
+function workspacesOf(r: Rec): string[] {
+  const all = [...(r.created ? [r.created] : []), ...r.edits]
+  const changed = all.filter((t) => !t.show)
+  const out = [...new Set((changed.length ? changed : all).map((t) => t.ws ?? workspaceOf(t.sid)))]
+  return out.length ? out : ['main']
+}
+
 export function listArtifacts(): Artifact[] {
   const out: Artifact[] = []
   for (const e of fs.readdirSync(ARTIFACTS, { withFileTypes: true })) {
     if (!e.isDirectory() || !NAME_RE.test(e.name) || !fs.existsSync(path.join(dirOf(e.name), 'index.html'))) continue
     const r = record[e.name] ?? { edits: [] }
-    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at }) => ({ n, at })) }
+    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at }) => ({ n, at })), workspaces: workspacesOf(r) }
     try { const m = manifest(e.name); a.title = m.title || e.name; a.description = m.description; if (!r.published && m.isle) a.isle = m.isle } catch (err) { a.error = `artifact.json: ${(err as Error).message}` }
     if (publishing[e.name]) a.publishing = publishing[e.name]
     out.push(a)
