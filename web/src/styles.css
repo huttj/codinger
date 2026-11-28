@@ -618,7 +618,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 .run-ok, .run-bad { display: inline-flex; gap: 4px; align-items: center; color: var(--ok); } .run-bad { color: var(--bad); }
 .run-out { margin-top: 6px; font-size: calc(12.5px * var(--fs, 1)); } .run-out summary { cursor: pointer; color: var(--muted); } .run-out pre { max-height: 240px; overflow: auto; }
 .consider-foot { margin: 2px 0 4px; display: flex; justify-content: flex-end; gap: 6px; }
-.consider.st-completing, .consider.st-completed { border-left-color: var(--ok); box-shadow: none; background: transparent; }
+.consider.st-completing, .consider.st-completed { border-left-color: var(--ok); box-shadow: none; background: color-mix(in srgb, var(--card) 60%, transparent); }
 .consider.st-completed .consider-body { opacity: .7; }
 .done-problem { display: flex; gap: 8px; align-items: center; margin: 4px 0 6px; }
 .done-problem input { flex: 1; font-size: calc(12.5px * var(--fs, 1)); }
@@ -631,7 +631,7 @@ button.done-mark:hover { background: color-mix(in srgb, var(--ok) 12%, transpare
 .sent-done { color: var(--ok); }
 .reply-btn { display: inline-flex; gap: 5px; align-items: center; font-size: calc(12.5px * var(--fs, 1)); padding: 2px 9px; color: var(--muted); }
 .reply-btn:hover:not(:disabled) { color: var(--text); }
-.consider.st-answered { border-left-color: var(--ok); box-shadow: none; background: transparent; }
+.consider.st-answered { border-left-color: var(--ok); box-shadow: none; background: color-mix(in srgb, var(--card) 60%, transparent); }
 .consider.st-dismissing, .consider.st-dismissed, .consider.st-skipped, .consider.st-raised { border-left-color: var(--line); box-shadow: none; background: transparent; opacity: .6; }
 .consider.folded .consider-body { display: none; }
 /* A set-aside item opened again reads at full strength. */
@@ -855,7 +855,7 @@ button.done-mark:hover { background: color-mix(in srgb, var(--ok) 12%, transpare
 .card-x:hover { color: var(--text); background: rgba(127, 127, 127, .15); }
 .ask-card { margin: .7em 0 .9em; border-left: 3px solid var(--blue); background: var(--card); border-radius: 0 10px 10px 0; padding: 8px 10px; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); }
 .ask-card.queued { border-left-color: var(--ok); }
-.ask-card.answered { opacity: .8; box-shadow: none; background: transparent; border-left-color: var(--line); }
+.ask-card.answered { box-shadow: none; background: color-mix(in srgb, var(--card) 60%, transparent); border-left-color: color-mix(in srgb, var(--blue) 45%, var(--line)); }
 .ask-head { display: flex; gap: 8px; align-items: center; font-size: calc(11.5px * var(--fs, 1)); }
 .ask-tag { text-transform: uppercase; letter-spacing: .06em; color: var(--blue); font-weight: 700; }
 .ask-q > :first-child { margin-top: 2px; } .ask-q > :last-child { margin-bottom: 4px; }
