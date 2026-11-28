@@ -106,12 +106,13 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .conn { width: 8px; height: 8px; border-radius: 50%; }
 .conn.on { background: var(--ok); } .conn.off { background: var(--bad); }
 .side-actions { padding: 10px; display: flex; gap: 6px; }
-.side-actions button.primary { flex: none; white-space: nowrap; }
-/* The workspace selector (Workspaces.tsx) takes the room that "+ New" and Search leave. All three are 30px high; Search is square. */
-.side-actions > button, .ws-button { height: 30px; }
-.side-actions > .side-search { flex: none; width: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.side-actions button.primary { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; padding: 0 10px 0 8px; font-size: calc(13px * var(--fs, 1)); }
+/* The workspace selector (Workspaces.tsx) takes the room that New and Search leave. All three are 28px high; Search is square. */
+.side-actions { align-items: center; }
+.side-actions > button, .ws-button { height: 28px; box-sizing: border-box; }
+.side-actions > .side-search { flex: none; width: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .ws-select { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
-.ws-button { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px; }
+.ws-button { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 8px; font-size: calc(13px * var(--fs, 1)); }
 .ws-button.on { border-color: var(--accent); }
 .ws-icon { flex: none; }
 .ws-name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -127,13 +128,27 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .ws-menu button.ws-manage:hover { color: var(--text); }
 .modal.ws-modal { width: min(460px, 92vw); }
 .ws-help { margin: 0; font-size: calc(12.5px * var(--fs, 1)); }
-.ws-rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ws-rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; }
+.ws-row:first-child { border-radius: 8px 8px 0 0; }
+.ws-row:last-child { border-radius: 0 0 8px 8px; }
+.ws-row:only-child { border-radius: 8px; }
 .ws-row { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; min-height: 36px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .ws-row-line { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .ws-icon-btn { color: var(--text); }
 .ws-icon-btn.on, .ws-icons .icon-btn.on { background: var(--accent-soft); color: var(--accent); }
-.ws-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); gap: 2px; padding: 4px 0 2px 22px; }
-.ws-icons .icon-btn { padding: 6px; display: flex; justify-content: center; color: var(--text); }
+.ws-icon-wrap { position: relative; display: inline-flex; }
+/* The icon finder (WorkspaceIcons.tsx), like the emoji finder. */
+.icon-picker { position: absolute; left: 0; top: calc(100% + 4px); z-index: 50; width: 340px; max-width: calc(100vw - 16px); background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); padding: 6px; }
+.icon-picker.up { top: auto; bottom: calc(100% + 4px); }
+.icon-picker input { width: 100%; box-sizing: border-box; font-size: calc(12.5px * var(--fs, 1)); margin-bottom: 4px; }
+.icon-grid { display: grid; grid-template-columns: repeat(9, 1fr); max-height: 280px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin: 0 -6px; padding: 0 6px; }
+.icon-grid button { border: none; background: none; padding: 7px 0; border-radius: 6px; display: flex; justify-content: center; color: var(--text); }
+.icon-grid button:hover { background: rgba(127, 127, 127, .15); }
+.icon-grid button.cur { background: var(--accent-soft); color: var(--accent); }
+.icon-grid button.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.icon-group { grid-column: 1 / -1; padding: 6px 2px 2px; font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); }
+.icon-grid > .muted { grid-column: 1 / -1; padding: 8px 2px; }
+.icon-name { padding: 4px 2px 0; font-size: calc(11.5px * var(--fs, 1)); min-height: 1.3em; }
 .ws-remove { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 0 2px 22px; font-size: calc(12.5px * var(--fs, 1)); }
 .ws-remove .grow { flex: 1; }
 .ws-row.removing { background: color-mix(in srgb, var(--bad) 6%, var(--bg)); }
@@ -159,7 +174,9 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .group.shut .group-chevron { transform: none; }
 .need-badge, .group-head > .need-badge { flex: none; background: #e5534b; color: #fff; border-radius: 4px; padding: 0 4px; min-width: 15px; text-align: center; font-size: calc(10.5px * var(--fs, 1)); line-height: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; }
 .group-input { flex: 1; min-width: 0; font-size: calc(12.5px * var(--fs, 1)); padding: 1px 5px; text-transform: none; letter-spacing: 0; }
-.group.drop, .new-group.drop { outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: 6px; }
+.group.drop, .new-group.drop { outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: 6px; background: var(--accent-soft); }
+/* A row or critter over another group or a workspace fades and shrinks, so the outline there shows through it. */
+.dragged.away { opacity: .35; scale: .85; transition: opacity .12s, scale .12s; }
 .group-empty { padding: 2px 12px 6px; font-size: calc(12px * var(--fs, 1)); }
 /* The sessions that do not need you: one line of critters at the bottom of the group, more if they need it. */
 .dock { display: flex; flex-wrap: wrap; gap: 1px; padding: 2px 8px 4px; }

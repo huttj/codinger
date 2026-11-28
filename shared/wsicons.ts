@@ -1,6 +1,7 @@
-// Icons you can give a workspace: Lucide icons (https://lucide.dev, ISC license, lucide-static
-// 0.468.0), copied here as the inside of each 24×24 SVG, so Codinger needs no icon package.
-// Names are Lucide's. web/src/components/WorkspaceIcons.tsx draws them.
+// Icons you can give a workspace: Lucide icons (https://lucide.dev, lucide-static 0.468.0, ISC
+// license in shared/lucide.LICENSE), as the inside of each 24×24 SVG, so Codinger needs no icon
+// package. These are the suggested ones, in the main bundle; shared/lucide.json has all 1544, with
+// their search words, and the page loads it only when it needs it (web/src/components/WorkspaceIcons.tsx).
 
 export const WS_ICONS: Record<string, string> = {
   'layers': "<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" /> <path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" /> <path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" />",

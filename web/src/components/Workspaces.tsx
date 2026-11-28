@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SessionMeta } from '../../../shared/types.ts'
 import { LESSONS, MAIN, type Workspace } from '../../../shared/workspaces.ts'
-import { WS_ICON_NAMES, WsIcon } from './WorkspaceIcons.tsx'
+import { IconPicker, WsIcon } from './WorkspaceIcons.tsx'
 import { changed, latestIn, currentWorkspace, moveToWorkspace, saveWorkspaces, state, useStore, workspaces, wsOf } from '../store.ts'
 import { NEEDS_YOU } from '../favicon.tsx'
 import { useEscape } from '../escape.ts'
@@ -192,7 +192,7 @@ function WorkspacesDialog({ onClose }: { onClose(): void }) {
     <div className="modal-back top" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal ws-modal" data-pid="workspaces-dialog">
         <h2>Workspaces</h2>
-        <p className="muted ws-help">Each workspace has its own sessions, groups and artifacts. All your machines show the same workspaces. You can rename "main", but you cannot remove it.</p>
+        <p className="muted ws-help">Each workspace has its own sessions, groups and artifacts. All your machines show the same workspaces. You can rename "{list.find((x) => x.id === MAIN)?.name}", but you cannot remove it.</p>
         <div className="ws-rows" ref={rows}>
           {list.map((w, i) => {
             const n = st.sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === w.id).length
@@ -202,7 +202,10 @@ function WorkspacesDialog({ onClose }: { onClose(): void }) {
               <div key={w.id} className={`ws-row${drag?.id === w.id ? ' dragged' : drag ? ' sliding' : ''}${out ? ' removing' : ''}`} style={dy ? { transform: `translateY(${dy}px)` } : undefined}>
                 <div className="ws-row-line">
                   <span className="ws-handle" role="button" aria-label={`Move ${w.name}`} onPointerDown={(e) => grab(e, w.id)}>⋮⋮</span>
-                  <button type="button" className={`icon-btn ws-icon-btn${picking === w.id ? ' on' : ''}`} aria-label={`Icon of ${w.name}`} data-pid="workspace-icon" onClick={() => setPicking(picking === w.id ? null : w.id)}><WsIcon name={iconOf(w)} size={16} /></button>
+                  <span className="ws-icon-wrap">
+                    <button type="button" className={`icon-btn ws-icon-btn${picking === w.id ? ' on' : ''}`} aria-label={`Icon of ${w.name}`} data-pid="workspace-icon" onMouseDown={(e) => { if (picking === w.id) e.stopPropagation() }} onClick={() => setPicking(picking === w.id ? null : w.id)}><WsIcon name={iconOf(w)} size={16} /></button>
+                    {picking === w.id && <IconPicker value={iconOf(w)} onPick={(name) => setIcon(w, name)} onClose={() => setPicking(null)} />}
+                  </span>
                   {naming === w.id
                     ? <NameInput name={w.name} onDone={(name) => rename(w, name)} />
                     : <span className="ws-row-name" onDoubleClick={() => setNaming(w.id)}>{w.name}</span>}
@@ -212,13 +215,6 @@ function WorkspacesDialog({ onClose }: { onClose(): void }) {
                     ? <button type="button" className="icon-btn" aria-label={`Remove ${w.name}`} onClick={() => remove(w)}><TrashIcon size={13} /></button>
                     : <span className="ws-row-pad" />}
                 </div>
-                {picking === w.id && (
-                  <div className="ws-icons" role="listbox" aria-label="Icons">
-                    {WS_ICON_NAMES.map((name) => (
-                      <button key={name} type="button" role="option" aria-selected={iconOf(w) === name} aria-label={name} className={`icon-btn${iconOf(w) === name ? ' on' : ''}`} onClick={() => setIcon(w, name)}><WsIcon name={name} size={16} /></button>
-                    ))}
-                  </div>
-                )}
                 {out && (
                   <div className="ws-remove">
                     <span>Move its {count(w.id)} {count(w.id) === 1 ? 'session' : 'sessions'}, groups and artifacts to</span>

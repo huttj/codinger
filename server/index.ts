@@ -54,7 +54,7 @@ import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
 import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, uncommitted } from './files.ts'
 import { LESSONS, MAIN, cleanWorkspaces, workspaceIn } from '../shared/workspaces.ts'
-import { WS_ICONS, WS_ICON_LIST } from '../shared/wsicons.ts'
+import { WS_ICON_LIST } from '../shared/wsicons.ts'
 import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, listArtifacts, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
@@ -353,7 +353,7 @@ if (!settings.workspaces) {
   })
   // A session in Lessons that was in a group of main's: no group in Lessons.
   for (const m of moved) if (m.group && !groups.some((g) => g.id === m.group && g.workspace === LESSONS)) m.group = undefined
-  settings = { ...settings, groups, workspaces: cleanWorkspaces(moved.length ? [{ id: MAIN, name: 'main' }, { id: LESSONS, name: 'Lessons' }] : []), workspacesAt: 0 }
+  settings = { ...settings, groups, workspaces: cleanWorkspaces(moved.length ? [{ id: MAIN, name: 'Main' }, { id: LESSONS, name: 'Lessons' }] : []), workspacesAt: 0 }
   saveSettings(settings)
   metaChanged()
 }
@@ -572,6 +572,9 @@ function sendTasks(s: Session) {
   if (t.length) s.send([{ kind: 'text', text: t.map(endText).join('\n\n') }], { from: 'codinger', ...hiddenFor(s, []), tasks: t.map((x) => x.id) })
 }
 
+// Every Lucide icon (shared/lucide.json), read when an agent first names one.
+let lucide: Record<string, unknown> | null = null
+const lucideIcons = () => lucide ??= JSON.parse(fs.readFileSync(path.join(ROOT, 'shared', 'lucide.json'), 'utf8'))
 // Workspaces (shared/workspaces.ts), for an agent the user asks to reorganize them: list them,
 // make, change and remove one, and move sessions between them. A change goes to the user's other
 // machines through the browser, as the user's own changes do.
@@ -586,7 +589,7 @@ function workspaceTools(id: string): Tool[] {
   }
   const iconOf = (x: unknown) => {
     if (x == null || x === '') return {}
-    if (!WS_ICONS[String(x)]) throw new Error(`No icon "${x}". Pick one of: ${WS_ICON_LIST}.`)
+    if (!lucideIcons()[String(x)]) throw new Error(`No icon "${x}". Use the name of a Lucide icon (https://lucide.dev/icons), for example: ${WS_ICON_LIST}.`)
     return { icon: String(x) }
   }
   const worker = (x: unknown) => {
@@ -606,7 +609,7 @@ function workspaceTools(id: string): Tool[] {
     },
     {
       name: 'create_workspace',
-      description: `Make a workspace at the end of the list. ${WS_ONLY_IF_ASKED} icon: a Lucide icon name from this list: ${WS_ICON_LIST}.`,
+      description: `Make a workspace at the end of the list. ${WS_ONLY_IF_ASKED} icon: the name of a Lucide icon (https://lucide.dev/icons), for example one of: ${WS_ICON_LIST}.`,
       inputSchema: { type: 'object', required: ['name'], properties: { name: { type: 'string' }, icon: { type: 'string' } } },
       run: ({ name, icon }) => {
         const n = String(name ?? '').trim()

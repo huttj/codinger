@@ -7,7 +7,7 @@ import { WorkspaceSelect, sendItems, workspaceAt, workspaceDragEnd } from './Wor
 import { fatigue, timeAgo } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { NewSession } from './NewSession.tsx'
-import { ArchiveIcon, ChevronIcon, DesktopIcon, GearIcon, GlobeIcon, LaptopIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
+import { ArchiveIcon, ChevronIcon, DesktopIcon, GearIcon, GlobeIcon, LaptopIcon, PlusIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
 import { TasksDialog } from './TasksDialog.tsx'
 import { ArtifactIcon } from './Artifacts.tsx'
 import { SettingsDialog } from './SettingsDialog.tsx'
@@ -74,7 +74,8 @@ export function treeOf(list: SessionMeta[]): { s: SessionMeta; depth: number; pa
 // (data-group) moves there instead; a free one (a critter in a group's bottom
 // line) only moves between groups. A finger holds still a moment first, so that
 // a swipe scrolls the list.
-type Drag = { key: string; id: string; dx: number; dy: number; shift: Record<string, number>; over: string | null }
+// away: over another group or a workspace: the dragged one fades, so the place it goes to shows.
+type Drag = { key: string; id: string; dx: number; dy: number; shift: Record<string, number>; over: string | null; away?: boolean }
 function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id: string, group: string) => void, onWorkspace?: (id: string, ws: string) => void) {
   const [drag, setDrag] = useState<Drag | null>(null)
   const moved = useRef(false)
@@ -136,7 +137,7 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
         const to = slot(dy)
         others.forEach((x, j) => { if (j < i && j >= to) shift[x] = size; else if (j >= i && j < to) shift[x] = -size })
       }
-      setDrag({ key, id, dx: free ? dx : 0, dy, shift, over })
+      setDrag({ key, id, dx: free ? dx : 0, dy, shift, over, away: over != null || ws != null })
     }
     const end = () => {
       clearTimeout(hold)
@@ -180,7 +181,7 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
       'data-sort-key': key,
       'data-sort-id': id,
       onClickCapture: (e: React.MouseEvent) => { if (moved.current) { e.stopPropagation(); e.preventDefault() } },
-      className: !on ? '' : drag.id === id ? ' dragged' : ' sliding',
+      className: !on ? '' : drag.id === id ? ` dragged${drag.away ? ' away' : ''}` : ' sliding',
       style: dx || dy ? { transform: `translate(${dx}px, ${dy}px)` } : undefined,
     }
   }
@@ -210,7 +211,7 @@ export function Sidebar({ width }: { width: number }) {
     <aside className="sidebar" style={{ width }}>
       <div className="side-actions">
         <WorkspaceSelect />
-        <button className="primary" onClick={() => setNewIn({ cwd: '', machine: tab === 'local' ? LOCAL : others[0]?.name })}>+ New</button>
+        <button className="primary" onClick={() => setNewIn({ cwd: '', machine: tab === 'local' ? LOCAL : others[0]?.name })}><PlusIcon size={13} />New</button>
         {/* Opens the palette (Palette.tsx), as ⌘K does: the way in on a phone. */}
         <button className="icon-btn side-search" aria-label="Search" data-tip="Search (⌘K)" onClick={() => window.dispatchEvent(new Event('codinger:palette'))}><SearchIcon size={16} /></button>
         {/* Only on a phone, where the sidebar covers the page: its close button. A lost connection shows as a banner (main.tsx: Offline). */}
