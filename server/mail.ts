@@ -1,10 +1,10 @@
 // Sessions that work together: a worker can start child sessions, see the other sessions,
 // and send them messages. A message goes in at once, or when the receiver's turn ends.
 // A parent and its children may always write to each other; other sessions too, unless the
-// receiver narrowed its inbox with set_inbox. A parent can archive its children. A parent's message to its archived child waits for your yes or no:
-// a yes takes the child out of the archive, so a parent can reuse a child that has the context. So does a message to
-// a session with an expired prompt cache and a context past the size in Settings: it writes that context to the cache again. A child's parent hears
-// when the child goes idle after work the parent sent it. A child's message to its parent waits for the child's next tool call: if
+// receiver narrowed its inbox with set_inbox. A parent can archive its children. A message to an archived session waits for your yes or no:
+// a yes takes the session out of the archive, so a parent can reuse a child that has the context. So does a message to
+// a session with an expired prompt cache and a context past the size in Settings: it writes that context to the cache again.
+// A child's parent hears when the child goes idle after work the parent sent it; to a parent with such a cache, that note waits too. A child's message to its parent waits for the child's next tool call: if
 // its turn ends first, the parent gets one message that says so, and no separate idle note. Past MAX_RUN messages in a row from one sender, with no word from you in
 // either session, a message waits for your OK. A message to a session in another workspace
 // waits for your yes or no, as one to an archived session does, except between a parent and its children.
@@ -86,11 +86,9 @@ function session(id: unknown): Session {
 // the receiver wrote first.
 function refusal(from: SessionMeta, to: SessionMeta, reply = false): string | null {
   if (to.id === from.id) return 'That is your own session.'
-  if (to.archived) {
-    if (relation(from, to) !== 'child') return `"${to.title}" is archived. Only its parent can send it a message, with the user's OK.`
-    if (childrenOf(from.id).filter((c) => !c.archived).length >= MAX_CHILDREN) return `"${to.title}" is archived, and you have ${MAX_CHILDREN} children that are not archived, the most there can be. Ask the user to archive the ones that are done.`
-    return null
-  }
+  // Any session can ask to write to an archived one (post() holds it for your OK). Its parent
+  // can do so only while it has room for one more child that is not archived.
+  if (to.archived && relation(from, to) === 'child' && childrenOf(from.id).filter((c) => !c.archived).length >= MAX_CHILDREN) return `"${to.title}" is archived, and you have ${MAX_CHILDREN} children that are not archived, the most there can be. Ask the user to archive the ones that are done.`
   if (reply || relation(from, to)) return null
   // The inbox is open unless the session narrowed it with set_inbox.
   const f = to.mailFilter
@@ -110,9 +108,10 @@ function post(to: Session, m: Omit<Mail, 'id' | 'ts'>, reply = false): Mail {
     // To another workspace: it waits for your yes or no, in the sender's session too.
     mail.held = mail.cross = true
     void ctx.push({ title: m.title, body: `Asks to write to "${excerpt(to.meta.title, 40)}" in workspace ${ctx.workspace(to.meta).name}: ${excerpt(m.text, 90)}`, session: m.from })
-  } else if (!isNote(m) && isCold(to.meta)) {
+  } else if (!m.decided && isCold(to.meta)) {
+    // An idle note waits too: it would also write the parent's whole context to the cache again.
     mail.held = mail.cold = true
-    void ctx.push({ title: m.title, body: `Asks to write to "${excerpt(to.meta.title, 40)}", whose cache expired: ${excerpt(m.text, 80)}`, session: m.from })
+    void ctx.push({ title: m.title, body: m.idle ? `Is idle. The note to "${excerpt(to.meta.title, 40)}" waits: its cache expired.` : `Asks to write to "${excerpt(to.meta.title, 40)}", whose cache expired: ${excerpt(m.text, 80)}`, session: m.from })
   } else if (!isNote(m) && (to.meta.mailRun?.[m.from] ?? 0) >= MAX_RUN) mail.held = true
   if (!isNote(m) && metaOf(m.from)?.parentId === to.meta.id) mail.step = true
   to.meta.mail = [...to.meta.mail ?? [], mail]
@@ -235,7 +234,7 @@ export function release(s: Session, id: string, send: boolean, note = '') {
   ctx.changed()
   flushMail(s)
   const sender = ctx.sessions.get(m.from), words = note.trim()
-  if (!asked || !sender || sender.meta.archived || (send && !words)) return
+  if (!asked || m.idle || !sender || sender.meta.archived || (send && !words)) return
   const said = send ? `The user said yes to your message \`${m.id}\` to "${s.meta.title}".` : `The user said no to your message \`${m.id}\` to "${s.meta.title}": it did not go. Do not send it again unless the user asks.`
   post(sender, { from: s.meta.id, title: s.meta.title, text: words ? `${said} The user's note: ${words}` : said, decided: true })
 }
@@ -245,7 +244,7 @@ export function mailTools(id: string): Tool[] {
   return [
     {
       name: 'list_sessions',
-      description: 'The other Codinger sessions (each a full Claude Code session with a name): id, title, directory, status, workspace, parent and children, what each is to you, and whether it takes messages from you (every session does, unless it closed its inbox with set_inbox; a message to a session in another workspace waits for the user\'s OK). It also lists your archived children, and for each child its context use and its prompt cache: a message to a child whose cache expired writes its whole context to the cache again, at full price.',
+      description: 'The other Codinger sessions (each a full Claude Code session with a name): id, title, directory, status, workspace, parent and children, what each is to you, its context use and its prompt cache, and whether it takes messages from you (every session does, unless it closed its inbox with set_inbox; a message to a session in another workspace waits for the user\'s OK). It also lists your archived children. A message to a session whose cache expired writes its whole context to the cache again, at full price, and with a large context it waits for the user\'s OK: write to such a session only when you have something it needs, not only to thank it or to say that you got its message.',
       inputSchema: { type: 'object', properties: {} },
       run: () => {
         const m = me().meta
@@ -253,7 +252,7 @@ export function mailTools(id: string): Tool[] {
           id: x.id, title: x.title, cwd: x.cwd, status: x.status, workspace: ctx.workspace(x).name,
           ...(x.archived ? { archived: true } : {}),
           ...(x.id === m.id ? { you: true } : { is: relation(m, x) ?? (x.parentId && x.parentId === m.parentId ? 'sibling' : 'other') }),
-          ...(x.parentId === m.id ? { context: `${Math.round(x.context.used / 1000)}k of ${Math.round(x.context.window / 1000)}k tokens`, cache: cacheOf(x) } : {}),
+          ...(x.id === m.id ? {} : { context: `${Math.round(x.context.used / 1000)}k of ${Math.round(x.context.window / 1000)}k tokens`, cache: cacheOf(x) }),
           parent: x.parentId, children: childrenOf(x.id).filter((c) => !c.archived).map((c) => c.id),
           inbox: x.mailFilter?.mode === 'none' ? 'parent and children' : x.mailFilter?.mode === 'only' ? `parent, children and ${x.mailFilter.ids?.join(', ')}` : 'any',
           ...(x.id === m.id ? {} : { takes_messages_from_you: !refusal(m, x) }),
@@ -285,7 +284,7 @@ export function mailTools(id: string): Tool[] {
     },
     {
       name: 'send_message',
-      description: 'Send a message to another session. It goes in at once if the session is between turns, or when its turn ends. A session with an item marked critical for the user takes nothing before the user\'s next message there: yours goes in with it. Any session takes your messages, unless it closed its inbox with set_inbox (see list_sessions); your parent and your children always do. A message to your archived child waits for the user\'s OK: after a yes it takes the child out of the archive, and after a no you hear that it did not go. A message to a session in another workspace (not your parent or your child) also waits for the user\'s OK, as does a message to a session whose prompt cache expired, with a large context. To answer a message you got, use reply.',
+      description: 'Send a message to another session. It goes in at once if the session is between turns, or when its turn ends. A session with an item marked critical for the user takes nothing before the user\'s next message there: yours goes in with it. Any session takes your messages, unless it closed its inbox with set_inbox (see list_sessions); your parent and your children always do. A message to an archived session waits for the user\'s OK: after a yes it takes the session out of the archive, and after a no you hear that it did not go. A message to a session in another workspace (not your parent or your child) also waits for the user\'s OK, as does a message to a session whose prompt cache expired, with a large context. To answer a message you got, use reply.',
       inputSchema: { type: 'object', required: ['to', 'message'], properties: { to: { type: 'string', description: 'The session id' }, message: { type: 'string' } } },
       run: ({ to, message }) => {
         const m = me().meta, s = session(to)

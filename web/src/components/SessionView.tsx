@@ -384,14 +384,14 @@ function SendAsk({ to, x }: { to: SessionMeta; x: Mail }) {
   return (
     <div className="inbox-item send-ask" data-pid="send-ask">
       <div className="inbox-head">
-        <span className="inbox-from"><MailIcon size={12} /> Asks to write to {x.cross ? `a session in workspace ${workspaces().find((w) => w.id === wsOf(to))?.name ?? ''}` : to.archived ? 'an archived session' : 'a session'}</span>
+        <span className="inbox-from"><MailIcon size={12} /> {x.idle ? 'Idle note to' : 'Asks to write to'} {x.cross ? `a session in workspace ${workspaces().find((w) => w.id === wsOf(to))?.name ?? ''}` : to.archived ? 'an archived session' : 'a session'}</span>
         <button className="link inbox-on" onClick={() => select(to.id)}>{to.title}</button>
       </div>
       {cache.cold && <div className="send-ask-cost">Its prompt cache expired. This message writes {kTokens(to.context.used)} tokens to the cache again: about {moneyLong(cache.dollars.cold)}.</div>}
-      <div className="mail-text">{x.text}</div>
+      {x.text && <div className="mail-text">{x.text}</div>}
       <div className="perm-actions">
         <button className="primary" disabled={busy} onClick={() => answer(true)}>Send</button>
-        <input placeholder="Note to this session" value={note} onChange={(e) => setNote(e.target.value)} />
+        {!x.idle && <input placeholder="Note to this session" value={note} onChange={(e) => setNote(e.target.value)} />}
         <button className="danger" disabled={busy} onClick={() => answer(false)}>Do not send</button>
       </div>
     </div>
