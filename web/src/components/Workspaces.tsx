@@ -210,7 +210,8 @@ function WorkspacesDialog({ onClose }: { onClose(): void }) {
                     ? <NameInput name={w.name} onDone={(name) => rename(w, name)} />
                     : <span className="ws-row-name" onDoubleClick={() => setNaming(w.id)}>{w.name}</span>}
                   <span className="muted ws-row-n">{n} {n === 1 ? 'session' : 'sessions'}</span>
-                  {naming !== w.id && <button type="button" className="icon-btn" aria-label={`Rename ${w.name}`} onClick={() => setNaming(w.id)}><PencilIcon size={13} /></button>}
+                  {/* Hidden while you rename, but it keeps its place, so nothing in the row moves. */}
+                  <button type="button" className="icon-btn" aria-label={`Rename ${w.name}`} style={naming === w.id ? { visibility: 'hidden' } : undefined} onClick={() => setNaming(w.id)}><PencilIcon size={13} /></button>
                   {w.id !== MAIN
                     ? <button type="button" className="icon-btn" aria-label={`Remove ${w.name}`} onClick={() => remove(w)}><TrashIcon size={13} /></button>
                     : <span className="ws-row-pad" />}

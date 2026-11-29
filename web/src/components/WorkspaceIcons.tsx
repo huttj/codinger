@@ -68,7 +68,18 @@ export function IconPicker({ value, onPick, onClose }: { value: string; onPick(n
   const found = words && list ? search(list, words) : null
   const rest = list ? Object.keys(list).filter((n) => !WS_ICONS[n]) : []
   const flat = found ?? [...WS_ICON_NAMES, ...rest]
-  const COLS = 9
+  // The icon in the next row down (dir 1) or up (-1), in the column nearest to icon i, as the grid
+  // shows them: the headings start new rows, so a fixed row length would land in the wrong column.
+  const below = (i: number, dir: 1 | -1): number | undefined => {
+    const els = [...(box.current?.querySelectorAll<HTMLElement>('.icon-grid button') ?? [])]
+    const cur = els[i]?.getBoundingClientRect()
+    if (!cur) return undefined
+    const rows = els.map((el, k) => ({ k, r: el.getBoundingClientRect() })).filter(({ r }) => dir > 0 ? r.top > cur.top + 2 : r.top < cur.top - 2)
+    if (!rows.length) return undefined
+    const top = dir > 0 ? Math.min(...rows.map(({ r }) => r.top)) : Math.max(...rows.map(({ r }) => r.top))
+    const x = cur.left + cur.width / 2
+    return rows.filter(({ r }) => Math.abs(r.top - top) < 2).sort((a, b) => Math.abs(a.r.left + a.r.width / 2 - x) - Math.abs(b.r.left + b.r.width / 2 - x))[0].k
+  }
   const btn = (name: string, i: number) => (
     <button key={name} type="button" aria-label={name} className={`${name === value ? 'cur' : ''}${i === at ? ' on' : ''}`} onClick={() => onPick(name)} onMouseEnter={() => setHover(name)}
       ref={i === at ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}>
@@ -79,8 +90,8 @@ export function IconPicker({ value, onPick, onClose }: { value: string; onPick(n
     <div className={`icon-picker${up ? ' up' : ''}`} ref={box} data-pid="icon-picker">
       <input autoFocus={!matchMedia('(pointer: coarse)').matches} placeholder="Search icons" value={q} onChange={(e) => { setQ(e.target.value); setAt(-1) }} onKeyDown={(e) => {
         const grid = at >= 0
-        if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => i < 0 ? 0 : Math.min(flat.length - 1, i + COLS)) }
-        else if (e.key === 'ArrowUp' && grid) { e.preventDefault(); setAt((i) => i - COLS < 0 ? -1 : i - COLS) }
+        if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => i < 0 ? 0 : below(i, 1) ?? i) }
+        else if (e.key === 'ArrowUp' && grid) { e.preventDefault(); setAt((i) => below(i, -1) ?? -1) }
         else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && grid) { e.preventDefault(); setAt((i) => Math.max(0, Math.min(flat.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))) }
         if (e.key === 'Escape') { e.preventDefault(); onClose() }
         if (e.key === 'Enter') { const pick = grid ? flat[at] : found ? flat[0] : undefined; e.preventDefault(); if (pick) onPick(pick) }
