@@ -19,6 +19,9 @@ export const chatKey = (name: string) => `codinger.artifactChat.${name}`
 // Whether the chat shows: one choice for every artifact, kept in this browser.
 export const chatOpen = () => localStorage.getItem('codinger.artifactChat') === 'on'
 export const setChatOpen = (on: boolean) => { localStorage.setItem('codinger.artifactChat', on ? 'on' : 'off'); changed() }
+// Where the comments on the page wait while the chat has no session yet: they go with the
+// first message, which starts the session (ArtifactChat.tsx).
+export const newChatKey = (name: string) => `new-chat:${name}`
 // Whether the chat shows at the left of the page, not at its right: one choice for every artifact.
 export const chatLeft = () => localStorage.getItem('codinger.artifactChatSide') === 'left'
 export const setChatLeft = (on: boolean) => { localStorage.setItem('codinger.artifactChatSide', on ? 'left' : 'right'); changed() }
