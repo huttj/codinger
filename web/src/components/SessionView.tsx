@@ -26,6 +26,7 @@ import { McpPill } from './McpDialog.tsx'
 import { shortPath } from './DirPicker.tsx'
 import { AutopilotPanel, autopilotOn, budgetLabel } from './Autopilot.tsx'
 import { PublishDialog } from './PublishDialog.tsx'
+import { pressMenu, pressedClick } from '../pressMenu.ts'
 
 export function ContextGauge({ m, onCompact }: { m: SessionMeta; onCompact?: () => void }) {
   const used = m.context.used
@@ -242,58 +243,14 @@ function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Me
     worker && m.archived && <button key="reopen" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: false }))}>Reopen</button>,
     worker && m.archived && <button key="delete" className="danger" title="Remove from Codinger (it stays in Resume)" onClick={act(() => { if (confirm(`Delete "${m.title}" from Codinger? Claude Code's own transcript is kept, so you can still find it under Resume.`)) return api(`/api/sessions/${m.id}`, 'DELETE').then(deselect) })}>Delete</button>,
   ].filter(Boolean)
-  // Press, drag to an item and release to choose it, as in a native menu. A press opens the
-  // menu; a release over an item clicks it, a release away from the menu closes it, and a
-  // release on the button keeps it open, so a plain click works as before. A finger works the
-  // same way: the browser keeps a touch's events on the button it started on, so the item is
-  // the element under the point, and it takes the hover colour (.hot) while the finger is on it.
+  // Press, drag to an item and release to choose it, as in a native menu (pressMenu.ts).
   const pressed = useRef(false)
   const press = (e: React.PointerEvent) => {
-    if (e.button !== 0 || open) return
-    pressed.current = true
-    setOpen('list')
-    let hot: Element | null = null
-    const under = (p: PointerEvent) => document.elementFromPoint(p.clientX, p.clientY)
-    const move = (p: PointerEvent) => {
-      if (p.pointerId !== e.pointerId) return
-      const item = under(p)?.closest('.menu button') ?? null
-      if (item === hot) return
-      hot?.classList.remove('hot')
-      item?.classList.add('hot')
-      hot = item
-    }
-    const end = (u: PointerEvent) => {
-      if (u.pointerId !== e.pointerId) return
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', end)
-      window.removeEventListener('pointercancel', end)
-      hot?.classList.remove('hot')
-      // A scroll took the touch: leave the menu open, as after a tap.
-      if (u.type === 'pointercancel') { pressed.current = false; return }
-      const t = under(u)
-      if (t && box.current?.contains(t)) {
-        // On the button, its own click follows and clears pressed.
-        if (t.closest('.icon-tall')) return
-        pressed.current = false
-        const item = t.closest('.menu button')
-        if (item instanceof HTMLButtonElement) {
-          item.click()
-          // The browser can send a click of its own after the release: drop it.
-          const eat = (c: MouseEvent) => { c.stopPropagation(); c.preventDefault() }
-          window.addEventListener('click', eat, { capture: true, once: true })
-          setTimeout(() => window.removeEventListener('click', eat, true), 300)
-        }
-        return
-      }
-      pressed.current = false
-      setOpen(null)
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', end)
-    window.addEventListener('pointercancel', end)
+    if (open) return
+    pressMenu(e, { box: box.current, button: '.icon-tall', pressed, open: () => setOpen('list'), close: () => setOpen(null) })
   }
   const toggle = () => {
-    if (pressed.current) { pressed.current = false; return }
+    if (pressedClick(pressed)) return
     setOpen(open ? null : 'list')
   }
   if (!items.length) return null
@@ -306,7 +263,7 @@ function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Me
       {open === 'workspace' && <div className="menu">
         <button className="menu-back" onClick={() => setOpen('list')}><ChevronIcon size={11} className="back" /> Send to workspace</button>
         <hr />
-        {sendItems(m).map((x) => <button key={x.label} onClick={act(x.run)}>{x.label}</button>)}
+        {sendItems(m).map((x) => <button key={x.label} className="menu-icon-item" onClick={act(x.run)}>{x.icon}{x.label}</button>)}
       </div>}
     </div>
   )

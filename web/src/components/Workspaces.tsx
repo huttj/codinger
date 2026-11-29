@@ -1,14 +1,15 @@
 // Workspaces (shared/workspaces.ts): the selector at the top of the sidebar, its Manage
-// dialog, and the places a session can be sent to another workspace from: a menu item, or a
-// drag of the session onto the selector and then onto a workspace's name in its list.
+// dialog, and the places a session or a group can be sent to another workspace from: a menu
+// item, or a drag of it onto the selector and then onto a workspace's name in its list.
 
 import { useEffect, useRef, useState } from 'react'
-import type { SessionMeta } from '../../../shared/types.ts'
-import { LESSONS, MAIN, type Workspace } from '../../../shared/workspaces.ts'
+import type { SessionGroup, SessionMeta } from '../../../shared/types.ts'
+import { LESSONS, MAIN, workspaceIn, type Workspace } from '../../../shared/workspaces.ts'
 import { IconPicker, WsIcon } from './WorkspaceIcons.tsx'
-import { changed, latestIn, currentWorkspace, moveToWorkspace, saveWorkspaces, state, useStore, workspaces, wsOf } from '../store.ts'
+import { changed, latestIn, currentWorkspace, groupToWorkspace, moveToWorkspace, saveWorkspaces, state, useStore, workspaces, wsOf } from '../store.ts'
 import { NEEDS_YOU } from '../favicon.tsx'
 import { useEscape } from '../escape.ts'
+import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { ChevronIcon, GearIcon, PencilIcon, TrashIcon, XIcon } from './Icons.tsx'
 
 // The sessions in a workspace that wait on you, as the tab's icon counts them.
@@ -25,7 +26,7 @@ export function switchWorkspace(id: string) {
 }
 
 // ---- drag onto a workspace ----------------------------------------------------------
-// A session you drag (Sidebar.tsx) opens the selector's list when it comes over the selector;
+// A session or a group you drag (Sidebar.tsx) opens the selector's list when it comes over the selector;
 // the name under the pointer shows the drop outline, and letting go there sends it.
 let dragOpen = false
 let dragOver: string | null = null
@@ -33,7 +34,7 @@ const inside = (el: Element | null, x: number, y: number) => {
   const r = el?.getBoundingClientRect()
   return !!r && x >= r.left && x <= r.right && y >= r.top && y < r.bottom
 }
-// The workspace under the pointer, for a session in `from`; null if none (or its own).
+// The workspace under the pointer, for a session or a group in `from`; null if none (or its own).
 export function workspaceAt(x: number, y: number, from: string): string | null {
   if (workspaces().length < 2) return null
   const button = document.querySelector('.ws-select > .ws-button')
@@ -54,10 +55,18 @@ export function workspaceDragEnd() {
   changed()
 }
 
-// "Send to workspace" items for a session's menus: the other workspaces.
-export function sendItems(s: SessionMeta): { label: string; run(): void }[] {
+// "Send to workspace" items for a session's menus: the other workspaces, each with its icon.
+type SendItem = { label: string; icon: React.ReactNode; run(): void }
+const sendItem = (w: Workspace, run: () => void): SendItem => ({ label: w.name, icon: <WsIcon name={iconOf(w)} size={14} />, run })
+export function sendItems(s: SessionMeta): SendItem[] {
   const ws = wsOf(s)
-  return workspaces().filter((w) => w.id !== ws).map((w) => ({ label: w.name, run: () => moveToWorkspace(s, w.id) }))
+  return workspaces().filter((w) => w.id !== ws).map((w) => sendItem(w, () => moveToWorkspace(s, w.id)))
+}
+
+// The same for a group of the workspace on view: the group goes with all its sessions.
+export function sendGroupItems(machine: string, g: SessionGroup): SendItem[] {
+  const ws = workspaceIn(g.workspace, workspaces())
+  return workspaces().filter((w) => w.id !== ws).map((w) => sendItem(w, () => groupToWorkspace(machine, g.id, w.id)))
 }
 
 // ---- the selector -------------------------------------------------------------------
@@ -81,9 +90,15 @@ export function WorkspaceSelect() {
   const list = workspaces()
   const cur = currentWorkspace()
   const shown = open || dragOpen
+  // Press, drag onto a workspace and release to pick it (pressMenu.ts); a click opens the list.
+  const pressed = useRef(false)
+  const press = (e: React.PointerEvent) => {
+    if (open) return
+    pressMenu(e, { box: box.current, button: '.ws-button', pressed, open: () => setOpen(true), close: () => setOpen(false) })
+  }
   return (
     <div className="ws-select" ref={box}>
-      <button className={`ws-button${shown ? ' on' : ''}`} data-pid="workspace-select" aria-haspopup="listbox" aria-expanded={shown} onClick={() => setOpen(!open)}>
+      <button className={`ws-button${shown ? ' on' : ''}`} data-pid="workspace-select" aria-haspopup="listbox" aria-expanded={shown} onPointerDown={press} onClick={() => { if (!pressedClick(pressed)) setOpen(!open) }}>
         <WsIcon name={iconOf(cur)} size={15} />
         {/* As wide as the longest name: every name is in the same place, and only the current one shows. */}
         <span className="ws-name">{list.map((w) => <span key={w.id} className={w.id === cur.id ? '' : 'ws-name-sizer'} aria-hidden={w.id !== cur.id || undefined}>{w.name}</span>)}</span>

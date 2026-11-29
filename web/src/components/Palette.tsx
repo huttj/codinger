@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
 import type { Event, HistoryItem, SessionMeta, Task } from '../../../shared/types.ts'
 import type { Artifact } from '../../../shared/artifacts.ts'
-import { api, artifactsBase, changed, currentMachine, currentWorkspace, globalId, here, labelOf, localId, machineOf, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
+import { api, artifactsBase, changed, currentMachine, currentWorkspace, globalId, workspaces, wsOf, here, labelOf, localId, machineOf, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
 import { fatigue, holdKeyboard, timeAgo } from '../util.ts'
 import { onCircle } from '../../../shared/circle.ts'
 import { Mascot } from './Mascot.tsx'
@@ -419,7 +419,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
         <button {...props}>
           <Mascot status={r.s.status} look={r.s.look} fatigue={fatigue(r.s.context.used, r.s.context.window)} size={20} child={!!r.s.parentId} starred={r.s.starred} />
           <span className="pal-main"><span className="pal-title">{r.s.title}</span>{sub(r, ltr(home(r.s.cwd)))}</span>
-          <span className="pal-meta">{r.s.archived && <span className="pal-tag">Archived</span>}{timeAgo(r.s.lastActivity)}</span>
+          <span className="pal-meta">{r.s.archived && <span className="pal-tag">Archived</span>}<SessionWhen s={r.s} /></span>
         </button>
       )
       case 'history': return (
@@ -531,4 +531,12 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       </div>
     </div>
   )
+}
+
+// A session's time, and under it the name of its workspace if that is not the one on view.
+function SessionWhen({ s }: { s: SessionMeta }) {
+  const ws = wsOf(s)
+  const name = ws !== currentWorkspace().id ? workspaces().find((w) => w.id === ws)?.name : undefined
+  if (!name) return <>{timeAgo(s.lastActivity)}</>
+  return <span className="pal-when"><span>{timeAgo(s.lastActivity)}</span><span className="pal-ws">{name}</span></span>
 }

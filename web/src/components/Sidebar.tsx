@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
 import { artifactIn } from '../store.ts'
-import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf } from '../store.ts'
+import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
-import { WorkspaceSelect, sendItems, workspaceAt, workspaceDragEnd } from './Workspaces.tsx'
+import { WorkspaceSelect, sendGroupItems, sendItems, workspaceAt, workspaceDragEnd } from './Workspaces.tsx'
 import { fatigue, timeAgo } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { NewSession } from './NewSession.tsx'
@@ -73,11 +73,12 @@ export function treeOf(list: SessionMeta[]): { s: SessionMeta; depth: number; pa
 // down among its siblings, which share a data-sort-key. The others slide aside
 // to make room; letting go puts it there. A session let go over another group
 // (data-group) moves there instead; a free one (a critter in a group's bottom
-// line) only moves between groups. A finger holds still a moment first, so that
-// a swipe scrolls the list.
+// line) only moves between groups. A session, or a group you made (key …|groups), let go over a
+// workspace's name moves to that workspace (onWorkspace). A finger holds still a moment first,
+// so that a swipe scrolls the list.
 // away: over another group or a workspace: the dragged one fades, so the place it goes to shows.
 type Drag = { key: string; id: string; dx: number; dy: number; shift: Record<string, number>; over: string | null; away?: boolean }
-function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id: string, group: string) => void, onWorkspace?: (id: string, ws: string) => void) {
+function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id: string, group: string) => void, onWorkspace?: (key: string, id: string, ws: string) => void) {
   const [drag, setDrag] = useState<Drag | null>(null)
   const moved = useRef(false)
   // from: the group it is in, if it can move to another; free: it follows the pointer both ways.
@@ -113,9 +114,11 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
       })?.dataset.group
       return g == null || g === from ? null : g
     }
-    // The workspace of a session you drag: the others take it (Workspaces.tsx).
+    // The workspace of a session or a group you drag: the others take it (Workspaces.tsx).
+    const group = key.endsWith('|groups')
     const dragged = state.sessions.find((x) => x.id === id)
-    const wsFrom = dragged ? wsOf(dragged) : ''
+    const wsFrom = group ? currentWorkspace().id : dragged ? wsOf(dragged) : ''
+    const toWs = !!onWorkspace && (from != null || group)
     let held = e.pointerType !== 'touch'
     const hold = held ? 0 : window.setTimeout(() => {
       held = moved.current = true
@@ -132,7 +135,7 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
       if (!moved.current) { moved.current = true; document.body.classList.add('sorting') }
       const over = groupAt(ev.clientX, ev.clientY)
       // A session over the workspace selector, or a workspace's name in its list.
-      const ws = from != null && onWorkspace ? workspaceAt(ev.clientX, ev.clientY, wsFrom) : null
+      const ws = toWs ? workspaceAt(ev.clientX, ev.clientY, wsFrom) : null
       const shift: Record<string, number> = {}
       if (!free && over == null && ws == null) {
         const to = slot(dy)
@@ -153,12 +156,12 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
     }
     const cancel = () => { end(); setTimeout(() => { moved.current = false }) }
     const up = (ev: PointerEvent) => {
-      const ws = moved.current && from != null && onWorkspace ? workspaceAt(ev.clientX, ev.clientY, wsFrom) : null
+      const ws = moved.current && toWs ? workspaceAt(ev.clientX, ev.clientY, wsFrom) : null
       end()
       if (!moved.current) return
       // The click that ends a drag selects nothing.
       setTimeout(() => { moved.current = false })
-      if (ws != null) return onWorkspace?.(id, ws)
+      if (ws != null) return onWorkspace?.(key, id, ws)
       const over = groupAt(ev.clientX, ev.clientY)
       if (over != null) return onMove?.(id, over)
       if (free) return
@@ -547,7 +550,8 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
   }, (id, group) => {
     const s = m?.sessions.find((x) => x.id === id)
     if (s) moveToGroup(s, group === '+' ? newGroup(machine) : group)
-  }, (id, to) => {
+  }, (key, id, to) => {
+    if (key === `${machine}|groups`) return groupToWorkspace(machine, id, to)
     const s = m?.sessions.find((x) => x.id === id)
     if (s) moveToWorkspace(s, to)
   })
@@ -556,10 +560,15 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
     if (name.trim() && name.trim() !== g.name) saveGroups(machine, all0.map((x) => x.id === g.id ? { ...x, name: name.trim() } : x))
     else changed()
   }
-  const groupMenu = (g: SessionGroup) => (e: React.MouseEvent) => onMenu(e, [
-    { label: 'Rename', run: () => { naming = g.id; changed() } },
-    { label: 'Delete group', run: () => saveGroups(machine, all0.filter((x) => x.id !== g.id)) },
-  ])
+  const groupMenu = (g: SessionGroup) => (e: React.MouseEvent) => {
+    const send = sendGroupItems(machine, g)
+    onMenu(e, [
+      { label: 'Rename', run: () => { naming = g.id; changed() } },
+      { label: 'Delete group', run: () => saveGroups(machine, all0.filter((x) => x.id !== g.id)) },
+      // The group with all its sessions, as a session's own menu offers.
+      ...(send.length ? ['line', { head: 'Move to' }, { label: 'Workspace', sub: send }] as MenuItem[] : []),
+    ])
+  }
   if (!sections.length) return q && (m?.sessions ?? []).some((s) => s.kind === 'worker' && s.archived && wsOf(s) === ws) ? <div className="muted pad">No folder or session matches “{st.archiveQuery.trim()}”.</div> : null
   const dropOn = (g: string) => over === g || (headOver?.machine === machine && headOver.group === g)
   return <div className="groups" data-machine={machine}>{sections.map(({ g, list }) => {
@@ -686,7 +695,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
 }
 
 // sub: a submenu, which opens at the right of its item.
-type MenuItem = { label: string; run(): unknown } | 'line' | { head: string } | { label: string; sub: MenuItem[] }
+type MenuItem = { label: string; icon?: React.ReactNode; run(): unknown } | 'line' | { head: string } | { label: string; sub: MenuItem[] }
 type MenuAt = { x: number; y: number; items: MenuItem[] }
 
 // What a right click on a session offers: read or unread, and a group to move it to.
@@ -757,7 +766,7 @@ function CtxMenu({ at, onClose }: { at: MenuAt; onClose(): void }) {
         onMouseEnter={(e) => openSub(i, e.currentTarget)} onClick={(e) => openSub(i, e.currentTarget)}>
         <span>{x.label}</span><ChevronIcon size={11} />
       </button>
-    : <button key={i} onMouseEnter={nested ? undefined : () => setSub(null)} onClick={() => { onClose(); void x.run() }}>{x.label}</button>)
+    : <button key={i} className={x.icon ? 'menu-icon-item' : undefined} onMouseEnter={nested ? undefined : () => setSub(null)} onClick={() => { onClose(); void x.run() }}>{x.icon}{x.label}</button>)
   const open = sub && at.items[sub.i]
   return (
     <div className="menu ctx-menu" ref={box} style={pos} onContextMenu={(e) => e.preventDefault()}>

@@ -391,6 +391,26 @@ function toWorkspace(m: SessionMeta, ws: string) {
   }
   if (to !== from) move(m)
 }
+// A whole group into another workspace: it keeps its name and the order of its sessions, and
+// goes last among the groups there. Its sessions (archived ones too) go with it and stay in it;
+// the sessions they started that were in the old workspace and not in the group go with no group.
+function groupToWorkspace(id: string, ws: string) {
+  const list = settings.workspaces ?? [], groups = settings.groups ?? []
+  const g = groups.find((x) => x.id === id)
+  if (!g) throw new HttpError(404, 'No such group')
+  const from = workspaceIn(g.workspace, list), to = workspaceIn(ws, list)
+  if (to === from) return
+  const members = [...sessions.values()].map((x) => x.meta).filter((m) => m.kind === 'worker' && m.group === id && wsOf(m) === from)
+  for (const m of members) for (const c of sessions.values()) if (c.meta.parentId === m.id && c.meta.group !== id && wsOf(c.meta) === from) toWorkspace(c.meta, to)
+  for (const m of members) if (to === MAIN) delete m.workspace; else m.workspace = to
+  const { workspace: _, ...rest } = g
+  const others = groups.filter((x) => x.id !== id)
+  others.splice(others.map((x) => workspaceIn(x.workspace, list)).lastIndexOf(to) + 1, 0, { ...rest, ...(to !== MAIN ? { workspace: to } : {}) })
+  settings = { ...settings, groups: others }
+  saveSettings(settings)
+  broadcast({ type: 'settings', settings })
+  metaChanged()
+}
 // A change an agent made to the list (workspaceTools): the browser takes it to your other machines.
 function saveWorkspaceList(list: unknown, moveTo: Record<string, unknown> = {}) {
   settings = { ...settings, workspaces: cleanWorkspaces(list), workspacesAt: Date.now() }
@@ -1344,6 +1364,10 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     writeAgentsMd(body.text)
     recordVersion(AGENTS_FILE, { kind: 'settings' })
     return send(res, 200, { path: AGENTS_FILE, text: body.text })
+  }
+  if (a === 'groups' && id && b === 'workspace' && method === 'POST') {
+    groupToWorkspace(id, String((await json(req)).workspace ?? ''))
+    return send(res, 200, settings)
   }
   if (a === 'settings' && method === 'PUT') {
     const body = await json(req)

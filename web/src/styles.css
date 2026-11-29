@@ -123,13 +123,13 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .ws-chevron { flex: none; transform: rotate(90deg); color: var(--muted); }
 .ws-menu { left: 0; right: auto; width: max-content; min-width: max(100%, 180px); max-width: 280px; z-index: 40; }
 .ws-menu button { border: none; background: none; text-align: left; padding: 6px 12px 6px 10px; border-radius: 5px; font-size: calc(13px * var(--fs, 1)); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.ws-menu button:hover { background: rgba(127, 127, 127, .12); }
+.ws-menu button:hover, .ws-menu button.hot { background: rgba(127, 127, 127, .12); }
 /* The workspace on view: an accent fill, not a check. */
 .ws-menu button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .ws-menu button.drop { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
 .ws-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-menu button.ws-manage { color: var(--muted); gap: 16px; }
-.ws-menu button.ws-manage:hover { color: var(--text); }
+.ws-menu button.ws-manage:hover, .ws-menu button.ws-manage.hot { color: var(--text); }
 .modal.ws-modal { width: min(460px, 92vw); }
 .ws-help { margin: 0; font-size: calc(12.5px * var(--fs, 1)); }
 .ws-rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; }
@@ -203,6 +203,9 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .ctx-sub-item > span { flex: 1; }
 .ctx-sub-item.on { background: rgba(127, 127, 127, .12); }
 .ctx-menu.ctx-sub { min-width: 120px; }
+/* A menu item with an icon before its name: a workspace in "Send to workspace". */
+.menu button.menu-icon-item { display: flex; align-items: center; gap: 8px; }
+.menu-icon-item > svg { flex: none; }
 .row { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; border: none; border-radius: 0; background: none; padding: 6px 10px; }
 .row:hover { background: rgba(127, 127, 127, .08); }
 .row.active { background: var(--accent-soft); }
@@ -1817,6 +1820,9 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .pal-sub.mono { font-size: 11px; }
 .pal-meta { flex: none; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
 .pal-tag { font-size: 10.5px; background: var(--panel); border-radius: 4px; padding: 1px 5px; }
+/* A session's time, and under it its workspace when that is not the one on view. */
+.pal-when { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
+.pal-ws { font-size: 10.5px; opacity: .8; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pal-none { padding: 14px 10px; font-size: 13px; }
 /* On a phone the palette takes the screen above the keyboard. */
 @media (max-width: 720px) {

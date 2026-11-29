@@ -794,6 +794,26 @@ export function saveWorkspaces(list: Workspace[], moveTo?: Record<string, string
   if (!clean.some((w) => w.id === state.workspace)) state.workspace = MAIN
   changed()
 }
+// Send a whole group of a machine to another workspace: it keeps its name and the order of its
+// sessions, goes last among the groups there, and its sessions go with it. The server also
+// moves the sessions they started (as moveToWorkspace does) and sends the result.
+export function groupToWorkspace(machine: string, gid: string, ws: string) {
+  const m = state.machines[machine]
+  const groups = m?.settings.groups ?? []
+  const g = groups.find((x) => x.id === gid)
+  const list = workspaces()
+  if (!m || !g || workspaceIn(g.workspace, list) === ws) return
+  const from = workspaceIn(g.workspace, list)
+  const { workspace: _, ...rest } = g
+  const others = groups.filter((x) => x.id !== gid)
+  others.splice(others.map((x) => workspaceIn(x.workspace, list)).lastIndexOf(ws) + 1, 0, { ...rest, ...(ws !== MAIN ? { workspace: ws } : {}) })
+  m.settings = { ...m.settings, groups: others }
+  m.sessions = m.sessions.map((x) => x.kind === 'worker' && x.group === gid && wsOf(x) === from ? { ...x, workspace: ws === MAIN ? undefined : ws } : x)
+  const sel = state.sessions.find((x) => x.id === state.selected)
+  if (sel && wsOf(sel) !== state.workspace) state.selected = latestIn(state.workspace)
+  changed()
+  void api(`/api/groups/${encodeURIComponent(gid)}/workspace`, 'POST', { workspace: ws }, machine)
+}
 // Send a session (and the sessions it started there) to another workspace, with no group there.
 export function moveToWorkspace(s: SessionMeta, ws: string) {
   const m = state.machines[machineOf(s.id)]
