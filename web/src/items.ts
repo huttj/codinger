@@ -20,7 +20,8 @@ export type ItemStatus =
   | 'raised'      // the agent raised it again in a later message
   | 'skipped'     // an earlier turn moved on without it
 
-export type TrackedItem = Item & { key: string; msg: string; status: ItemStatus; reply?: Part }
+// raisedTo: the newest copy of a raised item (or of the item it sits in).
+export type TrackedItem = Item & { key: string; msg: string; status: ItemStatus; reply?: Part; raisedTo?: string }
 
 export type ItemFold = { replies: Map<string, Part>; dismissed: Set<string>; pending: Set<string>; done: Set<string> }
 
@@ -68,8 +69,13 @@ export function trackItems(sid: string, events: Event[], fold: ItemFold): Tracke
   const lastUser = events.findLastIndex(fromUser)
   const out: TrackedItem[] = []
   // Items the agent raised again later (<raise>, shared/blocks.ts raiseItems).
-  const raised = new Set<string>()
-  for (const e of events) if (e.t === 'assistant' && !e.synthetic) for (const b of e.blocks) if (b.type === 'text' && b.text.includes('again=')) for (const it of itemsOf(b.text)) if (it.again) raised.add(it.again)
+  // Each one maps to the copy that raised it; a copy can be raised again in its turn.
+  const raised = new Map<string, string>()
+  events.forEach((e) => {
+    if (e.t !== 'assistant' || e.synthetic) return
+    e.blocks.forEach((b, i) => { if (b.type === 'text' && b.text.includes('again=')) for (const it of itemsOf(b.text)) if (it.again) raised.set(it.again, `${e.seq}.${i}:${it.id}`) })
+  })
+  const newest = (key: string) => { const seen = new Set<string>(); while (raised.has(key) && !seen.has(key)) { seen.add(key); key = raised.get(key)! } return key }
   events.forEach((e, idx) => {
     if (e.t !== 'assistant' || e.synthetic) return
     e.blocks.forEach((b, i) => {
@@ -87,7 +93,8 @@ export function trackItems(sid: string, events: Event[], fold: ItemFold): Tracke
           : fold.pending.has(key) ? draftStatus(sid, key, critical) ?? 'pending'
           : idx < lastUser ? 'skipped'
           : draftStatus(sid, key, critical) ?? 'open'
-        out.push({ ...it, key, msg, status, reply })
+        const from = raised.has(key) ? key : it.parent && raised.has(`${msg}:${it.parent}`) ? `${msg}:${it.parent}` : ''
+        out.push({ ...it, key, msg, status, reply, ...(status === 'raised' && from ? { raisedTo: newest(from) } : {}) })
       }
     })
   })

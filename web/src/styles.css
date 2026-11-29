@@ -698,6 +698,7 @@ button.done-mark:hover { background: color-mix(in srgb, var(--ok) 12%, transpare
 .sent-done { color: var(--ok); }
 .reply-btn { display: inline-flex; gap: 5px; align-items: center; font-size: calc(12.5px * var(--fs, 1)); padding: 2px 9px; color: var(--muted); }
 .reply-btn:hover:not(:disabled) { color: var(--text); }
+.reply-btn.item-reply.on { color: var(--ok); border-color: var(--ok); }
 .consider.st-answered { border-left-color: var(--ok); box-shadow: none; background: color-mix(in srgb, var(--card) 60%, transparent); }
 .consider.st-dismissing, .consider.st-dismissed, .consider.st-skipped, .consider.st-raised { border-left-color: var(--line); box-shadow: none; background: transparent; opacity: .6; }
 .consider.folded .consider-body { display: none; }

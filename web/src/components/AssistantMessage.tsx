@@ -16,7 +16,7 @@ import type { Anchor } from '../../../shared/types.ts'
 import { holdKeyboard, marked, renderInline, renderText, served } from '../util.ts'
 import { anchorFromRange, mediaIn, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
 import { render as renderLive } from '../mdlive.ts'
-import { addDraft, api, changed, LOCAL, localId, machineOf, dismissItem, draftsOf, markDone, removeDraft, reviveItem, setDoneText, state, uid, undismissItem, updateDraft, useStore, type AnswerDraft, type DoneDraft, type NoteDraft } from '../store.ts'
+import { addDraft, api, changed, LOCAL, localId, machineOf, dismissItem, draftsOf, hasContent, markDone, removeDraft, reviveItem, setDoneText, state, uid, undismissItem, updateDraft, useStore, type AnswerDraft, type DoneDraft, type NoteDraft } from '../store.ts'
 import { revealItem, type TrackedItem } from '../items.ts'
 import { focusField, RichInput, Thumbs } from './Inputs.tsx'
 import { CheckIcon, ChevronIcon, CommentIcon, PlusIcon, TerminalIcon, UndoIcon, XIcon } from './Icons.tsx'
@@ -33,12 +33,13 @@ import { highlight } from '../highlight.ts'
 const asOpen = (s?: string) => !s || s === 'pending' ? 'open' : s
 
 // The mark on a completed question or item.
-const Done = ({ status }: { status: string }) =>
+// to: the newest copy of a raised item; a click there brings it into view.
+const Done = ({ status, to }: { status: string; to?: string }) =>
   status === 'answered' ? <span className="item-done ok" title="Answered"><CheckIcon size={13} /></span>
   : status === 'completed' ? <span className="item-done ok" title="Done"><CheckIcon size={13} /></span>
   // A word, not an X, which would read as the Dismiss button.
   : status === 'dismissed' ? <span className="item-aside muted">Dismissed</span>
-  : status === 'raised' ? <span className="item-aside muted">Raised again</span>
+  : status === 'raised' ? (to && !state.share ? <button className="link item-aside item-again" onClick={() => revealItem(to)}>Raised again</button> : <span className="item-aside muted">Raised again</span>)
   : null
 
 // A set-aside item folds to its title. Opened (the chevron, or a click on the
@@ -59,8 +60,8 @@ function useFold(status: string, compact?: boolean) {
 }
 
 // The mark on a set-aside item: Undo until it is sent.
-const AsideMark = ({ sid, itemKey, status }: { sid: string; itemKey: string; status: string }) =>
-  status === 'dismissing' ? <button className="icon-btn pop-in" title="Undo" onClick={() => undismissItem(sid, itemKey)}><UndoIcon size={14} /></button> : <Done status={status} />
+const AsideMark = ({ sid, itemKey, status, to }: { sid: string; itemKey: string; status: string; to?: string }) =>
+  status === 'dismissing' ? <button className="icon-btn pop-in" title="Undo" onClick={() => undismissItem(sid, itemKey)}><UndoIcon size={14} /></button> : <Done status={status} to={to} />
 
 type SectionPiece = { kind: 'answer' | 'details' | 'consider'; title: string; id: string; pieces: Piece[]; block: number; closed: boolean; task: boolean; critical: boolean }
 type Piece =
@@ -696,6 +697,8 @@ function ConsiderCard({ c, p }: { c: Ctx; p: SectionPiece }) {
   const title = p.title || 'Item'
   const fold = useFold(status)
   const ro = !!state.share
+  // A comment of yours on the item is waiting to go: the Reply button shows it, as Done does.
+  const replied = draftsOf(c.sid).some((d) => d.kind === 'note' && d.itemKey === key && hasContent(d))
 
   // Comment on the item: a margin card on its title, tied to the item.
   const comment = (e: React.MouseEvent) => {
@@ -724,13 +727,13 @@ function ConsiderCard({ c, p }: { c: Ctx; p: SectionPiece }) {
         {item?.again && !ro && <button className="link item-again" onClick={() => revealItem(item.again!)}>Earlier</button>}
         {status === 'open' && !ro && !p.critical && <span className="item-actions"><button className="icon-btn" title="Dismiss" onClick={() => dismissItem(c.sid, key, title)}><XIcon size={13} /></button></span>}
         {(status === 'dismissing' || status === 'completing') && <span className="item-actions"><button className="icon-btn pop-in" title="Undo" onClick={() => undismissItem(c.sid, key)}><UndoIcon size={14} /></button></span>}
-        <Done status={status} />
+        <Done status={status} to={item?.raisedTo} />
       </div>
       <div className="consider-body"><Pieces c={{ ...c, within: { key, label: title, status } }} pieces={p.pieces} /></div>
       {(status === 'open' || status === 'drafted' || (fold.aside && !fold.folded)) && !ro && (
         <div className="consider-foot">
           {p.task && <button className="reply-btn" onClick={() => markDone(c.sid, key, title)}><CheckIcon size={13} /> Done</button>}
-          <button className="reply-btn item-reply" onMouseDown={(e) => e.preventDefault()} onClick={comment}><CommentIcon size={13} /> Reply</button>
+          <button className={`reply-btn item-reply${replied ? ' on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={comment}><CommentIcon size={13} /> Reply</button>
         </div>
       )}
       {status === 'completing' && <DoneProblem sid={c.sid} itemKey={key} />}
@@ -825,7 +828,7 @@ function DraftCard({ c, ask, compact, block }: { c: Ctx; ask: Ask & { draft: str
         {head(<>
           {answer && <span className="muted draft-how">{answer.draft === 'edited' ? 'Edited' : 'Approved'}</span>}
           {status === 'dismissing' && <button className="icon-btn pop-in" title="Undo" onClick={() => undismissItem(c.sid, askKey)}><UndoIcon size={14} /></button>}
-          <Done status={answer ? 'answered' : status} />
+          <Done status={answer ? 'answered' : status} to={item?.raisedTo} />
         </>)}
         {!compact && !fold.aside && <WithPastes className="draft-text md" text={text} render={renderText} sid={c.sid} />}
       </div>
@@ -912,7 +915,7 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
         <div className="ask-row">
           {!compact && fold.chevron}
           <div className="ask-q" {...title} dangerouslySetInnerHTML={{ __html: question }} />
-          <AsideMark sid={c.sid} itemKey={askKey} status={status} />
+          <AsideMark sid={c.sid} itemKey={askKey} status={status} to={item?.raisedTo} />
         </div>
         {(status === 'live' || status === 'skipped' || (state.share && !fold.folded)) && ask.options.length > 0 && <div className="ask-options">{ask.options.map((o) => <span key={o} className="chip static">{o}</span>)}</div>}
       </div>
