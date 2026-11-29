@@ -111,6 +111,7 @@ type State = {
   sideAll: boolean                   // the sidebar shows every session as a row, not only those that need you
   archiveQuery: string               // the archived view shows only the sessions whose folder has this text
   archiveByFolder: boolean           // the archived view puts sessions under their folders, not under your groups
+  groupByFolder: boolean             // the active view does the same (the toggle above the sidebar's foot)
   machineOrder: string[]             // other machines, in the order you dragged them to
   workspace: string                  // the workspace the sidebar, the artifacts and the tab show (shared/workspaces.ts)
   // A published transcript, shown read-only (web/src/share.tsx): where its files come from, and
@@ -164,6 +165,7 @@ export const state = {
   sideAll: saved('codinger.sideAll', false),
   archiveQuery: '',
   archiveByFolder: saved('codinger.archiveByFolder', false),
+  groupByFolder: saved('codinger.groupByFolder', false),
   sideHidden: saved('codinger.sideHidden', false),
   machineOrder: saved('codinger.machineOrder', []),
   workspace: saved('codinger.workspace', MAIN),
@@ -280,6 +282,7 @@ export function changed() {
     localStorage.setItem('codinger.collapsed', JSON.stringify(state.collapsed))
     localStorage.setItem('codinger.sideAll', JSON.stringify(state.sideAll))
     localStorage.setItem('codinger.archiveByFolder', JSON.stringify(state.archiveByFolder))
+    localStorage.setItem('codinger.groupByFolder', JSON.stringify(state.groupByFolder))
     localStorage.setItem('codinger.sideHidden', JSON.stringify(state.sideHidden))
     localStorage.setItem('codinger.machineOrder', JSON.stringify(state.machineOrder))
     localStorage.setItem('codinger.workspace', JSON.stringify(state.workspace))

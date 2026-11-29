@@ -21,6 +21,8 @@ import { ArtifactIcon, openArtifact } from './Artifacts.tsx'
 import { FolderIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
 import { StateMark, TasksDialog } from './TasksDialog.tsx'
 import { NewSession } from './NewSession.tsx'
+import { WsIcon } from './WorkspaceIcons.tsx'
+import { iconOf } from './Workspaces.tsx'
 import { FileTypeIcon, openFile } from './FileBrowser.tsx'
 import { filesIn } from '../../../shared/files.ts'
 import { baseName, dirName, ltr } from './FileView.tsx'
@@ -536,7 +538,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
 // A session's time, and under it the name of its workspace if that is not the one on view.
 function SessionWhen({ s }: { s: SessionMeta }) {
   const ws = wsOf(s)
-  const name = ws !== currentWorkspace().id ? workspaces().find((w) => w.id === ws)?.name : undefined
-  if (!name) return <>{timeAgo(s.lastActivity)}</>
-  return <span className="pal-when"><span>{timeAgo(s.lastActivity)}</span><span className="pal-ws">{name}</span></span>
+  const w = ws !== currentWorkspace().id ? workspaces().find((x) => x.id === ws) : undefined
+  if (!w) return <>{timeAgo(s.lastActivity)}</>
+  return <span className="pal-when"><span>{timeAgo(s.lastActivity)}</span><span className="pal-ws"><WsIcon name={iconOf(w)} size={11} /><span>{w.name}</span></span></span>
 }

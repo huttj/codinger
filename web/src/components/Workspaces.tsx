@@ -45,10 +45,16 @@ export function workspaceAt(x: number, y: number, from: string): string | null {
     over = item?.dataset.wsDrop ?? null
     if (over === from) over = null
   }
-  const open = dragOpen ? inside(button, x, y) || inside(list, x, y) || over != null : inside(button, x, y)
+  // Once open, the list stays open while the pointer is anywhere from the button to the list's
+  // bottom, so the gap between them does not close it.
+  const b = button?.getBoundingClientRect(), l = list?.getBoundingClientRect()
+  const span = !!b && !!l && x >= Math.min(b.left, l.left) && x <= Math.max(b.right, l.right) && y >= b.top && y < l.bottom
+  const open = dragOpen ? span || inside(button, x, y) || over != null : inside(button, x, y)
   if (open !== dragOpen || over !== dragOver) { dragOpen = open; dragOver = over; changed() }
   return over
 }
+// True while a drag has the selector's list open.
+export const workspaceDragOpen = () => dragOpen
 export function workspaceDragEnd() {
   if (!dragOpen && !dragOver) return
   dragOpen = false; dragOver = null

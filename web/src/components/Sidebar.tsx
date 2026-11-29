@@ -3,7 +3,7 @@ import type { SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
 import { artifactIn } from '../store.ts'
 import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
-import { WorkspaceSelect, sendGroupItems, sendItems, workspaceAt, workspaceDragEnd } from './Workspaces.tsx'
+import { WorkspaceSelect, sendGroupItems, sendItems, workspaceAt, workspaceDragEnd, workspaceDragOpen } from './Workspaces.tsx'
 import { fatigue, timeAgo } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { NewSession } from './NewSession.tsx'
@@ -118,7 +118,21 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
     const group = key.endsWith('|groups')
     const dragged = state.sessions.find((x) => x.id === id)
     const wsFrom = group ? currentWorkspace().id : dragged ? wsOf(dragged) : ''
-    const toWs = !!onWorkspace && (from != null || group)
+    const toWs = !!onWorkspace && (group || !!dragged)
+    // While the selector's list is open, the dragged one goes back to its place, and a label with
+    // its name follows the pointer over the list.
+    let chip: HTMLElement | null = null
+    const label = group ? (e.currentTarget as HTMLElement).querySelector('.group-name')?.textContent ?? '' : dragged?.title ?? ''
+    const showChip = (on: boolean, x: number, y: number) => {
+      if (!on) { chip?.remove(); chip = null; return }
+      if (!chip) {
+        chip = document.createElement('div')
+        chip.className = 'drag-chip'
+        chip.textContent = label
+        document.body.append(chip)
+      }
+      chip.style.transform = `translate(${x + 14}px, ${y + 10}px)`
+    }
     let held = e.pointerType !== 'touch'
     const hold = held ? 0 : window.setTimeout(() => {
       held = moved.current = true
@@ -136,12 +150,14 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
       const over = groupAt(ev.clientX, ev.clientY)
       // A session over the workspace selector, or a workspace's name in its list.
       const ws = toWs ? workspaceAt(ev.clientX, ev.clientY, wsFrom) : null
+      const listOpen = toWs && workspaceDragOpen()
+      showChip(listOpen, ev.clientX, ev.clientY)
       const shift: Record<string, number> = {}
-      if (!free && over == null && ws == null) {
+      if (!free && over == null && ws == null && !listOpen) {
         const to = slot(dy)
         others.forEach((x, j) => { if (j < i && j >= to) shift[x] = size; else if (j >= i && j < to) shift[x] = -size })
       }
-      setDrag({ key, id, dx: free ? dx : 0, dy, shift, over, away: over != null || ws != null })
+      setDrag({ key, id, dx: free && !listOpen ? dx : 0, dy: listOpen ? 0 : dy, shift, over, away: over != null || ws != null || listOpen })
     }
     const end = () => {
       clearTimeout(hold)
@@ -152,16 +168,20 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
       nav.removeEventListener('scroll', scrolled)
       document.body.classList.remove('sorting')
       setDrag(null)
+      showChip(false, 0, 0)
       workspaceDragEnd()
     }
     const cancel = () => { end(); setTimeout(() => { moved.current = false }) }
     const up = (ev: PointerEvent) => {
       const ws = moved.current && toWs ? workspaceAt(ev.clientX, ev.clientY, wsFrom) : null
+      const listOpen = toWs && workspaceDragOpen()
       end()
       if (!moved.current) return
       // The click that ends a drag selects nothing.
       setTimeout(() => { moved.current = false })
       if (ws != null) return onWorkspace?.(key, id, ws)
+      // Let go over the open list but not on a workspace: nothing moves.
+      if (listOpen) return
       const over = groupAt(ev.clientX, ev.clientY)
       if (over != null) return onMove?.(id, over)
       if (free) return
@@ -260,8 +280,16 @@ export function Sidebar({ width }: { width: number }) {
       </nav>
       <CostBanner open={() => setSettings('cost')} />
       <div className="side-bottom">
-      {/* Floats above the line, so it takes no room from the footer. */}
-      {custom && <button className="reset-order" title="Sort sessions by status again, newest first" onClick={() => void api('/api/sessions/order', 'DELETE')}>Reset order</button>}
+      {/* Float above the line, so they take no room from the footer: your groups or one group for
+          each folder, and Reset order once you have moved sessions. */}
+      {(custom || !st.showArchived) && <div className="side-float">
+        {!st.showArchived && <div className="group-mode" role="radiogroup" aria-label="Group sessions by" data-pid="group-mode">
+          {([[false, 'Groups'], [true, 'Folders']] as const).map(([v, label]) => (
+            <button key={label} role="radio" aria-checked={st.groupByFolder === v} className={st.groupByFolder === v ? 'on' : ''} onClick={() => { state.groupByFolder = v; changed() }}>{label}</button>
+          ))}
+        </div>}
+        {custom && <button className="reset-order" title="Sort sessions by status again, newest first" onClick={() => void api('/api/sessions/order', 'DELETE')}>Reset order</button>}
+      </div>}
       {/* On a machine's own page: its sessions, and the other machines'. On the web, every machine is remote. */}
       {!st.web && (others.length > 0 || away.length > 0 || !!local?.remote?.linked) && (
         <div className="side-tabs">
@@ -517,7 +545,7 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
   const gid = (s: SessionMeta) => s.group && known.has(s.group) ? s.group : NONE
   // Archived: only the sessions whose folder has the text you typed, and by folder if you ask.
   const q = st.showArchived ? st.archiveQuery.trim().toLowerCase() : ''
-  const byDir = st.showArchived && st.archiveByFolder
+  const byDir = st.showArchived ? st.archiveByFolder : st.groupByFolder
   const shown = (m?.sessions ?? []).filter((s) => s.kind === 'worker' && s.archived === st.showArchived && wsOf(s) === ws)
   const match = archiveMatch(q, shown.map((s) => ({ cwd: s.cwd, machine, title: s.title })))
   const workers = shown.filter((s) => match({ cwd: s.cwd, machine, title: s.title }))
@@ -633,7 +661,7 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
       </div>
     )
   })}
-    {!st.showArchived && <div data-group="+" className={`new-group${dropOn('+') ? ' drop' : ''}`} role="button" onClick={() => newGroup(machine)}>+ New group</div>}
+    {!st.showArchived && !byDir && <div data-group="+" className={`new-group${dropOn('+') ? ' drop' : ''}`} role="button" onClick={() => newGroup(machine)}>+ New group</div>}
   </div>
 }
 

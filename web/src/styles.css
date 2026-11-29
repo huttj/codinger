@@ -181,6 +181,8 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .group.drop, .new-group.drop { outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: 6px; background: var(--accent-soft); }
 /* A row or critter over another group or a workspace fades and shrinks, so the outline there shows through it. */
 .dragged.away { opacity: .5; scale: .9; transition: opacity .12s, scale .12s; }
+/* The name of a session or a group you drag over the workspace selector's list (Sidebar.tsx). */
+.drag-chip { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 9px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0, 0, 0, .18); font-size: calc(12px * var(--fs, 1)); color: var(--text); }
 .group-empty { padding: 2px 12px 6px; font-size: calc(12px * var(--fs, 1)); }
 /* The sessions that do not need you: one line of critters at the bottom of the group, more if they need it. */
 .dock { display: flex; flex-wrap: wrap; gap: 1px; padding: 2px 8px 4px; }
@@ -287,10 +289,16 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .row-remote { vertical-align: -1px; margin-right: 4px; color: var(--muted); }
 .side-foot-mid { flex: 1; display: flex; justify-content: center; min-width: 0; }
 /* The sidebar's own colour, so a session row under it does not show through. */
-.reset-order { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 2; white-space: nowrap; font-size: calc(12px * var(--fs, 1)); padding: 1px 8px; border: none; border-radius: 6px; background: var(--panel); box-shadow: none; color: var(--muted); }
+.side-float { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 6px; }
+.reset-order { white-space: nowrap; font-size: calc(12px * var(--fs, 1)); padding: 1px 8px; border: none; border-radius: 6px; background: var(--panel); box-shadow: none; color: var(--muted); }
+/* Groups or Folders: two small buttons in one outline, the one in use filled. */
+.group-mode { display: flex; padding: 1px; border-radius: 6px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.group-mode button { border: none; background: none; box-shadow: none; font-size: calc(11.5px * var(--fs, 1)); padding: 1px 8px; border-radius: 5px; color: var(--muted); white-space: nowrap; }
+.group-mode button:hover { color: var(--text); }
+.group-mode button.on { background: var(--card); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
 .reset-order:hover { color: var(--text); text-decoration: underline; background: var(--panel); }
-/* Room at the end of the list, so "Reset order" does not cover the last items there. */
-.sidebar:has(.reset-order) .tree { padding-bottom: 30px; }
+/* Room at the end of the list, so the floating buttons do not cover the last items there. */
+.sidebar:has(.side-float) .tree { padding-bottom: 30px; }
 .settings-check { display: flex; gap: 8px; align-items: center; font-size: calc(13px * var(--fs, 1)); margin: 0 0 12px; }
 .settings-file { display: flex; gap: 10px; align-items: baseline; font-size: calc(13px * var(--fs, 1)); }
 .settings-file .mono { font-size: calc(12px * var(--fs, 1)); }
@@ -1422,7 +1430,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .cost-banner-actions { display: flex; gap: 6px; }
 .cost-banner-actions button { font-size: calc(12px * var(--fs, 1)); padding: 3px 9px; }
 .cost-banner-x { position: absolute; top: 6px; right: 6px; }
-.cost-banner:has(+ .side-bottom > .reset-order) { margin-bottom: 26px; }   /* room for "Reset order", which floats above the foot */
+.cost-banner:has(+ .side-bottom > .side-float) { margin-bottom: 26px; }   /* room for the buttons that float above the foot */
 .usage { cursor: pointer; }
 .cost-h { margin: 0 0 6px; font-size: calc(14px * var(--fs, 1)); }
 .cost-line { margin: 0 0 6px; font-size: calc(13px * var(--fs, 1)); line-height: 1.45; }
@@ -1494,10 +1502,15 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 /* The session menu (SessionView.tsx): the permission modes, with a check on the one in use. */
 .menu .menu-label { padding: 6px 10px 2px; font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); }
 .head-actions .menu button { white-space: nowrap; }
-.head-actions .menu button.menu-sub { display: flex; align-items: center; gap: 18px; }
+.head-actions .menu button.menu-sub { display: flex; align-items: center; gap: 8px; }
 .menu-sub > span { flex: 1; }
-.head-actions .menu button.menu-back { display: flex; align-items: center; gap: 6px; color: var(--muted); }
-.menu-back .back { transform: rotate(180deg); }
+/* Send to workspace: a submenu at the menu's left, while the pointer is on its item or on it. A
+   strip at its right edge covers the gap to the menu, so the pointer can cross it. */
+.menu-sub-wrap { position: relative; display: flex; flex-direction: column; }
+.head-actions .menu button.menu-sub.on { background: rgba(127, 127, 127, .12); }
+.menu-sub .back { transform: rotate(180deg); margin-left: -4px; }
+.menu.menu-side { right: calc(100% + 6px); top: -5px; }
+.menu.menu-side::after { content: ''; position: absolute; left: 100%; top: 0; bottom: 0; width: 8px; }
 .head-actions .menu button.menu-check { display: flex; align-items: center; gap: 6px; }
 .menu-check > span { width: 13px; display: inline-flex; }
 .menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 6px; width: auto; }
@@ -1833,7 +1846,8 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .pal-tag { font-size: 10.5px; background: var(--panel); border-radius: 4px; padding: 1px 5px; }
 /* A session's time, and under it its workspace when that is not the one on view. */
 .pal-when { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
-.pal-ws { font-size: 10.5px; opacity: .8; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-ws { display: flex; align-items: center; gap: 3px; font-size: 10.5px; opacity: .8; max-width: 120px; }
+.pal-ws > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pal-none { padding: 14px 10px; font-size: 13px; }
 /* On a phone the palette takes the screen above the keyboard. */
 @media (max-width: 720px) {
