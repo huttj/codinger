@@ -226,7 +226,7 @@ export function McpPicker({ cwd, machine, value, onChange, startOff, always }: {
         <div className="dir-menu" onMouseDown={(e) => e.preventDefault()}>
           {items.map((s, i) => (
             <button type="button" key={s.name} className={i === index ? 'on' : ''} disabled={s.status === 'needs-auth' && !picked.includes(s.name)} aria-pressed={picked.includes(s.name)} onMouseEnter={() => setIndex(i)} onClick={() => flip(s)}>
-              <span className="mcp-item"><span className="mcp-check">{picked.includes(s.name) && <CheckIcon size={12} />}</span><span><Name n={s.name} /></span></span>
+              <span className="mcp-item"><span className={`mcp-check${picked.includes(s.name) ? ' on' : ''}`}>{picked.includes(s.name) && <CheckIcon size={10} />}</span><span><Name n={s.name} /></span></span>
               <span className="muted">{s.status === 'needs-auth' ? 'needs sign-in' : s.status === 'failed' ? 'failed' : size(s)}</span>
             </button>
           ))}

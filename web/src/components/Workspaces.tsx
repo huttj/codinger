@@ -136,6 +136,57 @@ export function WorkspaceSelect() {
   )
 }
 
+// ---- the field in a form ------------------------------------------------------------
+// The workspace of a new session (NewSession): a button that looks like the form's other
+// fields and opens the list of workspaces, each with its icon. Arrows move in the list,
+// Enter or Space picks, Esc closes the list and not the dialog.
+
+export function WorkspaceField({ value, onChange }: { value: string; onChange(id: string): void }) {
+  const [open, setOpen] = useState(false)
+  const [hot, setHot] = useState(0)
+  const box = useRef<HTMLDivElement>(null)
+  const list = workspaces()
+  const cur = list.find((w) => w.id === value) ?? list[0]
+  useEffect(() => {
+    if (!open) return
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', down)
+    return () => document.removeEventListener('mousedown', down)
+  }, [open])
+  const show = () => { setHot(Math.max(0, list.findIndex((w) => w.id === cur.id))); setOpen(true) }
+  const pick = (w: Workspace) => { onChange(w.id); setOpen(false) }
+  const key = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (!open) show()
+      else setHot((h) => Math.min(list.length - 1, Math.max(0, h + (e.key === 'ArrowDown' ? 1 : -1))))
+    } else if ((e.key === 'Enter' || e.key === ' ') && open) { e.preventDefault(); pick(list[hot]) }
+    else if (e.key === 'Escape' && open) { e.preventDefault(); setOpen(false) }
+    else if (e.key === 'Tab') setOpen(false)
+  }
+  return (
+    <div className="ws-field" ref={box}>
+      <button type="button" className={`ws-field-button${open ? ' on' : ''}`} data-pid="new-session-workspace" aria-haspopup="listbox" aria-expanded={open}
+        onClick={() => (open ? setOpen(false) : show())} onKeyDown={key}>
+        <WsIcon name={iconOf(cur)} size={15} />
+        <span className="ws-item-name">{cur.name}</span>
+        <ChevronIcon size={11} className="ws-chevron" />
+      </button>
+      {open && (
+        <div className="menu ws-menu ws-field-menu" role="listbox">
+          {list.map((w, i) => (
+            <button type="button" key={w.id} role="option" aria-selected={w.id === cur.id} className={`${w.id === cur.id ? 'on' : ''}${i === hot ? ' hot' : ''}`}
+              onMouseEnter={() => setHot(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(w)}>
+              <WsIcon name={iconOf(w)} size={15} />
+              <span className="ws-item-name">{w.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ---- the Manage dialog --------------------------------------------------------------
 // Add a workspace, rename one, give it an icon, drag one up or down by its handle, or remove
 // one (not main): its sessions, groups and artifacts go to the workspace you pick. Each change

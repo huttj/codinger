@@ -129,6 +129,11 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .ws-menu button.drop { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
 .ws-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-menu button.ws-manage { color: var(--muted); gap: 16px; }
+/* The workspace field in a form (NewSession): looks like the form's other fields; its list is as wide as the field. */
+.ws-field { position: relative; display: flex; }
+.ws-field-button { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; padding: 5px 8px; color: var(--text); font-size: calc(14px * var(--fs, 1)); }
+.ws-field-button.on { border-color: var(--accent); }
+.ws-field-menu { left: 0; right: 0; width: auto; max-width: none; color: var(--text); }
 .ws-menu button.ws-manage:hover, .ws-menu button.ws-manage.hot { color: var(--text); }
 .modal.ws-modal { width: min(460px, 92vw); }
 .ws-help { margin: 0; font-size: calc(12.5px * var(--fs, 1)); }
@@ -1165,6 +1170,8 @@ mark.hl-purple { --hl: #8e4ec6; }
 .flag-picker { position: relative; color: var(--text); font-size: calc(14px * var(--fs, 1)); }
 .flag-box { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 3px 4px; cursor: text; }
 .flag-box input { flex: 1; min-width: 140px; border: none; background: none; padding: 2px 4px; outline: none; }
+/* After a chip, the gap of the box is the only space before the text: as much as between two chips. */
+.flag-box .flag-chip ~ input { padding-left: 0; }
 .flag-box:focus-within { border-color: var(--muted); }
 .flag-chip { display: inline-flex; align-items: center; gap: 2px; background: var(--accent-soft); border-radius: 5px; padding: 1px 2px 1px 7px; }
 .flag-chip button.link { padding: 2px 3px; display: inline-flex; }
@@ -1344,7 +1351,11 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .mcp-table th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 12px 4px 0; }
 .mcp-table td { padding: 3px 12px 3px 0; border-top: 1px solid var(--line); }
 .mcp-row { display: flex; align-items: center; gap: 8px; } .mcp-row .flag-box { flex: 1; min-width: 0; }
-.mcp-item { display: inline-flex; align-items: center; gap: 6px; } .mcp-check { display: inline-flex; width: 12px; color: var(--accent); }
+/* Each server in the list has a box, empty or checked, of one size: the rows line up and do not move when you check one. */
+.dir-menu button:has(.mcp-item) { align-items: center; }
+.mcp-item { display: inline-flex; align-items: center; gap: 8px; }
+.mcp-check { flex: none; box-sizing: border-box; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--muted); border-radius: 3px; }
+.mcp-check.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .mcp-table td.mcp-overridden input { opacity: .4; }
 .mcp-hint { font-size: calc(12px * var(--fs, 1)); margin: 6px 0 0; }
 .mcp-from { font-size: calc(11.5px * var(--fs, 1)); }

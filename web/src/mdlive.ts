@@ -200,23 +200,31 @@ function line(text: string, list: boolean): { nodes: Node[]; list: boolean } {
 
 export function render(el: HTMLElement, value: string) {
   const nodes: Node[] = []
+  // A list line (.md-hang) is a block as wide as the box. Until its line ends, what follows
+  // it (an image, a pill, the text after one) goes inside it, so it stays on the same line.
+  let open: HTMLElement | null = null
+  const push = (...ns: Node[]) => { if (open) open.append(...ns); else nodes.push(...ns) }
   const pill = (n: HTMLElement) => {
-    const prev = nodes.at(-1)
-    if (!prev || isAtom(prev) || (prev.nodeType === Node.TEXT_NODE && prev.textContent!.endsWith('\n'))) nodes.push(gapNode())
-    nodes.push(n)
+    const prev = open ? open.lastChild : nodes.at(-1)
+    if (!prev || isAtom(prev) || (prev.nodeType === Node.TEXT_NODE && prev.textContent!.endsWith('\n'))) push(gapNode())
+    push(n)
   }
   for (const c of splitPastes(value)) {
     if ('paste' in c) { pill(pasteNode(c.paste)); continue }
     for (const r of splitImages(c.text)) {
-      if ('url' in r) { nodes.push(imgNode(media(r.url), r.url)); continue }
+      if ('url' in r) { push(imgNode(media(r.url), r.url)); continue }
       for (const f of splitFiles(r.text)) {
         if ('file' in f) { pill(fileNode(f.file)); continue }
         let list = false
         f.text.split('\n').forEach((l, i) => {
-          if (i) nodes.push(document.createTextNode('\n'))
+          if (i) { open = null; nodes.push(document.createTextNode('\n')) }
+          // The rest of an open list line is not the start of a line.
+          if (open) { push(...inline(l)); return }
           const out = line(l, list)
           nodes.push(...out.nodes)
           list = out.list
+          const end = out.nodes.at(-1)
+          if (end instanceof HTMLElement && end.classList.contains('md-hang')) open = end
         })
       }
     }

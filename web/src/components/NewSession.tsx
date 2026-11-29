@@ -8,6 +8,7 @@ import { McpPicker } from './McpDialog.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
 import { focusField, RichInput } from './Inputs.tsx'
 import { ChevronIcon } from './Icons.tsx'
+import { WorkspaceField } from './Workspaces.tsx'
 import { FAMILIES, modelLabel, parseModel, VERSIONS } from '../../../shared/models.ts'
 
 // machine: where it runs; the current session's by default.
@@ -108,11 +109,9 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
         </div>
         <label>Title <input value={title} placeholder="Defaults to the folder name" onChange={(e) => setTitle(e.target.value)} /></label>
         {workspaces().length > 1 && (
-          <label>Workspace
-            <select value={workspace} data-pid="new-session-workspace" onChange={(e) => setWorkspace(e.target.value)}>
-              {workspaces().map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-            </select>
-          </label>
+          <div className="field">Workspace
+            <WorkspaceField value={workspace} onChange={setWorkspace} />
+          </div>
         )}
         <button type="button" className="adv-toggle" aria-expanded={advanced} onClick={() => showAdvanced(!advanced)}>
           <span className="adv-label"><ChevronIcon size={12} className={advanced ? 'open' : undefined} />Advanced settings{!advanced && summary && <span className="muted"> · {summary}</span>}</span>
