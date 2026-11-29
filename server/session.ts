@@ -324,6 +324,8 @@ export class Session {
       const file = imageFile(url)
       if (!file || !fs.existsSync(file)) return
       content.push({ type: 'image', source: { type: 'base64', media_type: mediaType, data: fs.readFileSync(file).toString('base64') } })
+      // Claude Code keeps its own copy in a temporary folder; this one stays, so the agent can copy it into a project.
+      addText(`[Image file: ${file}]`)
     }
     for (const p of parts) {
       // A long paste goes to Claude as the text it was (a very long one is a file, shared/pastes.ts);
