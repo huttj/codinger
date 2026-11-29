@@ -145,7 +145,7 @@ function sent(to: Session, m: Mail): string {
 export function flushMail(s: Session) {
   if (busy(s.meta) || s.meta.archived || s.meta.pendingCritical) return
   // Its cache is warm again (you wrote there, for example): the reason to ask is gone.
-  if (!isCold(s.meta)) for (const m of s.meta.mail ?? []) if (m.cold) { m.held = false; delete m.cold }
+  if (!isCold(s.meta)) for (const m of s.meta.mail ?? []) if (m.cold) { m.held = false; delete m.cold; answered(m, true) }
   const parts = takeMail(s)
   if (parts.length) s.send(parts, { from: 'mail', ...ctx.hidden(s, parts) })
 }
@@ -215,6 +215,15 @@ export function userWrote(s: Session) {
   if (n) ctx.changed()
 }
 
+// The sender's session keeps what became of a message that waited for your OK, so its
+// transcript shows it as sent or not sent. Only the latest 50.
+function answered(m: Mail, sent: boolean) {
+  const sender = ctx.sessions.get(m.from)
+  if (!sender) return
+  const all = Object.entries({ ...sender.meta.sendAnswers, [m.id]: sent })
+  sender.meta.sendAnswers = Object.fromEntries(all.slice(-50))
+}
+
 // Your OK for a held message (it starts a new run from its sender), or its removal. A message
 // to an archived session: a yes takes the session out of the archive. The sender of one, or of a
 // message to an expired cache, hears a no, and hears a yes only if you wrote a note: after a
@@ -223,6 +232,7 @@ export function release(s: Session, id: string, send: boolean, note = '') {
   const m = s.meta.mail?.find((x) => x.id === id)
   if (!m) throw new Error('No such message')
   const asked = m.reopens || m.cross || m.cold
+  if (asked) answered(m, send)
   if (send) {
     m.held = false
     if (m.reopens) s.meta.archived = false

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
-import { addDraft, api, draftsOf, media, removeDraft, rewind, select, state, uid, useStore, here } from '../store.ts'
+import { addDraft, api, draftsOf, media, removeDraft, rewind, select, sendAsksOf, state, uid, useStore, here } from '../store.ts'
+import { HoldCard, HoldDone, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, setHighlights } from '../anchoring.ts'
 import { holdKeyboard, renderInline, renderMd, renderText } from '../util.ts'
@@ -33,15 +34,16 @@ type Folded = {
   reacts: Map<string, Reaction[]>    // reactions sent, by message
   permOf: Map<string, PermEvent>     // tool_use id → its approval request
   linked: Set<string>                // approval requests shown on their tool line
+  held: Set<string>                  // messages sent with send_message that waited for your OK
 }
 
 const inputKey = (input: unknown) => JSON.stringify(input ?? null)
 
 function fold(events: Event[]): Folded {
-  const f: Folded = { results: new Map(), resolved: new Map(), items: new Map(), sent: new Map(), reacts: new Map(), permOf: new Map(), linked: new Set() }
+  const f: Folded = { results: new Map(), resolved: new Map(), items: new Map(), sent: new Map(), reacts: new Map(), permOf: new Map(), linked: new Set(), held: new Set() }
   const uses: { id: string; name: string; key: string }[] = []
   for (const e of events) {
-    if (e.t === 'tool_result') f.results.set(e.toolUseId, e)
+    if (e.t === 'tool_result') { f.results.set(e.toolUseId, e); const h = heldIdOf(e.text); if (h) f.held.add(h) }
     else if (e.t === 'permission_resolved') f.resolved.set(e.requestId, e.resolution)
     else if (e.t === 'assistant') { for (const b of e.blocks) if (b.type === 'tool_use') uses.push({ id: b.id, name: b.name, key: inputKey(b.input) }) }
     else if (e.t === 'permission') {
@@ -296,6 +298,7 @@ export function Transcript({ sid }: { sid: string }) {
           {groups.map((g, i) => g.kind === 'one'
             ? <ItemView key={g.item.key} sid={sid} item={g.item} f={folded} />
             : <Activity key={g.items[0].key} sid={sid} items={g.items} f={folded} live={i === groups.length - 1 && meta?.status === 'working'} />)}
+          {!st.share && sendAsksOf(st.sessions, sid).filter(({ mail }) => !base.held.has(mail.id)).map(({ to, mail }) => <HoldCard key={mail.id} to={to} x={mail} />)}
           {streaming && <AssistantMessage sid={sid} msg="live" text={streaming} live />}
           {meta?.status === 'working' && !streaming && <WorkingDots />}
         </div>
@@ -583,6 +586,9 @@ function BlockView({ sid, b, msg, f, synthetic }: { sid: string; b: Block; msg: 
   if (b.name === SHOW_ARTIFACT && !perm) return <ArtifactLine sid={sid} b={b} result={f.results.get(b.id)} />
   // What an agent shows you (an image, a video, a file): in view, under its line.
   if (b.name === SHOW_FILE && !perm) return <MediaLine sid={sid} b={b} result={f.results.get(b.id)} />
+  // A message that waited for your OK: a block, with Send and Do not send, then what became of it.
+  const held = b.name === 'mcp__codinger__send_message' && !state.share ? heldIdOf(f.results.get(b.id)?.text) : undefined
+  if (held) return <HeldLine sid={sid} id={held} b={b} result={f.results.get(b.id)} />
   return <ToolCall b={b} result={f.results.get(b.id)} resolution={perm ? f.resolved.get(perm.requestId) : undefined} />
 }
 
@@ -897,6 +903,17 @@ function MailTool({ b, result }: { b: Extract<Block, { type: 'tool_use' }>; resu
       )}
     </div>
   )
+}
+
+// A send_message call whose message waited for your OK: the block while it waits; after
+// your answer, the same block as sent or not sent. Without either (an older log), the plain line.
+function HeldLine({ sid, id, b, result }: { sid: string; id: string; b: Extract<Block, { type: 'tool_use' }>; result?: Extract<Event, { t: 'tool_result' }> }) {
+  const { sessions } = useStore()
+  const ask = sendAsksOf(sessions, sid).find((a) => a.mail.id === id)
+  if (ask) return <HoldCard to={ask.to} x={ask.mail} />
+  const sent = sessions.find((s) => s.id === sid)?.sendAnswers?.[id]
+  if (sent != null) return <HoldDone to={String(b.input?.to ?? '')} text={String(b.input?.message ?? '')} sent={sent} />
+  return <MailTool b={b} result={result} />
 }
 
 // The sender of a message a session got, by the message's id (ids are unique across sessions).

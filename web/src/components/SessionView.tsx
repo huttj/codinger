@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
-import { workspaces, wsOf } from '../store.ts'
 import { sendItems } from './Workspaces.tsx'
-import { api, sendAsksOf, changed, closeSession, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useStore, deselect, globalId, machineOf, localId, quietly, panelOf, setPanel, type PanelTab } from '../store.ts'
+import { api, changed, closeSession, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useStore, deselect, globalId, machineOf, localId, quietly, panelOf, setPanel, type PanelTab } from '../store.ts'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { dragToGroup } from './Sidebar.tsx'
@@ -328,33 +327,6 @@ function Inbox({ m }: { m: SessionMeta }) {
   )
 }
 
-// A message this session wants to send to an archived session or an expired cache. A yes sends it,
-// and takes the receiver out of the archive; a no tells this session that the message did not go.
-function SendAsk({ to, x }: { to: SessionMeta; x: Mail }) {
-  const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
-  const cache = cacheOf(to, Date.now())
-  const answer = async (send: boolean) => {
-    setBusy(true)
-    try { await api(`/api/sessions/${to.id}/mail/${x.id}`, 'POST', { send, note }) } finally { setBusy(false) }
-  }
-  return (
-    <div className="inbox-item send-ask" data-pid="send-ask">
-      <div className="inbox-head">
-        <span className="inbox-from"><MailIcon size={12} /> {x.idle ? 'Idle note to' : 'Asks to write to'} {x.cross ? `a session in workspace ${workspaces().find((w) => w.id === wsOf(to))?.name ?? ''}` : to.archived ? 'an archived session' : 'a session'}</span>
-        <button className="link inbox-on" onClick={() => select(to.id)}>{to.title}</button>
-      </div>
-      {cache.cold && <div className="send-ask-cost">Its prompt cache expired. This message writes {kTokens(to.context.used)} tokens to the cache again: about {moneyLong(cache.dollars.cold)}.</div>}
-      {x.text && <div className="mail-text">{x.text}</div>}
-      <div className="perm-actions">
-        <button className="primary" disabled={busy} onClick={() => answer(true)}>Send</button>
-        {!x.idle && <input placeholder="Note to this session" value={note} onChange={(e) => setNote(e.target.value)} />}
-        <button className="danger" disabled={busy} onClick={() => answer(false)}>Do not send</button>
-      </div>
-    </div>
-  )
-}
-
 // Messages from other sessions that wait: for the end of this turn, or, past the limit, for your OK.
 // Each is a pill in the queue row; a click opens the message above it.
 function Mailbox({ m }: { m: SessionMeta }) {
@@ -461,8 +433,7 @@ function DismissedChip({ sid }: { sid: string }) {
 const resolve = (n: number) => <>Resolve {n}<span className="not-phone not-narrow"> {n === 1 ? 'issue' : 'issues'}</span> ↑</>
 
 export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.RefObject<((files: File[]) => void) | null> }) {
-  const { sessions } = useStore()
-  const asks = sendAsksOf(sessions, m.id)
+  useStore()
   const c = composerOf(m.id)
   const drafts = draftsOf(m.id).filter(hasContent)
   const reactions = drafts.filter((d) => (d.kind === 'note' || d.kind === 'artifact') && isReaction(d.text) && !d.images.length).length
@@ -506,7 +477,6 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
   return (
     <div className="composer">
       <RunningTasks sid={m.id} />
-      {asks.length > 0 && <div className="inbox">{asks.map(({ to, mail }) => <SendAsk key={mail.id} to={to} x={mail} />)}</div>}
       <Inbox m={m} />
       {(!!m.mail?.length || notes > 0 || verdicts > 0 || reactions > 0 || answers > 0 || dismissed > 0 || done > 0 || open.length > 0) && (
         <div className="queue">

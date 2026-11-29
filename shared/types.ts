@@ -92,6 +92,9 @@ export type SessionMeta = {
   mailFilter?: MailFilter
   mail?: Mail[]
   mailRun?: Record<string, number>
+  // sendAnswers: what became of this session's messages that waited for your OK, by mail id:
+  // true when it went (your yes, or the receiver's cache got warm again), false after your no.
+  sendAnswers?: Record<string, boolean>
   parentWaits?: boolean
   share?: Published       // its transcript, published read-only (server/share.ts)
 }
