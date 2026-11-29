@@ -51,7 +51,7 @@ export function AutopilotPanel({ m, onClose }: { m: SessionMeta; onClose(): void
             <span>Budget</span>
             <input type="number" min={0} step="any" value={amount} onChange={(e) => setAmount(e.target.value)} />
             <select value={unit} onChange={(e) => setUnit(e.target.value as BudgetUnit)}>
-              {UNITS.map((u) => <option key={u.v} value={u.v}>{u.label}</option>)}
+              {UNITS.filter((u) => u.v !== 'fiveHour' || !st.usage.noFiveHour || unit === 'fiveHour').map((u) => <option key={u.v} value={u.v}>{u.label}</option>)}
             </select>
           </div>
           {used != null && <div className="muted">You used {pct(used * 100)} of this limit so far.</div>}

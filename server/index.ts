@@ -82,7 +82,7 @@ meter.poll()
 setInterval(meter.poll, 60_000).unref()
 costs.start()
 usageLedger.start()
-let usage: Usage = { ...meter.last(), rate: costs.bestRate() }
+let usage: Usage = { ...meter.last(), rate: costs.bestRate(), noFiveHour: meter.noFiveHour() }
 const sockets = new Set<WebSocket>()
 // Slash commands differ by directory (project skills), so keep each session's
 // list, and the last one seen for sessions that haven't started yet.
@@ -247,7 +247,7 @@ const hooks: Hooks = {
   delta: (s, text, reset) => broadcast({ type: 'delta', sessionId: s.meta.id, text, reset }),
   authFailed: () => authNeeded(),
   truncate: (s, seq) => { broadcast({ type: 'truncate', sessionId: s.meta.id, seq }); metaChanged() },
-  usage: (u) => { meter.limit(u); costs.limit(u); usage = { ...u, rate: costs.bestRate() }; broadcast({ type: 'usage', usage }) },
+  usage: (u) => { meter.limit(u); costs.limit(u); usage = { ...u, rate: costs.bestRate(), noFiveHour: meter.noFiveHour() }; broadcast({ type: 'usage', usage }) },
   commands: (s, list) => {
     commands.set(s.meta.id, list)
     if (s.meta.kind === 'worker') { lastCommands = list; fs.writeFile(COMMANDS_FILE, JSON.stringify(list), () => {}) }

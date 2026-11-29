@@ -212,6 +212,12 @@ const cur = () => state.machines[currentMachine()] ?? blank(LOCAL)
 export const baseOf = (machine: string) => !machine ? '' : state.web ? `/m/${machine}` : `/api/remote/m/${machine}`
 export const urlOf = (path: string, machine = currentMachine()) => baseOf(machine) + path
 // An image or file the server keeps (/api/images/…), from the current session's machine.
+// A plan with no 5-hour limit: costs show as a share of the weekly limit in place of the 5-hour one
+// (web/src/cache.ts). The choice in the browser stays, for a plan that has the limit again.
+function noFiveHour() {
+  if (state.money === 'pct' && state.usage.noFiveHour) state.money = 'week'
+}
+
 export const media = (url: string, machine = currentMachine()) =>
   state.share && /^\/api\/(images|media)\//.test(url) ? state.share.file(url) : url.startsWith('/api/') ? urlOf(url, machine) : url
 
@@ -433,6 +439,7 @@ function onServer(m: ServerMsg, machine: string) {
     case 'hello':
       queueMicrotask(syncWorkspaces)
       Object.assign(M, { sessions: own(m.sessions), settings: m.settings, usage: m.usage, loaded: true, platform: m.platform, home: m.home, auth: m.auth ?? { state: 'ok' }, stale: !!m.stale, staleAt: m.staleAt, update: m.update, remote: m.remote, device: m.device })
+      noFiveHour()
       if (looks) applyAppearance(m.settings.appearance)
       if (state.restarting === machine) state.restarting = null
       if (!machine) onRemote(m.remote)
@@ -447,7 +454,7 @@ function onServer(m: ServerMsg, machine: string) {
       if (looks) applyAppearance(m.settings.appearance)
       queueMicrotask(syncWorkspaces)
       break
-    case 'usage': M.usage = m.usage; break
+    case 'usage': M.usage = m.usage; noFiveHour(); break
     case 'tasks': M.tasks = m.tasks; break
     // Artifacts run on this page's own machine (on the web, the first one).
     case 'artifacts': if (looks) { state.artifacts = m.artifacts; state.artifactsPort = m.port; state.artifactsDir = m.dir ?? ''; state.prolifica = m.prolifica }; break

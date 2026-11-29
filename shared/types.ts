@@ -196,7 +196,8 @@ export type RemoteStatus = { hub: string; name: string; label?: string; on: bool
 
 // rate: how much of each window a dollar of spend (at API prices) uses, as server/meter.ts estimates it.
 // overage: extra usage paid for the call that sent this report.
-export type Usage = { fiveHour?: number; sevenDay?: number; resetsAt?: number; status?: string; overage?: boolean; rate?: { fiveHour?: number; sevenDay?: number; pairs: number } }
+// noFiveHour: the plan has no 5-hour limit (server/meter.ts), so nothing shows a share of it.
+export type Usage = { fiveHour?: number; sevenDay?: number; resetsAt?: number; status?: string; overage?: boolean; noFiveHour?: boolean; rate?: { fiveHour?: number; sevenDay?: number; pairs: number } }
 // trackedFiles: files whose history Codinger keeps, besides AGENTS.md, CLAUDE.md and LEAD_NOTES.md.
 // selfRestart: offer to restart when Codinger's own code changes (for working on Codinger); off by default.
 // resumeCut: a turn the server's stop cut short (a crash, a forced stop; not a restart, which keeps it

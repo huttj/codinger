@@ -152,6 +152,13 @@ export function last(): Usage {
   return { fiveHour: live ? s.five : undefined, sevenDay: s.seven, resetsAt: live ? s.resetsAt : undefined }
 }
 
+// Whether the plan has no 5-hour limit: the recent reports give a weekly share and never a 5-hour one.
+// One 5-hour share among the last 20 reports is enough to keep the limit.
+export function noFiveHour(): boolean {
+  const recent = samples.filter((s) => s.seven != null).slice(-20)
+  return recent.length >= 3 && recent.every((s) => s.five == null)
+}
+
 // Consecutive reports in one run, with spend between them and the percentage
 // not reset in between: how much each moved.
 export function pairs(win: 'five' | 'seven') {

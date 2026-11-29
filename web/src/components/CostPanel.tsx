@@ -179,7 +179,7 @@ export function CostPanel() {
         Show session costs as
         <select value={st.money} onChange={(e) => { state.money = e.target.value as typeof st.money; localStorage.setItem('codinger.money', JSON.stringify(state.money)); changed() }}>
           <option value="usd">dollars at API prices</option>
-          <option value="pct">a share of the 5-hour limit</option>
+          {!st.usage.noFiveHour && <option value="pct">a share of the 5-hour limit</option>}
           <option value="week">a share of the weekly limit</option>
         </select>
       </label>

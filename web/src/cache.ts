@@ -107,6 +107,7 @@ export function spendOf(m: SessionMeta) {
 const NEXT = { usd: 'pct', pct: 'week', week: 'usd' } as const
 export function toggleMoney() {
   state.money = NEXT[state.money]
+  if (state.money === 'pct' && state.usage.noFiveHour) state.money = NEXT.pct
   localStorage.setItem('codinger.money', JSON.stringify(state.money))
   changed()
 }
