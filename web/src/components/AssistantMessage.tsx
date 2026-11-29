@@ -94,15 +94,26 @@ function piecesOf(text: string): Piece[] {
         out.push({ kind: 'ask', block: base + i, ask: parseAskBody(c.lang ?? '', c.text, asks++) })
         return
       }
-      // A paragraph of only ![caption](artifact:<name>@<n>): a card for the artifact at that version (Artifacts.tsx).
-      const img = t.type === 'paragraph' && (t as Tokens.Paragraph).tokens.length === 1 ? (t as Tokens.Paragraph).tokens[0] : undefined
-      const art = img?.type === 'image' && /^artifact:([\w.-]+)(?:@(\d+))?$/.exec((img as Tokens.Image).href)
-      if (art) {
-        out.push({ kind: 'artifact', block: base + i, name: art[1], v: art[2] ? Number(art[2]) : undefined, caption: (img as Tokens.Image).text })
+      const html = (t: Token) => served(DOMPurify.sanitize(marked.parser(Object.assign([t], { links: tokens.links })) as string))
+      // One image alone in its paragraph. ![caption](artifact:<name>@<n>) is a card for the
+      // artifact at that version (Artifacts.tsx).
+      const one = (img: Tokens.Image, block: number): Piece => {
+        const art = /^artifact:([\w.-]+)(?:@(\d+))?$/.exec(img.href)
+        if (art) return { kind: 'artifact', block, name: art[1], v: art[2] ? Number(art[2]) : undefined, caption: img.text }
+        return { kind: 'html', block, html: html({ type: 'paragraph', raw: img.raw, text: img.raw, tokens: [img] } as Tokens.Paragraph) }
+      }
+      // A paragraph of only images (lines of ![](…) one after the other): one block for each
+      // image, so each gets its own comments and reactions. The first keeps the paragraph's
+      // number, so the anchors made before the split still find it; the next ones get
+      // i.001, i.002, which keep the order and leave the numbers of the later blocks as they were.
+      const inline = t.type === 'paragraph' ? (t as Tokens.Paragraph).tokens : []
+      const imgs = inline.filter((x): x is Tokens.Image => x.type === 'image')
+      if (imgs.length && inline.every((x) => x.type === 'image' || x.type === 'br' || (x.type === 'text' && !x.raw.trim()))) {
+        if (imgs.length === 1 && !/^artifact:/.test(imgs[0].href)) return void out.push({ kind: 'html', block: base + i, html: html(t) })
+        imgs.forEach((x, j) => out.push(one(x, j ? Number(`${base + i}.${String(j).padStart(3, '0')}`) : base + i)))
         return
       }
-      const list = Object.assign([t], { links: tokens.links })
-      out.push({ kind: 'html', block: base + i, html: served(DOMPurify.sanitize(marked.parser(list) as string)) })
+      out.push({ kind: 'html', block: base + i, html: html(t) })
     })
     base += tokens.length
     return out
