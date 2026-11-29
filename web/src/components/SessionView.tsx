@@ -266,7 +266,7 @@ function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Me
       {autopilotOn(m) ? `Autopilot · ${budgetLabel(ap!.unit, Math.max(0, ap!.budget - ap!.used))} left` : 'Autopilot'}
     </button>,
     send.length > 0 && <div key="ws" className="menu-sub-wrap" onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>
-      <button className={`menu-sub${sub ? ' on' : ''}`} onClick={() => setSub(!sub)}><ChevronIcon size={11} className="back" /><span>Workspace</span></button>
+      <button className={`menu-sub${sub ? ' on' : ''}`} onClick={() => setSub(!sub)}><span>Workspace</span><ChevronIcon size={11} /></button>
       {sub && <div className="menu menu-side">{send.map((x) => <button key={x.label} className="menu-icon-item" onClick={act(x.run)}>{x.icon}{x.label}</button>)}</div>}
     </div>,
     worker && <button key="publish" onClick={act(onPublish)}>{m.share ? 'Published transcript' : 'Publish transcript'}</button>,
