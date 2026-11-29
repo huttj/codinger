@@ -24,3 +24,20 @@ export function cleanEmojiUse(v: unknown): EmojiUse {
   }
   return out
 }
+
+// Uses in each session: an emoji you use in a session gets a boost in that session's rows, which
+// doubles with each use there. n: the uses in the session; t: the last use. Keeps the 50 sessions
+// with the latest uses.
+export type SessionEmoji = Record<string, Record<string, { n: number; t: number }>>
+
+const lastUse = (u: Record<string, { t: number }>) => Math.max(0, ...Object.values(u).map((x) => x.t))
+
+export function bumpSessionEmoji(all: SessionEmoji, sid: string, e: string, now = Date.now()): SessionEmoji {
+  const u = { ...all[sid], [e]: { n: (all[sid]?.[e]?.n ?? 0) + 1, t: now } }
+  return Object.fromEntries(Object.entries({ ...all, [sid]: u }).sort((a, b) => lastUse(b[1]) - lastUse(a[1])).slice(0, 50))
+}
+
+// The boost of n uses in a session, against the score of the emoji you use most: a quarter of
+// it for one use, three quarters for two, 1.75 times for three. One use moves an emoji up to
+// about the second or third place; three uses in a session put it in front of your most used one.
+export const sessionBoost = (n: number, top: number) => Math.max(top, 1) * (2 ** n - 1) / 4

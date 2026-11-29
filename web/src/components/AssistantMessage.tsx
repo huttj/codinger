@@ -375,7 +375,7 @@ function LeftRail({ sid, root, reacts, drafted }: { sid: string; root: React.Ref
     if (emoji === 'remove') { for (const d of mine(p)) removeDraft(sid, d.id); return }
     const cur = mine(p).find((d) => d.text.trim() === emoji)
     if (cur) return removeDraft(sid, cur.id)
-    usedEmoji(emoji)
+    usedEmoji(emoji, sid)
     const itemKey = itemOf(p.anchor)
     addDraft(sid, { id: uid(), kind: 'note', anchor: p.anchor, quote: p.quote, text: emoji, images: [], createdAt: Date.now(), reaction: true, ...(p.whole ? { whole: true } : {}), ...(itemKey ? { itemKey } : {}) })
     state.focus = null
@@ -502,13 +502,13 @@ function LeftRail({ sid, root, reacts, drafted }: { sid: string; root: React.Ref
         {/* Takes your reactions off this passage: outside the row, so it can't be mistaken for an emoji. */}
         {on.size > 0 && <button className="ack-clear" data-emoji="remove" onClick={() => toggle('remove', p)}><XIcon size={14} /></button>}
         <div className="ack-row">
-          {[...new Set([...on, ...topEmoji(8)])].slice(0, Math.max(8, on.size)).map((e) => <button key={e} data-emoji={e} className={on.has(e) ? 'on' : ''} onClick={() => toggle(e, p)}><span>{e}</span></button>)}
+          {[...new Set([...on, ...topEmoji(8, sid)])].slice(0, Math.max(8, on.size)).map((e) => <button key={e} data-emoji={e} className={on.has(e) ? 'on' : ''} onClick={() => toggle(e, p)}><span>{e}</span></button>)}
           <button className="more-emoji" data-emoji="+" onClick={() => toggle('+', p)}><span><PlusIcon size={17} /></span></button>
           <button className="more-emoji" data-emoji="comment" onClick={() => toggle('comment', p)}><span><CommentIcon size={17} /></span></button>
         </div>
         </div>, document.body,
       )}
-      {search === p.id && <EmojiPicker onPick={(e) => toggle(e, p)} onClose={() => setSearch(null)} />}
+      {search === p.id && <EmojiPicker sid={sid} onPick={(e) => toggle(e, p)} onClose={() => setSearch(null)} />}
     </>
   }
   return <>{all.map((r) => {

@@ -3,7 +3,7 @@
 // scores in its settings, so every browser has them; this browser keeps a copy for when the
 // server has none yet.
 
-import { bumpEmoji, cleanEmojiUse, emojiScore, type EmojiUse } from '../../shared/emoji.ts'
+import { bumpEmoji, cleanEmojiUse, emojiScore, sessionBoost, type EmojiUse } from '../../shared/emoji.ts'
 import { api, state } from './store.ts'
 
 const KEY = 'codinger.emoji'
@@ -20,11 +20,11 @@ let local: EmojiUse = (() => {
 })()
 const uses = (): EmojiUse => state.settings.emoji ?? local
 
-export function usedEmoji(e: string) {
+export function usedEmoji(e: string, sid?: string) {
   const seed = state.settings.emoji ? undefined : local
   local = bumpEmoji(local, e)
   localStorage.setItem(`${KEY}.use`, JSON.stringify(local))
-  void api('/api/settings', 'PUT', { emojiUsed: e, ...(seed ? { emojiSeed: seed } : {}) }).catch(() => {})
+  void api('/api/settings', 'PUT', { emojiUsed: e, ...(sid ? { emojiSession: sid } : {}), ...(seed ? { emojiSeed: seed } : {}) }).catch(() => {})
 }
 
 // What a quick click on the reaction button puts on: the one you used last.
@@ -34,10 +34,14 @@ export function lastEmoji(): string {
 }
 
 // The n with the highest score, topped up from the defaults; 👍 stays first until something beats it.
-export function topEmoji(n = 6): string[] {
+// With a session: each emoji you used in that session gets a boost that doubles with each use
+// there (shared/emoji.ts), so the emoji you use in the session move up fast, and your usual ones stay near the front.
+export function topEmoji(n = 6, sid?: string): string[] {
   const u = uses(), now = Date.now()
-  const score = Object.fromEntries(Object.entries(u).map(([e, x]) => [e, emojiScore(x, now)]))
-  const used = Object.keys(u).sort((a, b) => score[b] - score[a] || DEFAULT.indexOf(a) - DEFAULT.indexOf(b))
+  const score: Record<string, number> = Object.fromEntries(Object.entries(u).map(([e, x]) => [e, emojiScore(x, now)]))
+  const top = Math.max(0, ...Object.values(score))
+  for (const [e, x] of Object.entries((sid && state.settings.emojiSessions?.[sid]) || {})) score[e] = (score[e] ?? 0) + sessionBoost(x.n, top)
+  const used = Object.keys(score).sort((a, b) => score[b] - score[a] || DEFAULT.indexOf(a) - DEFAULT.indexOf(b))
   return [...new Set([...used, ...DEFAULT])].slice(0, n)
 }
 

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { allEmoji, searchEmoji, topEmoji, type EmojiInfo } from '../emoji.ts'
 
-export function EmojiPicker({ onPick, onClose }: { onPick(e: string): void; onClose(): void }) {
+export function EmojiPicker({ onPick, onClose, sid }: { onPick(e: string): void; onClose(): void; sid?: string }) {
   const [list, setList] = useState<EmojiInfo[]>([])
   const [q, setQ] = useState('')
   // The emoji Enter picks: none until you arrow down into the grid; typing leaves it again.
@@ -33,7 +33,7 @@ export function EmojiPicker({ onPick, onClose }: { onPick(e: string): void; onCl
   }, [onClose])
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
   const found = searchEmoji(list, q).slice(0, 120)
-  const shown = words.length ? found.map((e) => e.emoji) : topEmoji(16)
+  const shown = words.length ? found.map((e) => e.emoji) : topEmoji(16, sid)
   // With no search, your most used, then every emoji by group to scroll through.
   const groups: [string, EmojiInfo[]][] = []
   if (!words.length) for (const e of list) { const g = groups.at(-1); if (g?.[0] === e.group) g[1].push(e); else groups.push([e.group, [e]]) }

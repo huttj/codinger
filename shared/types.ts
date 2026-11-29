@@ -6,7 +6,7 @@ import type { Appearance } from './appearance.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from './artifacts.ts'
 import type { UpdateMode, UpdateStatus } from './update.ts'
 import type { Published } from './share.ts'
-import type { EmojiUse } from './emoji.ts'
+import type { EmojiUse, SessionEmoji } from './emoji.ts'
 import type { FileVerdict, LineComment } from './review.ts'
 import type { Workspace } from './workspaces.ts'
 
@@ -222,6 +222,7 @@ export type Settings = {
   plan?: { tier: string; usd: number; yearly?: boolean }; reviewSeen?: { week?: string; month?: string }
   autoUpdate?: UpdateMode   // updates from origin/main (server/update.ts); unset: ask
   emoji?: EmojiUse          // the reaction emoji you use, to put first in the rows and the picker
+  emojiSessions?: SessionEmoji  // the reaction emoji you use in each session, for a boost in that session
 }
 
 export type ServerMsg =

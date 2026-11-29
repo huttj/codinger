@@ -354,7 +354,7 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
   const react = (r: string) => {
     if (on.includes(r)) for (const d of reactions) { if (d.text.trim() === r) removeDraft(sid, d.id) }
     else {
-      usedEmoji(r)
+      usedEmoji(r, sid)
       addDraft(sid, { ...note, id: uid(), text: r, images: [], reaction: true, createdAt: Date.now() })
       state.focus = null
     }
@@ -393,11 +393,11 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
       {/* The emoji keep the focus in the comment; the picker's search field can take it. */}
       <div className="reactions" onMouseDown={(e) => { if (!(e.target as Element).closest('input')) e.preventDefault() }}>
         {/* The passage's reactions first, whatever they are, then your most used. */}
-        {[...new Set([...on, ...topEmoji(8)])].slice(0, Math.max(8, on.length)).map((r) => (
+        {[...new Set([...on, ...topEmoji(8, sid)])].slice(0, Math.max(8, on.length)).map((r) => (
           <button key={r} className={on.includes(r) ? 'on' : ''} onClick={() => react(r)}>{r}</button>
         ))}
         <button className="more-emoji" onClick={() => setPicking(true)}>+</button>
-        {picking && <EmojiPicker onPick={(r) => { react(r); setPicking(false) }} onClose={() => setPicking(false)} />}
+        {picking && <EmojiPicker sid={sid} onPick={(r) => { react(r); setPicking(false) }} onClose={() => setPicking(false)} />}
       </div>
     </div>
   )

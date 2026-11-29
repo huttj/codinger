@@ -21,7 +21,7 @@ import { findHistory, importTranscript, lastCache, listDirs, listHistory } from 
 import { LEAD_PROMPT, WORKER_PROMPT, lookPrompt, workerNotesPrompt } from './prompts.ts'
 import { LOOK_OPTIONS, LOOK_SLOTS, cleanLook, describeLook } from '../shared/looks.ts'
 import { cleanAppearance } from '../shared/appearance.ts'
-import { bumpEmoji, cleanEmojiUse } from '../shared/emoji.ts'
+import { bumpEmoji, bumpSessionEmoji, cleanEmojiUse } from '../shared/emoji.ts'
 import * as meter from './meter.ts'
 import * as costs from './costs.ts'
 import * as usageLedger from './usage.ts'
@@ -1370,6 +1370,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     if (typeof body.emojiUsed === 'string' && body.emojiUsed.length <= 32) {
       const before = settings.emoji ?? cleanEmojiUse(body.emojiSeed)
       settings = { ...settings, emoji: bumpEmoji(before, body.emojiUsed) }
+      if (typeof body.emojiSession === 'string' && body.emojiSession) settings = { ...settings, emojiSessions: bumpSessionEmoji(settings.emojiSessions ?? {}, body.emojiSession, body.emojiUsed) }
     }
     if (Array.isArray(body.workspaces)) workspacesRemoved(body.moveTo && typeof body.moveTo === 'object' ? body.moveTo : {})
     saveSettings(settings)
