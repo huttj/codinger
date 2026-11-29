@@ -102,6 +102,8 @@ export function ArtifactNotes({ sid, artifact, v, mtime, frame, mode, setMode }:
     requestAnimationFrame(() => focusField(layer.current?.querySelector<HTMLElement>(`.note-card[data-id="${id}"] .ri-edit`)))
   }
   const peekTimer = useRef(0)
+  // The mark under the pointer in the page, as the page last said.
+  const frameHover = useRef<string | null>(null)
   const hoverCard = (id: string, on: boolean) => {
     clearTimeout(peekTimer.current)
     setPeek(on ? id : null)
@@ -121,6 +123,7 @@ export function ArtifactNotes({ sid, artifact, v, mtime, frame, mode, setMode }:
       else if (m.t === 'boxes') setBoxes(m.boxes)
       else if (m.t === 'hover') {
         clearTimeout(peekTimer.current)
+        frameHover.current = m.id
         // It goes one frame after the pointer leaves the highlight.
         // The pointer went from the highlight onto its card: the card keeps itself open.
         if (layer.current?.querySelector('.note-card:hover')) return
@@ -189,7 +192,17 @@ export function ArtifactNotes({ sid, artifact, v, mtime, frame, mode, setMode }:
           onFocus={() => { if (state.focus === d.id) state.focus = null; setFocused(d.id); setOpen(d.id) }}
           onBlur={() => {
             setFocused((f) => f === d.id ? null : f)
-            setTimeout(() => { if (!layer.current?.querySelector(`.note-card[data-id="${d.id}"]`)?.contains(document.activeElement)) setOpen((o) => o === d.id ? null : o) }, 250)
+            setTimeout(() => {
+              const c = layer.current?.querySelector(`.note-card[data-id="${d.id}"]`)
+              if (c?.contains(document.activeElement)) return
+              setOpen((o) => o === d.id ? null : o)
+              // The pointer left the card while you wrote in it, so the card still counts as under
+              // the pointer. A click elsewhere (in the page too) closes it, unless the pointer is
+              // on the card or on its highlight.
+              if (c?.matches(':hover') || frameHover.current === d.id) return
+              setPeek((p) => p === d.id ? null : p)
+              setLit((l) => l === d.id ? null : l)
+            }, 250)
           }}
         />
       ))}
