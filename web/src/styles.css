@@ -209,7 +209,9 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .count.held { background: var(--warn); }
 .row-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row-sub { font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-sub { display: flex; align-items: center; font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); white-space: nowrap; overflow: hidden; }
+.row-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.row-sub > .cache-hint { flex: none; white-space: pre; }
 .row-close { visibility: hidden; color: var(--muted); padding: 3px; border-radius: 4px; line-height: 0; }
 .row:hover .row-close { visibility: visible; }
 .row-close:hover { color: var(--text); background: rgba(127, 127, 127, .18); }
@@ -1272,6 +1274,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 /* As .text-modal-body: the body goes to the sides of the dialog, so its scrollbar is at the edge. */
 .notes-body { overflow: auto; overscroll-behavior: contain; min-height: 0; flex: 1; border-top: 1px solid var(--line); margin: 0 -20px; padding: 6px 20px 0; }
 .cache-hint.soon { color: var(--warn); } .cache-hint.cold { color: var(--bad); }
+/* Small icons at the end of a session's row (Sidebar.tsx): a cold cache, artifacts. */
+.row-icon { flex: none; display: inline-flex; margin-left: 6px; }
+.row-artifacts { color: var(--muted); }
 .row-spend { color: var(--muted); }
 .tip { position: fixed; z-index: 100; max-width: min(380px, 90vw); padding: 7px 10px; border-radius: 8px; background: light-dark(var(--card), var(--text)); color: light-dark(var(--text), var(--bg)); border: 1px solid light-dark(var(--line), transparent); font-size: calc(12.5px * var(--fs, 1)); line-height: 1.4; white-space: pre-line; pointer-events: none; opacity: 0; transition: opacity .1s; box-shadow: 0 4px 16px light-dark(rgba(0, 0, 0, .12), rgba(0, 0, 0, .25)); }
 .tip.on { opacity: 1; }

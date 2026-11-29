@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
 import { artifactIn } from '../store.ts'
-import { api, archiveAsksOf, changed, closeSession, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf } from '../store.ts'
+import { api, archiveAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { WorkspaceSelect, sendItems, workspaceAt, workspaceDragEnd } from './Workspaces.tsx'
 import { fatigue, timeAgo } from '../util.ts'
@@ -10,6 +10,7 @@ import { NewSession } from './NewSession.tsx'
 import { ArchiveIcon, ChevronIcon, DesktopIcon, GearIcon, GlobeIcon, LaptopIcon, PlusIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
 import { TasksDialog } from './TasksDialog.tsx'
 import { ArtifactIcon } from './Artifacts.tsx'
+import type { Artifact } from '../../../shared/artifacts.ts'
 import { SettingsDialog } from './SettingsDialog.tsx'
 import { cacheOf, minutes, spendOf, useNow, usd } from '../cache.ts'
 import { CostBanner } from './CostPanel.tsx'
@@ -640,17 +641,39 @@ function GroupName({ name, onDone }: { name: string; onDone(name: string): void 
 // The last part of a path: the folder's own name.
 const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path
 
+// The sessions that wrote an artifact or showed one, worked out once for each list of artifacts.
+const madeBy = new WeakMap<Artifact[], Map<string, number>>()
+function artifactsOf(artifacts: Artifact[], sid: string): number {
+  let m = madeBy.get(artifacts)
+  if (!m) {
+    m = new Map()
+    for (const a of artifacts) for (const id of new Set(a.edits.map((e) => here(e.sid)))) m.set(id, (m.get(id) ?? 0) + 1)
+    madeBy.set(artifacts, m)
+  }
+  return m.get(sid) ?? 0
+}
+
+// A snowflake: the prompt cache went cold.
+const SnowIcon = ({ size = 11 }: { size?: number }) => (
+  <svg className="icon" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
+    <path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.3 2.7L8 4.2l1.7-1.5M6.3 13.3L8 11.8l1.7 1.5" />
+  </svg>
+)
+
 // A row names its folder, not its status: the critter shows the status. In a folder section the head names the folder.
 function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu }: { s: SessionMeta; depth?: number; active: boolean; label?: string; folder?: boolean; onPointerDown?(e: React.PointerEvent): void; onMenu?(e: React.MouseEvent, items: MenuItem[]): void }) {
-  const { sessions } = useStore()
+  const { sessions, artifacts } = useStore()
   const parent = sessions.find((x) => x.id === s.parentId)
+  const made = artifactsOf(artifacts, s.id)
   const asks = archiveAsksOf(sessions, s.id).length
   return (
     <button className={`row${active ? ' active' : ''}${s.unread ? ' unread' : ''}${alertOf(s) ? ' alert' : ''}${s.status === 'error' ? ' error' : ''}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={() => select(s.id)} onPointerDown={onPointerDown} onContextMenu={onMenu && ((e) => onMenu(e, rowItems(s)))}>
       <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={26} title={STATUS_LABEL[s.status]} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} />
       <span className="row-main">
         <span className="row-title">{machineOf(s.id) !== LOCAL && <GlobeIcon size={11} className="row-remote" title={`On ${machineOf(s.id)}`} />}{label ?? s.title}{parent && <span className="row-from"> (from {parent.title})</span>}</span>
-        <span className="row-sub">{[s.compacting && 'compacting', folder && nameOf(s.cwd), timeAgo(s.lastActivity)].filter(Boolean).join(' · ')}<SpendHint s={s} /><CacheHint s={s} /></span>
+        {/* The text gets cut at the end when it is too long; the small icons after it stay. */}
+        <span className="row-sub"><span className="row-sub-text">{[s.compacting && 'compacting', folder && nameOf(s.cwd), timeAgo(s.lastActivity).replace(/ ago$/, '')].filter(Boolean).join(' · ')}<SpendHint s={s} /></span><CacheHint s={s} />
+          {made > 0 && <span className="row-icon row-artifacts" data-tip={made === 1 ? 'It worked on an artifact' : `It worked on ${made} artifacts`} data-tip-at="right"><ArtifactIcon size={11} /></span>}</span>
       </span>
       {!!s.pendingCritical && <span className="count critical" data-tip="Critical items" data-tip-at="right">{s.pendingCritical}</span>}
       {asks > 0 && <span className="count held" data-tip="Asks to write to an archived session" data-tip-at="right">{asks}</span>}
@@ -783,7 +806,7 @@ function SpendHint({ s }: { s: SessionMeta }) {
 function CacheHint({ s }: { s: SessionMeta }) {
   const c = cacheOf(s, useNow())
   if (c.left == null || s.status === 'working') return null
-  if (c.blocked) return <span className="cache-hint cold" title="Prompt cache expired. The next message re-caches the whole context"> · cache expired</span>
+  if (c.blocked) return <span className="row-icon cache-hint cold" data-tip="Prompt cache expired. The next message re-caches the whole context" data-tip-at="right" aria-label="Cache expired"><SnowIcon /></span>
   if (!c.cold && c.left < (c.ttl >= 3_600_000 ? 10 : 2) * 60_000) return <span className="cache-hint soon" title="Prompt cache expires soon"> · cache {minutes(c.left)}</span>
   return null
 }
