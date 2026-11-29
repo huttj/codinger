@@ -359,6 +359,8 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
     e.preventDefault()
     // A very long text goes in as a file (shared/pastes.ts). With no folder to put it in, it stays a pill.
     if (isFilePaste(t) && uploadDir?.trim()) {
+      // The file pill takes the place of the selected text, as pasted text does.
+      if (sel[1] > sel[0]) { const v = fromDom(el); edit(v.slice(0, sel[0]) + v.slice(sel[1]), sel[0]) }
       const stamp = new Date().toISOString().slice(0, 19).replace('T', '-').replace(/:/g, '')
       attach([new File([t], `paste-${stamp}.txt`, { type: 'text/plain' })], rangeAt(el, sel[0]), '.codinger/pastes')
       return
