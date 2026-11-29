@@ -1,6 +1,7 @@
 // The button that opens the chat beside an artifact (ArtifactChat.tsx), and what the chat needs
 // before it loads. ArtifactChat.tsx loads on its first use (Artifacts.tsx).
 
+import { useEffect, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import { changed, state } from '../store.ts'
 
@@ -18,6 +19,18 @@ export const chatKey = (name: string) => `codinger.artifactChat.${name}`
 // Whether the chat shows: one choice for every artifact, kept in this browser.
 export const chatOpen = () => localStorage.getItem('codinger.artifactChat') === 'on'
 export const setChatOpen = (on: boolean) => { localStorage.setItem('codinger.artifactChat', on ? 'on' : 'off'); changed() }
+// Whether the chat shows at the left of the page, not at its right: one choice for every artifact.
+export const chatLeft = () => localStorage.getItem('codinger.artifactChatSide') === 'left'
+export const setChatLeft = (on: boolean) => { localStorage.setItem('codinger.artifactChatSide', on ? 'left' : 'right'); changed() }
+
+// The session the chat of an artifact shows ('': the start of a new one), and how to pick another.
+// The page's comments go to that session too (Artifacts.tsx: ChatBody).
+export function useChatSession(name: string): [string, (id: string) => void] {
+  const [sid, setSid] = useState<string>(() => localStorage.getItem(chatKey(name)) ?? '')
+  useEffect(() => setSid(localStorage.getItem(chatKey(name)) ?? ''), [name])
+  const pick = (id: string) => { setSid(id); if (id) localStorage.setItem(chatKey(name), id); else localStorage.removeItem(chatKey(name)) }
+  return [sid, pick]
+}
 
 // The button at the bottom right of the page that opens the chat.
 export function ChatButton({ onClick }: { onClick(): void }) {

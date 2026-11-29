@@ -1,5 +1,5 @@
-// A chat beside an artifact (the preview pane and the Artifacts page): a real Codinger session in a
-// small panel at the right of the page. The user starts a new session in the artifact's folder, or
+// A chat beside an artifact (the Artifacts page and the tab with only the artifact): a real Codinger
+// session in a small panel at the right of the page, or at its left. The user starts a new session in the artifact's folder, or
 // picks an earlier one: a session that changed the artifact or that ran in its folder.
 // The panel shows the session's own Transcript and Composer (SessionView.tsx).
 
@@ -10,12 +10,12 @@ import { api, currentWorkspace, here, loadEvents, select, state, useStore, works
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { timeAgo } from '../util.ts'
-import { OpenIcon, PlusIcon, SendIcon, XIcon } from './Icons.tsx'
+import { CommentIcon, OpenIcon, PanelIcon, PlusIcon, SendIcon, SideListIcon, XIcon } from './Icons.tsx'
 import { Composer } from './SessionView.tsx'
 import { Transcript } from './Transcript.tsx'
 import { Picker } from './Artifacts.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
-import { chatKey, folderOf } from './ChatButton.tsx'
+import { chatLeft, folderOf, setChatLeft } from './ChatButton.tsx'
 import { artifactWindow } from '../url.ts'
 
 // The sessions that changed the artifact or ran in its folder (or a folder in it), newest first.
@@ -40,18 +40,19 @@ export function relatedSessions(a: Artifact, sessions: SessionMeta[]): { s: Sess
 }
 
 // v: the version on view, which a new session's first message names.
-export function ArtifactChat({ a, v, onClose }: { a: Artifact; v?: number; onClose(): void }) {
+// sid, pick: the session on view (ChatButton.tsx: useChatSession).
+// commenting: comment mode in the page, whose comments go to that session.
+type Props = { a: Artifact; v?: number; sid: string; pick(id: string): void; commenting: boolean; setCommenting(on: boolean): void; onClose(): void }
+export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, onClose }: Props) {
   const st = useStore()
   const related = relatedSessions(a, st.sessions)
   // A session of another workspace names its workspace.
   const cur = currentWorkspace().id
   const elsewhere = (s: SessionMeta) => { const w = wsOf(s); return w === cur ? undefined : workspaces().find((x) => x.id === w) }
-  const [sid, setSid] = useState<string>(() => localStorage.getItem(chatKey(a.name)) ?? '')
-  useEffect(() => setSid(localStorage.getItem(chatKey(a.name)) ?? ''), [a.name])
-  const pick = (id: string) => { setSid(id); if (id) localStorage.setItem(chatKey(a.name), id); else localStorage.removeItem(chatKey(a.name)) }
   const m = sid ? st.sessions.find((s) => s.id === sid) : undefined
   useEffect(() => { if (m) void loadEvents(m.id) }, [m?.id])
   const [w, setW] = useWidth('artifactChat', 380)
+  const left = chatLeft()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const dir = folderOf(a)
@@ -79,13 +80,15 @@ export function ArtifactChat({ a, v, onClose }: { a: Artifact; v?: number; onClo
     ...related.map(({ s, why }) => ({ value: s.id, label: s.title, sub: [why, timeAgo(s.lastActivity), s.archived && 'archived', elsewhere(s)?.name].filter(Boolean).join(' · ') })),
   ]
   return <>
-    <Splitter width={w} setWidth={setW} min={300} max={900} initial={380} reverse />
-    <aside className="artifact-chat" style={{ width: w }} data-pid="artifact-chat">
+    <Splitter width={w} setWidth={setW} min={300} max={900} initial={380} reverse={!left} />
+    <aside className={`artifact-chat${left ? ' left' : ''}`} style={{ width: w }} data-pid="artifact-chat">
       <div className="artifact-chat-head">
         <Picker label="Session" className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />
         <span className="grow" />
+        {m && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
         {m && <button className="icon-btn" data-tip="New session" aria-label="New session" onClick={() => pick('')}><PlusIcon size={14} /></button>}
         {m && <button className="icon-btn" data-tip="Open the session" aria-label="Open the session" onClick={() => artifactWindow ? window.open(`${location.pathname}?s=${encodeURIComponent(m.id)}`, '_blank') : select(m.id)}><OpenIcon size={14} /></button>}
+        <button className="icon-btn artifact-chat-side" data-tip={left ? 'Move the chat to the right' : 'Move the chat to the left'} aria-label={left ? 'Move the chat to the right' : 'Move the chat to the left'} onClick={() => setChatLeft(!left)}>{left ? <PanelIcon size={14} /> : <SideListIcon size={14} />}</button>
         <button className="icon-btn" data-tip="Close the chat" aria-label="Close the chat" onClick={onClose}><XIcon size={13} /></button>
       </div>
       {m

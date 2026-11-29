@@ -69,6 +69,9 @@ export function ArtifactNotes({ sid, artifact, v, mtime, frame, mode, setMode }:
   const modeRef = useRef(mode)
   modeRef.current = mode
   useEffect(() => post({ t: 'mode', on: mode }), [mode])
+  // Without this layer (the chat beside the page closed, or shows another session), the page
+  // leaves comment mode and drops the highlights.
+  useEffect(() => () => { post({ t: 'mode', on: false }); post({ t: 'marks', items: [], focus: null }) }, [])
   // A tap on Option alone, here as in the page, turns comment mode on or off.
   useEffect(() => {
     let at = 0

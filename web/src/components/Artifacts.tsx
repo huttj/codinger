@@ -12,7 +12,7 @@ import { timeAgo } from '../util.ts'
 import { BackIcon, ChevronIcon, CommentIcon, GlobeIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes } from './ArtifactNotes.tsx'
-import { ChatButton, chatOpen, folderOf, setChatOpen } from './ChatButton.tsx'
+import { ChatButton, chatLeft, chatOpen, folderOf, setChatOpen, useChatSession } from './ChatButton.tsx'
 // The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
 const ArtifactChat = lazy(() => import('./ArtifactChat.tsx').then((m) => ({ default: m.ArtifactChat })))
 
@@ -326,8 +326,6 @@ export function ArtifactPane({ sid }: { sid: string }) {
   const frame = useRef<HTMLIFrameElement>(null)
   // Comment mode: a click in the page starts a comment (ArtifactNotes.tsx).
   const [commenting, setCommenting] = useState(false)
-  // The chat beside the page (ArtifactChat.tsx).
-  const chat = !!a && chatOpen() && !st.share
   // The picker: the starred artifacts of its workspace, then the others this session worked on,
   // then the other artifacts of its workspace.
   const choices = byStar([...new Set([...(a ? [a] : []), ...ours.filter((x) => x.starred), ...mine, ...ours])])
@@ -356,9 +354,7 @@ export function ArtifactPane({ sid }: { sid: string }) {
             <ArtifactFrame key={key} target={target} at={shown?.at ?? 0} frameRef={frame} />
             {/* Comments on what the page shows (ArtifactNotes.tsx). */}
             {a && <ArtifactNotes key={`notes:${key}`} sid={sid} artifact={a.name} v={v != null && v !== a.latest ? v : undefined} mtime={a.mtime} frame={frame} mode={commenting} setMode={setCommenting} />}
-            {a && !chat && !st.share && <ChatButton onClick={() => setChatOpen(true)} />}
           </div>
-          {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} onClose={() => setChatOpen(false)} /></Suspense>}
         </div>
         : <div className="artifact-missing muted">Nothing to show yet.</div>}
     </div>
@@ -408,7 +404,6 @@ export function ArtifactsView() {
   const filter = (on: boolean) => { setOnlyStars(on); localStorage.setItem('codinger.artifactsFilter', on ? 'starred' : 'all') }
   const stars = inWs.filter((x) => x.starred).length
   const list = onlyStars && stars ? inWs.filter((x) => x.starred) : byStar(inWs)
-  const chat = chatOpen()
   return (
     <div className={`artifacts-view${picked ? ' picked' : ''}${full ? ' full' : ''}`}>
       <div className="artifacts-list" style={{ width: listW }}>
@@ -475,13 +470,7 @@ export function ArtifactsView() {
             </div>
           )}
           {v != null && <VersionBar a={a} v={v} onLatest={() => setV(undefined)} />}
-          <div className="artifact-body">
-            <div className="artifact-stage">
-              <ArtifactFrame key={`${a.name}@${v ?? ''}`} target={{ artifact: a.name, v }} />
-              {!chat && <ChatButton onClick={() => setChatOpen(true)} />}
-            </div>
-            {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} onClose={() => setChatOpen(false)} /></Suspense>}
-          </div>
+          <ChatBody a={a} name={a.name} v={v} />
         </div>
       )}
     </div>
@@ -494,16 +483,34 @@ export function ArtifactWindow({ name, v }: { name: string; v?: number }) {
   const st = useStore()
   const a = st.artifacts.find((x) => x.name === name)
   useEffect(() => { document.title = a ? (v != null && v !== a.latest ? `${a.title} · v${v}` : a.title) : name }, [a?.title, v])
-  const chat = !!a && chatOpen()
   return (
     <div className="artifact-window">
-      <div className="artifact-body">
-        <div className="artifact-stage">
-          <ArtifactFrame target={{ artifact: name, v }} />
-          {a && !chat && <ChatButton onClick={() => setChatOpen(true)} />}
-        </div>
-        {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} onClose={() => setChatOpen(false)} /></Suspense>}
+      <ChatBody a={a} name={name} v={v} />
+    </div>
+  )
+}
+
+// The page and its chat (the Artifacts page, and the tab with only the artifact). The session
+// preview pane has no chat: the session beside it is the chat. While the chat shows a session,
+// comments on the page go to that session, as in the preview pane (ArtifactNotes.tsx).
+function ChatBody({ a, name, v }: { a?: Artifact; name: string; v?: number }) {
+  const st = useStore()
+  const chat = !!a && chatOpen() && !st.share
+  const [sid, pick] = useChatSession(name)
+  const m = chat && sid ? st.sessions.find((s) => s.id === sid) : undefined
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [commenting, setCommenting] = useState(false)
+  // With no session to take them, comments stop.
+  useEffect(() => { if (!m) setCommenting(false) }, [m?.id])
+  const key = `${name}@${v ?? ''}`
+  return (
+    <div className={`artifact-body${chat && chatLeft() ? ' chat-left' : ''}`}>
+      <div className="artifact-stage">
+        <ArtifactFrame key={key} target={{ artifact: name, v }} frameRef={frame} />
+        {a && m && <ArtifactNotes key={`notes:${key}:${m.id}`} sid={m.id} artifact={a.name} v={v != null && v !== a.latest ? v : undefined} mtime={a.mtime} frame={frame} mode={commenting} setMode={setCommenting} />}
+        {a && !chat && !st.share && <ChatButton onClick={() => setChatOpen(true)} />}
       </div>
+      {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} sid={sid} pick={pick} commenting={commenting} setCommenting={setCommenting} onClose={() => setChatOpen(false)} /></Suspense>}
     </div>
   )
 }
