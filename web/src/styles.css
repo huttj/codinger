@@ -113,13 +113,15 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .side-actions { align-items: center; }
 .side-actions > button, .ws-button { height: 28px; box-sizing: border-box; }
 .side-actions > .side-search { flex: none; width: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-.ws-select { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
-.ws-button { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 8px; font-size: calc(13px * var(--fs, 1)); }
+.ws-select { position: relative; flex: 0 1 auto; min-width: 0; display: flex; margin-right: auto; }
+.ws-button { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 8px; font-size: calc(13px * var(--fs, 1)); }
 .ws-button.on { border-color: var(--accent); }
 .ws-icon { flex: none; }
-.ws-name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-name { flex: 0 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, max-content); text-align: left; }
+.ws-name > span { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-name > .ws-name-sizer { visibility: hidden; }
 .ws-chevron { flex: none; transform: rotate(90deg); color: var(--muted); }
-.ws-menu { left: 0; right: auto; width: max-content; min-width: 100%; max-width: 280px; z-index: 40; }
+.ws-menu { left: 0; right: auto; width: max-content; min-width: max(100%, 180px); max-width: 280px; z-index: 40; }
 .ws-menu button { border: none; background: none; text-align: left; padding: 6px 12px 6px 10px; border-radius: 5px; font-size: calc(13px * var(--fs, 1)); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .ws-menu button:hover { background: rgba(127, 127, 127, .12); }
 /* The workspace on view: an accent fill, not a check. */
@@ -159,7 +161,7 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .ws-row.dragged { position: relative; z-index: 2; background: var(--card); box-shadow: 0 4px 14px rgba(0, 0, 0, .2); }
 .ws-handle { flex: none; cursor: grab; color: var(--muted); letter-spacing: -2px; padding: 0 4px 0 0; touch-action: none; user-select: none; -webkit-user-select: none; }
 .ws-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-input { flex: 1; min-width: 0; box-sizing: border-box; height: 24px; margin: 0 0 0 -7px; padding: 0 6px; font: inherit; line-height: 22px; }
+.ws-input { flex: 1; min-width: 0; box-sizing: border-box; height: 24px; margin: 0 0 0 -7px; padding: 0 6px; font: inherit; line-height: 22px; border-radius: 4px; }
 .ws-row-n { flex: none; font-size: calc(12px * var(--fs, 1)); }
 .ws-row-pad { flex: none; width: 19px; }
 /* The workspace of a session in another one (ArtifactChat.tsx). */

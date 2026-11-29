@@ -212,9 +212,9 @@ export function Sidebar({ width }: { width: number }) {
     <aside className="sidebar" style={{ width }}>
       <div className="side-actions">
         <WorkspaceSelect />
-        <button className="primary" onClick={() => setNewIn({ cwd: '', machine: tab === 'local' ? LOCAL : others[0]?.name })}><PlusIcon size={13} />New</button>
         {/* Opens the palette (Palette.tsx), as ⌘K does: the way in on a phone. */}
         <button className="icon-btn side-search" aria-label="Search" data-tip="Search (⌘K)" onClick={() => window.dispatchEvent(new Event('codinger:palette'))}><SearchIcon size={16} /></button>
+        <button className="primary" onClick={() => setNewIn({ cwd: '', machine: tab === 'local' ? LOCAL : others[0]?.name })}><PlusIcon size={13} />New</button>
         {/* Only on a phone, where the sidebar covers the page: its close button. A lost connection shows as a banner (main.tsx: Offline). */}
         <button className="icon-btn side-hide" aria-label="Hide sessions" onClick={() => { state.sideOpen = false; changed() }}><XIcon size={18} /></button>
       </div>

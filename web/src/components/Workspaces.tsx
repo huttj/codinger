@@ -9,7 +9,7 @@ import { IconPicker, WsIcon } from './WorkspaceIcons.tsx'
 import { changed, latestIn, currentWorkspace, moveToWorkspace, saveWorkspaces, state, useStore, workspaces, wsOf } from '../store.ts'
 import { NEEDS_YOU } from '../favicon.tsx'
 import { useEscape } from '../escape.ts'
-import { ChevronIcon, OpenIcon, PencilIcon, TrashIcon } from './Icons.tsx'
+import { ChevronIcon, OpenIcon, PencilIcon, TrashIcon, XIcon } from './Icons.tsx'
 
 // The sessions in a workspace that wait on you, as the tab's icon counts them.
 function needs(sessions: SessionMeta[], ws: string) {
@@ -85,7 +85,8 @@ export function WorkspaceSelect() {
     <div className="ws-select" ref={box}>
       <button className={`ws-button${shown ? ' on' : ''}`} data-pid="workspace-select" aria-haspopup="listbox" aria-expanded={shown} onClick={() => setOpen(!open)}>
         <WsIcon name={iconOf(cur)} size={15} />
-        <span className="ws-name">{cur.name}</span>
+        {/* As wide as the longest name: every name is in the same place, and only the current one shows. */}
+        <span className="ws-name">{list.map((w) => <span key={w.id} className={w.id === cur.id ? '' : 'ws-name-sizer'} aria-hidden={w.id !== cur.id || undefined}>{w.name}</span>)}</span>
         <ChevronIcon size={11} className="ws-chevron" />
       </button>
       {shown && (
@@ -210,8 +211,11 @@ function WorkspacesDialog({ onClose }: { onClose(): void }) {
                     ? <NameInput name={w.name} onDone={(name) => rename(w, name)} />
                     : <span className="ws-row-name" onDoubleClick={() => setNaming(w.id)}>{w.name}</span>}
                   <span className="muted ws-row-n">{n} {n === 1 ? 'session' : 'sessions'}</span>
-                  {/* Hidden while you rename, but it keeps its place, so nothing in the row moves. */}
-                  <button type="button" className="icon-btn" aria-label={`Rename ${w.name}`} style={naming === w.id ? { visibility: 'hidden' } : undefined} onClick={() => setNaming(w.id)}><PencilIcon size={13} /></button>
+                  {/* While you rename: an X in its place, which keeps the old name. It keeps the focus in
+                      the field, so the field does not keep what you typed first. */}
+                  {naming === w.id
+                    ? <button type="button" className="icon-btn" aria-label="Cancel the rename" onMouseDown={(e) => e.preventDefault()} onClick={() => setNaming(null)}><XIcon size={13} /></button>
+                    : <button type="button" className="icon-btn" aria-label={`Rename ${w.name}`} onClick={() => setNaming(w.id)}><PencilIcon size={13} /></button>}
                   {w.id !== MAIN
                     ? <button type="button" className="icon-btn" aria-label={`Remove ${w.name}`} onClick={() => remove(w)}><TrashIcon size={13} /></button>
                     : <span className="ws-row-pad" />}
