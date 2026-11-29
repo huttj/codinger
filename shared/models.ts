@@ -1,6 +1,7 @@
 // The model families a session can run and the versions of each, newest first.
 // An alias (opus, sonnet...) runs the version Claude Code picks for it; a full
-// ID runs that version. Add a version here when Anthropic releases one.
+// ID runs that version. The server adds versions released after this build
+// (server/models.ts), so this list needs an edit only to drop a retired one.
 
 export const FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'] as const
 
@@ -40,4 +41,27 @@ export function parseModel(model: string): { family: string; version: string | n
 export function modelLabel(model: string): string {
   const { family, version } = parseModel(model)
   return version ? `${cap(family)} ${version}` : cap(family)
+}
+
+// An ID without a date: claude-opus-4-8, claude-sonnet-5.
+export const MODEL_ID = /^claude-(opus|sonnet|haiku|fable)-\d{1,2}(-\d)?$/
+
+const num = (version: string) => version.split('.').map(Number)
+const newer = (a: string, b: string) => { const [x, y] = [num(a), num(b)]; return x[0] - y[0] || (x[1] ?? 0) - (y[1] ?? 0) }
+
+// The newest version of a family, of the built-in ones.
+export function newestBuiltIn(family: string): string | undefined { return VERSIONS[family]?.[0]?.version }
+export const isNewer = (a: string, b: string) => newer(a, b) > 0
+
+// VERSIONS with the IDs found after the build, newest first.
+export function mergeVersions(found: string[]): Record<string, { id: string; version: string }[]> {
+  const out: Record<string, { id: string; version: string }[]> = {}
+  for (const f of FAMILIES) out[f] = [...VERSIONS[f]]
+  for (const id of found) {
+    if (!MODEL_ID.test(id)) continue
+    const { family, version } = parseModel(id)
+    if (out[family] && version && !out[family].some((v) => v.id === id)) out[family].push({ id, version })
+  }
+  for (const f of FAMILIES) out[f].sort((a, b) => newer(b.version, a.version))
+  return out
 }

@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Event, ImageRef, SessionMeta, Settings } from '../shared/types.ts'
+import { MODEL_ID } from '../shared/models.ts'
 
 const OLD_DATA = path.join(os.homedir(), '.codiner')
 export const DATA = process.env.CODINGER_HOME ?? process.env.CODINER_HOME ?? homeData()
@@ -107,9 +108,23 @@ export function resolveModel(model: string | null | undefined): string | null {
 }
 export function aliasModels(): Record<string, string> { return { ...models } }
 export function learnModel(asked: string | null | undefined, got: string) {
+  addModels([got])
   if (!isAlias(asked) || !got || models[asked ?? ''] === got) return
   models[asked ?? ''] = got
   fs.writeFile(MODELS, JSON.stringify(models, null, 1), () => {})
+}
+
+// Model IDs found after the build: on Anthropic's models page (server/models.ts) or
+// run by a session. checkedAt: when the page was last read.
+const FOUND = path.join(DATA, 'model-versions.json')
+const found: { checkedAt?: number; ids: string[] } = (() => { try { return JSON.parse(fs.readFileSync(FOUND, 'utf8')) } catch { return { ids: [] } } })()
+export const foundModels = () => found
+export function addModels(ids: string[], checked = false) {
+  const add = [...new Set(ids)].filter((id) => MODEL_ID.test(id) && !found.ids.includes(id))
+  if (!add.length && !checked) return
+  found.ids.push(...add)
+  if (checked) found.checkedAt = Date.now()
+  fs.writeFile(FOUND, JSON.stringify(found, null, 1), () => {})
 }
 
 const eventsFile = (id: string) => path.join(EVENTS, `${id}.jsonl`)

@@ -26,6 +26,8 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   const model = version || family
   // What the default and each alias ran last time on that machine, to name its version.
   const [ran, setRan] = useState<Record<string, string>>({})
+  // The versions of each family: the built-in ones until the server says, with the ones it found.
+  const [versions, setVersions] = useState(VERSIONS)
   const [mode, setMode] = useState<PermissionMode>('auto')
   const [flags, setFlags] = useState<string[]>([])
   const [parentId, setParentId] = useState('')
@@ -64,13 +66,14 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
 
   useEffect(() => {
     let live = true
-    void api<Record<string, string>>('/api/models', 'GET', undefined, machine).then((r) => { if (live) setRan(r) }).catch(() => {})
+    void api<{ ran: Record<string, string>; versions: typeof VERSIONS }>('/api/models', 'GET', undefined, machine)
+      .then((r) => { if (live && r.versions) { setRan(r.ran); setVersions(r.versions) } }).catch(() => {})
     return () => { live = false }
   }, [machine])
   // The version an alias ran last time, else the newest one known.
   const picks = (alias: string) => {
     const got = ran[alias]
-    return got?.includes('-') ? parseModel(got).version : alias ? VERSIONS[alias]?.[0]?.version : null
+    return got?.includes('-') ? parseModel(got).version : alias ? versions[alias]?.[0]?.version : null
   }
 
   const create = async () => {
@@ -125,7 +128,7 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
             {family && <label>Version
               <select value={version} onChange={(e) => setVersion(e.target.value)}>
                 <option value="">Latest{picks(family) ? ` (${picks(family)})` : ''}</option>
-                {VERSIONS[family].map((v) => <option key={v.id} value={v.id}>{v.version}</option>)}
+                {versions[family]?.map((v) => <option key={v.id} value={v.id}>{v.version}</option>)}
               </select>
             </label>}
             <label>Permissions
