@@ -9,7 +9,7 @@ import { IconPicker, WsIcon } from './WorkspaceIcons.tsx'
 import { changed, latestIn, currentWorkspace, moveToWorkspace, saveWorkspaces, state, useStore, workspaces, wsOf } from '../store.ts'
 import { NEEDS_YOU } from '../favicon.tsx'
 import { useEscape } from '../escape.ts'
-import { ChevronIcon, OpenIcon, PencilIcon, TrashIcon, XIcon } from './Icons.tsx'
+import { ChevronIcon, GearIcon, PencilIcon, TrashIcon, XIcon } from './Icons.tsx'
 
 // The sessions in a workspace that wait on you, as the tab's icon counts them.
 function needs(sessions: SessionMeta[], ws: string) {
@@ -105,7 +105,7 @@ export function WorkspaceSelect() {
           {!dragOpen && <>
             <hr />
             <button className="ws-manage" data-pid="workspace-manage" onClick={() => { setOpen(false); setManage(true) }}>
-              <span className="ws-item-name">Manage workspaces</span><OpenIcon size={13} />
+              <span className="ws-item-name">Manage workspaces</span><GearIcon size={13} />
             </button>
           </>}
         </div>
