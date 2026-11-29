@@ -180,10 +180,10 @@ export const localId = (id: string) => id.includes(SEP) ? id.slice(id.indexOf(SE
 export const globalId = (machine: string, id: string) => machine ? `${machine}${SEP}${id}` : id
 // A session id that a server sent (in a message, a task, a tool call): on the current machine.
 export const here = (id: string) => globalId(currentMachine(), id)
-// The messages a session wants to send to archived sessions, or to sessions in another
-// workspace: each waits for your yes or no.
-export const archiveAsksOf = (sessions: SessionMeta[], id: string) =>
-  sessions.flatMap((to) => (to.mail ?? []).filter((x) => (x.reopens || x.cross) && globalId(machineOf(to.id), x.from) === id).map((mail) => ({ to, mail })))
+// The messages a session wants to send to archived sessions, to sessions in another
+// workspace or to sessions with an expired cache: each waits for your yes or no.
+export const sendAsksOf = (sessions: SessionMeta[], id: string) =>
+  sessions.flatMap((to) => (to.mail ?? []).filter((x) => (x.reopens || x.cross || x.cold) && globalId(machineOf(to.id), x.from) === id).map((mail) => ({ to, mail })))
 
 const blank = (name: string): Machine => ({ name, connected: false, loaded: false, sessions: [], settings: { leadAutoSend: false }, usage: {}, tasks: [], platform: '', home: '', auth: { state: 'ok' }, stale: false })
 

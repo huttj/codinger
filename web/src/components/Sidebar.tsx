@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
 import { artifactIn } from '../store.ts'
-import { api, archiveAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf } from '../store.ts'
+import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { WorkspaceSelect, sendItems, workspaceAt, workspaceDragEnd } from './Workspaces.tsx'
 import { fatigue, timeAgo } from '../util.ts'
@@ -665,7 +665,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
   const { sessions, artifacts } = useStore()
   const parent = sessions.find((x) => x.id === s.parentId)
   const made = artifactsOf(artifacts, s.id)
-  const asks = archiveAsksOf(sessions, s.id).length
+  const asks = sendAsksOf(sessions, s.id).length
   return (
     <button className={`row${active ? ' active' : ''}${s.unread ? ' unread' : ''}${alertOf(s) ? ' alert' : ''}${s.status === 'error' ? ' error' : ''}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={() => select(s.id)} onPointerDown={onPointerDown} onContextMenu={onMenu && ((e) => onMenu(e, rowItems(s)))}>
       <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={26} title={STATUS_LABEL[s.status]} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} />
@@ -676,7 +676,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
           {made > 0 && <span className="row-icon row-artifacts" data-tip={made === 1 ? 'It worked on an artifact' : `It worked on ${made} artifacts`} data-tip-at="right"><ArtifactIcon size={11} /></span>}</span>
       </span>
       {!!s.pendingCritical && <span className="count critical" data-tip="Critical items" data-tip-at="right">{s.pendingCritical}</span>}
-      {asks > 0 && <span className="count held" data-tip="Asks to write to an archived session" data-tip-at="right">{asks}</span>}
+      {asks > 0 && <span className="count held" data-tip="Asks to send a message: it waits for your OK" data-tip-at="right">{asks}</span>}
       {s.inbox.length > 0 && <span className="count" title="Drafts from the lead">{s.inbox.length}</span>}
       {s.kind === 'worker' && !s.archived && (
         <span className="row-close" role="button" title="Archive session" onClick={(e) => { e.stopPropagation(); void closeSession(s.id) }}><XIcon size={12} /></span>

@@ -413,7 +413,7 @@ function resumeCut(s: Session) {
 startNotes({ sessions: () => sessions.values(), settings: () => settings, usage: () => usage, changed: metaChanged })
 startTasks({ changed: (tasks) => broadcast({ type: 'tasks', tasks }), ended: taskEnded })
 startModelCheck()
-startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify })
+startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify, cacheGuard: () => settings.cacheGuard ?? DEFAULT_CACHE_GUARD })
 startAsks({
   session: (id) => { const s = sessions.get(id); return s && s.meta.kind === 'worker' ? { title: s.meta.title } : undefined },
   push: remoteNotify,
@@ -1728,8 +1728,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       userWrote(s)
       return send(res, 200, { ok: true })
     }
-    // Your OK for a message another session sent, held past the limit or to an archived session;
-    // or send: false to drop it. note: your words to the sender of a message to an archived session.
+    // Your OK for a message another session sent, held past the limit, to an archived session or
+    // to an expired cache; or send: false to drop it. note: your words to the sender of one of the last two.
     case 'mail':
       try { release(s, String(c), body.send !== false, String(body.note ?? '')) } catch (e) { throw new HttpError(404, (e as Error).message) }
       return send(res, 200, { ok: true })
