@@ -1195,6 +1195,9 @@ label > input[type="checkbox"] { flex: none; margin: 0; }
 .modal .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .modal .two.three { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.compact-modal { width: min(420px, 92vw); }
+.compact-modal p { margin: 0; }
+.compact-cold { color: var(--hot); }
 
 /* Settings: the notes files and their history (SettingsDialog.tsx). */
 .modal-back:has(.files-modal) { padding-top: 5vh; }

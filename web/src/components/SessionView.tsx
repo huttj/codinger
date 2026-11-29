@@ -93,7 +93,7 @@ function IdChip({ m }: { m: SessionMeta }) {
   return <button className="link mono head-id" title={`Codinger session ${localId(m.id)}\nClaude Code: name ${name}, session ${m.claudeSessionId}\nClick to copy the name`} onClick={copy}>{copied ? 'copied' : name}</button>
 }
 
-export function SessionHeader({ m, extra }: { m: SessionMeta; extra?: React.ReactNode }) {
+export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React.ReactNode; end?: React.ReactNode }) {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(m.title)
   useEffect(() => setTitle(m.title), [m.title])
@@ -105,6 +105,7 @@ export function SessionHeader({ m, extra }: { m: SessionMeta; extra?: React.Reac
   const [more, setMore] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [menu, setMenu] = useState<Menu>(null)
+  const [compacting, setCompacting] = useState(false)
   const ap = m.autopilot
   // Under 680px (and always on a phone) the head takes the phone's one-line layout.
   const head = useRef<HTMLElement>(null)
@@ -149,10 +150,7 @@ export function SessionHeader({ m, extra }: { m: SessionMeta; extra?: React.Reac
           <SpendPill m={m} />
           <NotesPill m={m} />
           <McpPill m={m} />
-          <ContextGauge m={m} onCompact={() => {
-            if (cacheOf(m, Date.now()).blocked && !confirm(`The prompt cache has expired. Compacting reads all ${kTokens(m.context.used)} tokens at full price. Compact anyway?`)) return
-            void api(`/api/sessions/${m.id}/command`, 'POST', { cmd: '/compact' })
-          }} />
+          <ContextGauge m={m} onCompact={() => setCompacting(true)} />
         </div>
         <div className="head-actions">
           <span className="head-mode">
@@ -163,10 +161,37 @@ export function SessionHeader({ m, extra }: { m: SessionMeta; extra?: React.Reac
           {extra}
           <button className="icon-tall head-more" aria-label={more ? 'Fewer details' : 'More details'} onClick={() => setMore(!more)}><ChevronIcon size={15} /></button>
           <SessionMenu m={m} open={menu} setOpen={setMenu} onPublish={() => setPublishing(true)} />
+          {end}
         </div>
       </div>
       {publishing && <PublishDialog m={m} onClose={() => setPublishing(false)} />}
+      {compacting && <CompactDialog m={m} onClose={() => setCompacting(false)} />}
     </header>
+  )
+}
+
+// Compact asks first: it replaces the conversation with a summary, and you cannot undo it.
+// With an expired cache it also says what the summary costs.
+function CompactDialog({ m, onClose }: { m: SessionMeta; onClose(): void }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [])
+  const cold = cacheOf(m, Date.now()).blocked
+  const go = () => { onClose(); void api(`/api/sessions/${m.id}/command`, 'POST', { cmd: '/compact' }) }
+  return (
+    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="modal compact-modal" data-pid="compact-dialog">
+        <h2>Compact this conversation?</h2>
+        <p className="muted">The agent replaces the conversation with a summary to free context. It keeps less detail, and you cannot undo it.</p>
+        {cold && <p className="compact-cold">The prompt cache has expired. The summary reads all {kTokens(m.context.used)} tokens at full price.</p>}
+        <div className="modal-actions">
+          <button onClick={onClose}>Cancel</button>
+          <button className="primary" autoFocus onClick={go}>Compact</button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -222,11 +247,11 @@ function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Me
   const busy = m.status === 'working' || m.status === 'permission'
   const act = (f: () => unknown) => () => { setOpen(null); void f() }
   const worker = m.kind === 'worker'
-  // Send to workspace: the workspaces in a submenu at the menu's left, while the pointer is on
+  // Workspace: the other workspaces in a submenu at the menu's left, while the pointer is on
   // the item or the submenu (a tap opens it too).
   const [sub, setSub] = useState(false)
   useEffect(() => setSub(false), [open])
-  const send = worker && !m.archived ? sendItems(m) : []
+  const send = worker ? sendItems(m) : []
   const ap = m.autopilot
   const items = [
     busy && <button key="stop" className="danger" onClick={act(() => api(`/api/sessions/${m.id}/interrupt`))}>Stop</button>,
@@ -241,10 +266,9 @@ function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Me
       {autopilotOn(m) ? `Autopilot · ${budgetLabel(ap!.unit, Math.max(0, ap!.budget - ap!.used))} left` : 'Autopilot'}
     </button>,
     send.length > 0 && <div key="ws" className="menu-sub-wrap" onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>
-      <button className={`menu-sub${sub ? ' on' : ''}`} onClick={() => setSub(!sub)}><ChevronIcon size={11} className="back" /><span>Send to workspace</span></button>
+      <button className={`menu-sub${sub ? ' on' : ''}`} onClick={() => setSub(!sub)}><ChevronIcon size={11} className="back" /><span>Workspace</span></button>
       {sub && <div className="menu menu-side">{send.map((x) => <button key={x.label} className="menu-icon-item" onClick={act(x.run)}>{x.icon}{x.label}</button>)}</div>}
     </div>,
-    worker && <button key="star" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { starred: !m.starred }))}>{m.starred ? 'Remove star' : 'Star'}</button>,
     worker && <button key="publish" onClick={act(onPublish)}>{m.share ? 'Published transcript' : 'Publish transcript'}</button>,
     worker && !m.archived && <button key="close" title="Archive session" onClick={act(() => closeSession(m.id))}>Close</button>,
     worker && m.archived && <button key="reopen" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: false }))}>Reopen</button>,
@@ -615,8 +639,9 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
       <SessionHeader m={m} extra={<>
         {extra}
         {m.kind === 'worker' && <button className={`star-toggle icon-tall${m.starred ? ' on' : ''}`} aria-pressed={!!m.starred} data-tip={m.starred ? 'Remove the star' : 'Star this session: it goes to the top of its group'} onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { starred: !m.starred })}><StarIcon size={15} /></button>}
+      </>} end={
         <button className={`panel-toggle icon-tall${tab ? ' on' : ''}`} data-tip={tab ? 'Hide the panel' : 'Show the panel: issues, artifacts, files'} onClick={togglePanel}><PanelIcon size={15} />{open.length > 0 && <ItemCount items={open} />}</button>
-      </>} />
+      } />
       <div ref={body} className={`session-body${wide ? ' panel-wide' : ''}`}>
         <DropZone m={m}>
           {(attachRef) => <>
