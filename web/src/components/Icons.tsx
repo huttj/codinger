@@ -21,7 +21,8 @@ export const FileIcon = (p: P) => <Svg {...p}><path d="M4 2h5l3 3v9H4z" /><path 
 export const PencilIcon = (p: P) => <Svg {...p}><path d="M10.5 2.5l3 3L6 13H3v-3z" /><path d="M9 4l3 3" /></Svg>
 export const SearchIcon = (p: P) => <Svg {...p}><circle cx="7" cy="7" r="4" /><path d="M10 10l3.5 3.5" /></Svg>
 // Another machine's session or list (web/src/components/Sidebar.tsx).
-export const CloudIcon = (p: P) => <Svg {...p}><path d="M4.6 12.5h6.9a2.75 2.75 0 00.35-5.48A3.9 3.9 0 004.4 7.4a2.55 2.55 0 00.2 5.1z" /></Svg>
+// filled: the inside in the stroke colour too (the button that shows them, while on).
+export const CloudIcon = ({ filled, ...p }: P & { filled?: boolean }) => <Svg {...p}><path d="M4.6 12.5h6.9a2.75 2.75 0 00.35-5.48A3.9 3.9 0 004.4 7.4a2.55 2.55 0 00.2 5.1z" fill={filled ? 'currentColor' : undefined} /></Svg>
 export const GlobeIcon = (p: P) => <Svg {...p}><circle cx="8" cy="8" r="5.5" /><path d="M2.5 8h11M8 2.5c-2 2.2-2 8.8 0 11M8 2.5c2 2.2 2 8.8 0 11" /></Svg>
 export const AgentsIcon = (p: P) => <Svg {...p}><circle cx="5.5" cy="6" r="2" /><circle cx="11" cy="6" r="2" /><path d="M2 13c.5-2 2-3 3.5-3s3 1 3.5 3M8.5 12c.5-1.4 1.4-2 2.5-2 1.5 0 2.6 1 3 3" /></Svg>
 export const ListIcon = (p: P) => <Svg {...p}><path d="M6 4.5h7M6 8h7M6 11.5h7" /><path d="M3 4.5h.01M3 8h.01M3 11.5h.01" /></Svg>

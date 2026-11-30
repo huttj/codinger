@@ -322,15 +322,15 @@ export function Sidebar({ width }: { width: number }) {
 }
 
 // Next to the workspace selector, on a machine's own page that knows other machines: whether the
-// list (and the search) shows their sessions too, under a head for each machine. Grey when off, in
-// the accent colour when on.
+// list (and the search) shows their sessions too, under a head for each machine. A grey outline
+// when off, filled in the accent colour when on.
 export function RemoteToggle({ labeled = false }: { labeled?: boolean }) {
   const st = useStore()
   const on = st.showRemote
   return (
     <button className={`${labeled ? 'pal-sort pal-toggle pal-remote' : 'icon-btn side-remote'}${on ? ' on' : ''}`} data-pid="remote-toggle" aria-pressed={on} aria-label="Show remote sessions"
       data-tip={labeled ? undefined : on ? 'Remote sessions: shown' : 'Remote sessions: hidden'} onClick={() => { state.showRemote = !on; changed() }}>
-      <CloudIcon size={labeled ? 13 : 16} />{labeled && 'Remote'}
+      <CloudIcon size={labeled ? 13 : 16} filled={on} />{labeled && 'Remote'}
     </button>
   )
 }
