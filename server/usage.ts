@@ -374,6 +374,8 @@ export async function sync() {
   let list: { name: string; label?: string; connected: boolean }[]
   try { list = await (await get('/_remote/machines')).json() } catch { return }
   const self = remoteStatus().name
+  // A hub that refuses the token answers with an error, not a list.
+  if (!Array.isArray(list)) return
   for (const m of list) {
     if (m.name === self || !m.connected) continue
     try {
