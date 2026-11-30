@@ -208,7 +208,9 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
       'data-sort-id': id,
       onClickCapture: (e: React.MouseEvent) => { if (moved.current) { e.stopPropagation(); e.preventDefault() } },
       className: !on ? '' : drag.id === id ? ` dragged${drag.away ? ' away' : ''}` : ' sliding',
-      style: dx || dy ? { transform: `translate(${dx}px, ${dy}px)` } : undefined,
+      // translate, not transform: the browser applies scale (.dragged.away) after translate and
+      // before transform, so a transform would get smaller too and leave the row behind the pointer.
+      style: dx || dy ? { translate: `${dx}px ${dy}px` } : undefined,
     }
   }
   return { start, sortable, over: drag?.over ?? null }
@@ -301,15 +303,13 @@ export function Sidebar({ width }: { width: number }) {
         {/* Only on a phone, where the sidebar covers the page: its close button. A lost connection shows as a banner (main.tsx: Offline). */}
         <button className="icon-btn side-hide" aria-label="Hide sessions" onClick={() => { state.sideOpen = false; changed() }}><XIcon size={18} /></button>
       </div>
-      {/* Only the sessions that need you as rows, the rest as critters; or every session as a row. */}
-      {!st.showArchived && (
-        <div className="side-filter">
-          {([false, true] as const).map((v) => <button key={String(v)} className={st.sideAll === v ? 'on' : ''} onClick={() => { state.sideAll = v; changed() }}>{v ? 'All sessions' : 'Needs me'}</button>)}
-        </div>
-      )}
-      {/* The archived view: its banner, and a filter by folder that stays above the list. */}
+      {/* Only the sessions that need you as rows, the rest as critters; or every session as a row;
+          or the archived sessions, with a filter by folder that stays above the list. */}
+      <div className="side-filter">
+        {([false, true] as const).map((v) => <button key={String(v)} className={!st.showArchived && st.sideAll === v ? 'on' : ''} onClick={() => { state.sideAll = v; if (st.showArchived) showArchive(false); else changed() }}>{v ? 'All sessions' : 'Needs me'}</button>)}
+        <button className={`side-archived${st.showArchived ? ' on' : ''}`} data-pid="show-archived" aria-label="Archived sessions" aria-pressed={st.showArchived} data-tip="Archived sessions" onClick={() => showArchive(!st.showArchived)}><ArchiveIcon size={14} /></button>
+      </div>
       {st.showArchived && <>
-        <div className="archive-banner"><ArchiveIcon size={13} /> Archived sessions<button className="icon-btn" title="Back to active sessions" onClick={() => showArchive(false)}><XIcon size={12} /></button></div>
         <ArchiveFilter machines={[...(local ? [LOCAL] : []), ...(remote ? others.map((m) => m.name) : [])]} />
       </>}
       <nav className={`tree panes${st.showArchived ? ' archived' : ''}`}>
@@ -374,8 +374,6 @@ export function Sidebar({ width }: { width: number }) {
           const running = st.tasks.filter((t) => !t.ended).length
           return <button className="link side-tasks" title={`Tasks: ${running} running`} onClick={() => setTasks(true)}><TerminalIcon size={14} />{running > 0 && <span>{running}</span>}</button>
         })()}
-        {/* One toggle: pressed while the list shows archived sessions. */}
-        <button className={`link archive-toggle${st.showArchived ? ' on' : ''}`} title={st.showArchived ? 'Show active sessions' : 'Show archived sessions'} onClick={() => showArchive(!st.showArchived)}><ArchiveIcon size={14} /></button>
       </div>
       </div>
       {newIn !== null && <NewSession cwd={newIn.cwd} machine={newIn.machine} group={newIn.group} onClose={() => setNewIn(null)} />}

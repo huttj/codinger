@@ -214,6 +214,8 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .side-filter { display: flex; margin: 0 0 8px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--text) 6%, transparent); }
 .side-filter button { flex: 1; border: none; background: none; padding: 5px 0; border-radius: 0; color: var(--muted); font-size: calc(12px * var(--fs, 1)); }
 .side-filter button.on { background: var(--card); color: var(--text); font-weight: 600; }
+/* The third choice: the archived sessions, as an icon at the right. */
+.side-filter .side-archived { flex: none; width: 36px; display: inline-flex; align-items: center; justify-content: center; }
 .ctx-menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 0; }
 .ctx-head { padding: 4px 10px 2px; color: var(--muted); font-size: calc(11.5px * var(--fs, 1)); }
 .ctx-menu button.ctx-sub-item { display: flex; align-items: center; gap: 18px; }
@@ -247,9 +249,6 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .side-foot button.link + button.link { margin-left: 4px; }
 .side-foot button.link .icon { width: 16px; height: 16px; }
 /* The archived view: a strip across the top of the list, and the toggle shows it is on. */
-.archive-toggle.on { color: var(--text); }
-.archive-banner { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: color-mix(in srgb, var(--text) 6%, transparent); border-bottom: 1px solid var(--line); color: var(--muted); font-size: calc(12px * var(--fs, 1)); }
-.archive-banner .icon-btn { margin-left: auto; }
 .tree.archived { padding-top: 4px; }
 .archive-filter { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: calc(12px * var(--fs, 1)); }
 .archive-search { position: relative; flex: 1; min-width: 0; }
@@ -286,7 +285,7 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
    Write backdrop-filter alone: the build adds the -webkit- form, and of the two it keeps only the last. */
 .machine.dragged { position: relative; z-index: 3; background: color-mix(in srgb, var(--panel) 35%, transparent); backdrop-filter: blur(3px); box-shadow: 0 6px 18px rgba(0, 0, 0, .2); }
 .machine.dragged .machine-head { background: color-mix(in srgb, var(--text) 10%, transparent); }
-.machine.sliding { transition: transform .18s ease; }
+.machine.sliding { transition: translate .18s ease; }
 /* Each machine's sessions in a pane of their own (Sidebar.tsx): the panes share the list's height
    by their weights (flex-grow), and each scrolls by itself. A shut pane is only its head. */
 .tree.panes { display: flex; flex-direction: column; }
@@ -1312,7 +1311,7 @@ label > input[type="checkbox"] { flex: none; margin: 0; }
 .group-head { cursor: grab; user-select: none; }
 .group-head.fixed { cursor: pointer; }
 .branch.dragged, .group.dragged { position: relative; z-index: 3; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
-.branch.sliding, .group.sliding { transition: transform .18s ease; }
+.branch.sliding, .group.sliding { transition: translate .18s ease; }
 body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 
 /* ---- prompt cache ---- */
