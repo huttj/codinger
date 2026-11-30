@@ -3,8 +3,9 @@
 
 // A tool call that wrote an artifact's files, or showed it: where in which session.
 // tool: the tool call's id; v: the version of the artifact it left; show: a show_artifact call;
-// ws: the workspace the session was in then (shared/workspaces.ts).
-export type ArtifactTouch = { sid: string; seq: number; ts: number; tool?: string; v?: number; show?: boolean; ws?: string }
+// ws: the workspace the session was in then (shared/workspaces.ts); turn: the seq of the message
+// that started the turn the call is in (the changes of one turn make one version).
+export type ArtifactTouch = { sid: string; seq: number; ts: number; tool?: string; v?: number; show?: boolean; ws?: string; turn?: number }
 
 export type Artifact = {
   name: string            // its folder under ~/.codinger/artifacts

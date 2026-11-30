@@ -33,7 +33,8 @@ fs.mkdirSync(ARTIFACTS, { recursive: true })
 fs.mkdirSync(BLOBS, { recursive: true })
 
 // versions: what its files were (path -> sha256 of a blob in artifact-versions/) at each change.
-type Version = { n: number; at: number; files: Record<string, string> }
+// turn: "<session>:<seq>" of the turn that made it; later changes in that turn update it.
+type Version = { n: number; at: number; files: Record<string, string>; turn?: string }
 // starred: when the user starred it (the star shows on every device that connects here).
 type Rec = { created?: ArtifactTouch; edits: ArtifactTouch[]; published?: ArtifactPublished; versions?: Version[]; starred?: number }
 let record: Record<string, Rec> = (() => { try { return JSON.parse(fs.readFileSync(RECORD, 'utf8')) } catch { return {} } })()
@@ -108,7 +109,9 @@ function filesOf(dir: string): string[] {
 }
 
 // Keep what the artifact's files are now as a version, unless the last one is the same. Its number.
-function snapshot(name: string): number {
+// turn: the session's turn that changed them. When the last version is from the same turn (and
+// nothing went to Prolifica from it), the files update that version: one turn makes one version.
+function snapshot(name: string, turn?: string): number {
   const dir = dirOf(name)
   const files: Record<string, string> = {}
   for (const rel of filesOf(dir)) {
@@ -120,8 +123,14 @@ function snapshot(name: string): number {
   const r = recOf(name)
   const last = r.versions?.at(-1)
   if (last && JSON.stringify(last.files) === JSON.stringify(files)) return last.n
+  const sent = r.published?.local === last?.n || r.published?.history?.some((h) => h.local === last?.n)
+  if (last && turn && last.turn === turn && !sent) {
+    last.files = files
+    last.at = Date.now()
+    return last.n
+  }
   const n = (last?.n ?? 0) + 1
-  r.versions = [...(r.versions ?? []), { n, at: Date.now(), files }]
+  r.versions = [...(r.versions ?? []), { n, at: Date.now(), files, ...(turn ? { turn } : {}) }]
   return n
 }
 
@@ -184,7 +193,7 @@ function artifactOfPath(file: unknown): string | null {
 // The version it kept.
 function touch(name: string, t: ArtifactTouch): number {
   const r = recOf(name)
-  const v = snapshot(name)
+  const v = snapshot(name, t.turn != null ? `${t.sid}:${t.turn}` : undefined)
   t = { ...t, v }
   if (!r.edits.some((e) => t.tool ? e.tool === t.tool : e.sid === t.sid && e.seq === t.seq)) {
     r.created ??= t
@@ -220,6 +229,8 @@ The page reads its data by slot name: \`const rows = await prolifica.data('rows'
 - Make the page work at any width and in light and dark (prefers-color-scheme). Size charts from their container, and draw them again on resize.
 - Put \`data-pid="a-stable-name"\` on each chart, card and control.
 - After you make or change an artifact, call show_artifact with its name. It shows the page to the user and returns the script errors of the load. Fix them until it loads clean.
+- Codinger keeps one version of an artifact for each of your turns: all your changes in one turn update that version. The user sees each version in the artifact's history, so a version must be a step that is worth a look.
+- When you will change the data many times (a script that you run again and again, an analysis in many steps, many turns of small fixes), keep the working data outside the artifact folder, for example in a work folder of your session. Copy it into \`data/\` only when a result is ready to show. Do not keep a log or a cache that changes at each run in the artifact folder.
 - To show an artifact in a message too, write \`![caption](artifact:<name>@<n>)\` on a line of its own, with the version n that show_artifact returned. The message shows a card with the caption: a click opens that version in the preview pane, and a button opens it in a new window. Put the card where the artifact comes up in your message. Do not put its index.html in a message as a markdown image: that copy has no data and no \`prolifica\`.
 - To change an artifact, edit it in place, even one another session made: Codinger records which session changed what.
 - show_artifact also takes \`url\`, to show a page that a dev server on this machine serves.
