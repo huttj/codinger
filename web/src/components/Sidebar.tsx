@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
 import { artifactIn } from '../store.ts'
-import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf } from '../store.ts'
+import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf, hasRemotes, machineShown } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { WorkspaceSelect, sendGroupItems, sendItems, workspaceAt, workspaceDragEnd, workspaceDragOpen } from './Workspaces.tsx'
 import { fatigue, timeAgo } from '../util.ts'
@@ -222,22 +222,20 @@ export function Sidebar({ width }: { width: number }) {
   const [tasks, setTasks] = useState(false)
   const [menu, setMenu] = useState<MenuAt | null>(null)
   const openMenu = (e: React.MouseEvent, items: MenuItem[]) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX, y: e.clientY, items }) }
-  const local = st.machines[LOCAL]
-  const others = machineList().filter((m) => m.name !== LOCAL)
-  const away = offline()
   const custom = st.sessions.some((x) => x.order != null)
   const u = st.usage
-  const tab = st.web || !local ? 'remote' : st.sideTab
-  // Machines move like folders: drag one by its head.
-  const drag = useDragSort((_key, names) => { state.machineOrder = names; changed() })
-  const tree = (machine: string) => <MachineTree machine={machine} onNew={(cwd, group) => setNewIn({ cwd, machine, group: group || undefined })} onMenu={openMenu} />
+  const machines = shownMachines()
+  // The other machines on view that are not connected now.
+  const off = [...new Set([...machineList().filter((m) => m.name !== LOCAL && !m.connected).map((m) => m.name), ...offline()])].filter(machineShown)
+  const empty = !st.sessions.some((s) => s.kind === 'worker' && s.archived === st.showArchived && wsOf(s) === currentWorkspace().id && machines.includes(machineOf(s.id)))
   return (
     <aside className="sidebar" style={{ width }}>
       <div className="side-actions">
         <WorkspaceSelect />
+        {hasRemotes() && <RemoteToggle />}
         {/* Opens the palette (Palette.tsx), as ⌘K does: the way in on a phone. */}
         <button className="icon-btn side-search" aria-label="Search" data-tip="Search (⌘K)" onClick={() => window.dispatchEvent(new Event('codinger:palette'))}><SearchIcon size={16} /></button>
-        <button className="primary" onClick={() => setNewIn({ cwd: '', machine: tab === 'local' ? LOCAL : others[0]?.name })}><PlusIcon size={13} />New</button>
+        <button className="primary" onClick={() => setNewIn({ cwd: '', machine: homeMachine() })}><PlusIcon size={13} />New</button>
         {/* Only on a phone, where the sidebar covers the page: its close button. A lost connection shows as a banner (main.tsx: Offline). */}
         <button className="icon-btn side-hide" aria-label="Hide sessions" onClick={() => { state.sideOpen = false; changed() }}><XIcon size={18} /></button>
       </div>
@@ -250,33 +248,12 @@ export function Sidebar({ width }: { width: number }) {
       {/* The archived view: its banner, and a filter by folder that stays above the list. */}
       {st.showArchived && <>
         <div className="archive-banner"><ArchiveIcon size={13} /> Archived sessions<button className="icon-btn" title="Back to active sessions" onClick={() => showArchive(false)}><XIcon size={12} /></button></div>
-        <ArchiveFilter machines={tab === 'local' ? [LOCAL] : others.map((m) => m.name)} />
+        <ArchiveFilter machines={machines} />
       </>}
       <nav className={`tree${st.showArchived ? ' archived' : ''}`}>
-        {tab === 'local' ? local && tree(LOCAL) : <>
-          {others.map((m) => {
-            const d = drag.sortable('machines', m.name)
-            const shut = st.collapsed.includes(m.name)
-            return (
-              <div key={m.name} {...d} className={`machine${shut ? ' shut' : ''}${d.className}`}>
-                <div className="machine-head"
-                  onPointerDown={(e) => drag.start(e, 'machines', m.name)}
-                  onClick={() => { state.collapsed = shut ? state.collapsed.filter((n) => n !== m.name) : [...state.collapsed, m.name]; changed() }}>
-                  <ChevronIcon size={11} className="machine-chevron" />
-                  <DeviceIcon m={m} />
-                  <span className="machine-name">{labelOf(m.name)}</span>
-                  {shut && !st.showArchived && <NeedBadge list={(st.machines[m.name]?.sessions ?? []).filter((s) => wsOf(s) === currentWorkspace().id)} />}
-                  {!m.connected && <span className="conn off" />}
-                  <button className="link" title={`New session on ${m.name}`} onClick={(e) => { e.stopPropagation(); setNewIn({ cwd: '', machine: m.name }) }}>+</button>
-                </div>
-                {!shut && tree(m.name)}
-              </div>
-            )
-          })}
-          {away.map((name) => <div key={name} className="machine off"><div className="machine-head"><span className="machine-name">{labelOf(name)}</span><span className="muted">not connected</span></div></div>)}
-          {!others.length && !away.length && <div className="muted pad">No other machines. Connect one in Settings → Remote access on that machine.</div>}
-        </>}
-        {tab === 'local' && !local?.sessions.some((s) => s.kind === 'worker' && s.archived === st.showArchived && wsOf(s) === currentWorkspace().id) && <div className="muted pad">{st.showArchived ? 'No archived sessions in this workspace.' : workspaces().length > 1 ? 'No sessions in this workspace yet.' : 'No sessions yet.'}</div>}
+        <SessionTree onNew={(cwd, group, machine) => setNewIn({ cwd, machine, group: group || undefined })} onMenu={openMenu} />
+        {empty && <div className="muted pad">{st.web && !machineList().length ? 'No machines. Connect one in Settings → Remote access on that machine.' : st.showArchived ? 'No archived sessions in this workspace.' : workspaces().length > 1 ? 'No sessions in this workspace yet.' : 'No sessions yet.'}</div>}
+        {off.length > 0 && <div className="muted pad side-off">Not connected: {off.map(labelOf).join(', ')}</div>}
       </nav>
       <CostBanner open={() => setSettings('cost')} />
       <div className="side-bottom">
@@ -290,12 +267,6 @@ export function Sidebar({ width }: { width: number }) {
         </div>}
         {custom && <button className="reset-order" title="Sort sessions by status again, newest first" onClick={() => void api('/api/sessions/order', 'DELETE')}>Reset order</button>}
       </div>}
-      {/* On a machine's own page: its sessions, and the other machines'. On the web, every machine is remote. */}
-      {!st.web && (others.length > 0 || away.length > 0 || !!local?.remote?.linked) && (
-        <div className="side-tabs">
-          {(['local', 'remote'] as const).map((t) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => { state.sideTab = t; changed() }}>{t === 'local' ? <>{local && <DeviceIcon m={local} tip={false} />} Local</> : <><GlobeIcon size={13} /> Remote</>}</button>)}
-        </div>
-      )}
       <div className="side-foot">
         <button className="link" title={st.web ? `Settings of ${currentMachine()}` : 'Settings'} onClick={() => setSettings(true)}><GearIcon size={14} /></button>
         <div className="side-foot-mid">
@@ -321,6 +292,22 @@ export function Sidebar({ width }: { width: number }) {
       {tasks && <TasksDialog onClose={() => setTasks(false)} />}
       {menu && <CtxMenu at={menu} onClose={() => setMenu(null)} />}
     </aside>
+  )
+}
+
+// Next to the workspace selector, on a machine's own page that knows other machines: whether
+// the list (and the search) shows their sessions too. The globe while it does, else this
+// machine's icon. labeled: the search's version, with a word after the icon.
+export function RemoteToggle({ labeled = false }: { labeled?: boolean }) {
+  const st = useStore()
+  const local = st.machines[LOCAL]
+  const on = st.showRemote
+  return (
+    <button className={labeled ? 'pal-sort pal-toggle pal-remote' : `icon-btn side-remote${on ? ' on' : ''}`} data-pid="remote-toggle" aria-pressed={on} aria-label="Show remote sessions"
+      data-tip={on ? 'Local and remote sessions' : 'Local sessions only'} onClick={() => { state.showRemote = !on; changed() }}>
+      {on ? <GlobeIcon size={labeled ? 13 : 15} /> : local && <DeviceIcon m={local} tip={false} size={labeled ? 13 : 15} />}
+      {labeled && (on ? 'Remote' : 'Local')}
+    </button>
   )
 }
 
@@ -429,11 +416,11 @@ function ArchiveFilter({ machines }: { machines: string[] }) {
 
 // A machine's icon: laptop or desktop, and what it runs.
 const OS: Record<string, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }
-function DeviceIcon({ m, tip = true }: { m: Machine; tip?: boolean }) {
+function DeviceIcon({ m, tip = true, size }: { m: Machine; tip?: boolean; size?: number }) {
   // The only tooltip on a machine's head: on its icon, not on the head you click and drag.
   const title = `${labelOf(m.name)}${labelOf(m.name) !== m.name ? ` (${m.name})` : ''}: ${m.device === 'laptop' ? 'laptop' : m.device === 'desktop' ? 'desktop' : 'computer'}${OS[m.platform] ? `, ${OS[m.platform]}` : ''}, ${m.connected ? 'connected through web.codinger.app' : 'reconnecting…'}`
   const Icon = m.device === 'desktop' ? DesktopIcon : LaptopIcon
-  return <span className="device" data-tip={tip ? title : undefined}><Icon os={m.platform} size={tip ? 18 : 15} /></span>
+  return <span className="device" data-tip={tip ? title : undefined}><Icon os={m.platform} size={size ?? (tip ? 18 : 15)} /></span>
 }
 
 // The groups you made on a machine, in your order. A session is in one, or in
@@ -450,48 +437,90 @@ function saveGroups(machine: string, groups: SessionGroup[]) {
   changed()
   void api('/api/settings', 'PUT', { groups }, machine)
 }
-// A group you are naming: a new one, or one you double-clicked.
+// The machine a new group or a new session goes to: this page's own, else the first.
+const homeMachine = () => state.machines[LOCAL] ? LOCAL : machineList()[0]?.name ?? LOCAL
+const shownMachines = () => machineList().map((m) => m.name).filter(machineShown)
+
+// The sidebar shows the sessions of all the machines on view in one list. Each machine keeps
+// its own groups; groups with the same name show as one group, which has the sessions of each.
+// A section's key is the group's name (n:<name>), NONE for no group, or '+' for a new group.
+type Member = { machine: string; g: SessionGroup }
+type Merged = { key: string; name: string; members: Member[] }
+const keyOfName = (name: string) => `n:${name.trim().toLowerCase()}`
+// The groups of the workspace on view, on the machines on view, in their order: this page's
+// own machine first, then the groups that only the others have.
+function mergedGroups(): Merged[] {
+  const out = new Map<string, Merged>()
+  for (const machine of shownMachines()) for (const g of shownGroups(machine)) {
+    const key = keyOfName(g.name)
+    const x = out.get(key) ?? { key, name: g.name, members: [] }
+    x.members.push({ machine, g })
+    out.set(key, x)
+  }
+  return [...out.values()]
+}
+// The section a session of the workspace on view shows in.
+function sectionOf(s: SessionMeta) {
+  const g = s.group ? shownGroups(machineOf(s.id)).find((x) => x.id === s.group) : undefined
+  return g ? keyOfName(g.name) : NONE
+}
+// A group you are naming (its section's key): a new one, or one you double-clicked.
 let naming: string | null = null
-function newGroup(machine: string) {
+function addGroup(machine: string, name: string) {
   const ws = currentWorkspace().id
-  const g = { id: Math.random().toString(36).slice(2, 10), name: 'New group', ...(ws !== 'main' ? { workspace: ws } : {}) }
-  naming = g.id
+  const g = { id: Math.random().toString(36).slice(2, 10), name, ...(ws !== 'main' ? { workspace: ws } : {}) }
   saveGroups(machine, [...groupsOf(machine), g])
   return g.id
 }
+// A new group has a name that no other group on view has, so that it does not join one.
+function newGroup(machine: string) {
+  const taken = new Set(mergedGroups().map((x) => x.key))
+  let name = 'New group'
+  for (let i = 2; taken.has(keyOfName(name)); i++) name = `New group ${i}`
+  naming = keyOfName(name)
+  return addGroup(machine, name)
+}
 // The server moves the sessions it started along with it.
-function moveToGroup(s: SessionMeta, group: string) {
+function setGroup(s: SessionMeta, group: string) {
   const machine = machineOf(s.id), m = state.machines[machine]
   if (!m) return
   m.sessions = m.sessions.map((x) => x.id === s.id ? { ...x, group: group || undefined } : x)
   changed()
   void api(`/api/sessions/${s.id}`, 'PATCH', { group: group || null }, machine)
 }
+// Move a session to a section. A group that only other machines have gets a group with the same
+// name on the session's machine.
+function moveToGroup(s: SessionMeta, key: string) {
+  const machine = machineOf(s.id)
+  if (key === '+') return setGroup(s, newGroup(machine))
+  if (key === NONE) return setGroup(s, NONE)
+  const id = shownGroups(machine).find((g) => keyOfName(g.name) === key)?.id
+  if (id) return setGroup(s, id)
+  const name = mergedGroups().find((x) => x.key === key)?.name
+  if (name) setGroup(s, addGroup(machine, name))
+}
 
 // Drag the critter in a session's head onto a group in the sidebar to move the session there.
 // You pick the critter up: it leaves the head, and a copy that tilts and wiggles follows the
 // pointer. The group under it shows the drop outline.
-let headOver: { machine: string; group: string } | null = null
+let headOver: string | null = null
 export function dragToGroup(e: React.PointerEvent, s: SessionMeta) {
   if (e.button !== 0 || e.pointerType === 'touch' || s.kind !== 'worker') return
   const src = e.currentTarget as HTMLElement
-  const machine = machineOf(s.id)
   const x0 = e.clientX, y0 = e.clientY
   const r = src.getBoundingClientRect()
   let ghost: HTMLElement | null = null
   const groupAt = (x: number, y: number) => {
-    const scope = document.querySelector<HTMLElement>(`.groups[data-machine="${CSS.escape(machine)}"]`)
+    const scope = document.querySelector<HTMLElement>('nav.tree .groups')
     const g = scope && [...scope.querySelectorAll<HTMLElement>('[data-group]')].find((el) => {
       const b = el.getBoundingClientRect()
       return x >= b.left && x <= b.right && y >= b.top && y < b.bottom
     })?.dataset.group
-    const known = new Set(shownGroups(machine).map((x) => x.id))
-    const now = s.group && known.has(s.group) ? s.group : NONE
-    return g == null || g === now ? null : g
+    return g == null || g === sectionOf(s) ? null : g
   }
   const show = (g: string | null) => {
-    if ((headOver?.group ?? null) === g) return
-    headOver = g == null ? null : { machine, group: g }
+    if (headOver === g) return
+    headOver = g
     changed()
   }
   const move = (ev: PointerEvent) => {
@@ -524,87 +553,110 @@ export function dragToGroup(e: React.PointerEvent, s: SessionMeta) {
     const g = ghost && ws == null ? groupAt(ev.clientX, ev.clientY) : null
     end()
     if (ws != null) return moveToWorkspace(s, ws)
-    if (g != null) moveToGroup(s, g === '+' ? newGroup(machine) : g)
+    if (g != null) moveToGroup(s, g)
   }
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', up)
   window.addEventListener('pointercancel', end)
 }
 
-// One machine's sessions, by the groups you made. In a group, the sessions that need
+// The sessions of the machines on view, by the groups you made. In a group, the sessions that need
 // you are rows; the others are critters in one line at the bottom, unless you show all.
 // A shut group shows only its head.
-function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: string, group: string): void; onMenu(e: React.MouseEvent, items: MenuItem[]): void }) {
+const GROUPS = 'all|groups'
+type Section = { key: string; name: string; members: Member[]; list: SessionMeta[]; cwd?: string; machine?: string }
+function SessionTree({ onNew, onMenu }: { onNew(cwd: string, group: string, machine: string): void; onMenu(e: React.MouseEvent, items: MenuItem[]): void }) {
   const st = useStore()
-  const m = st.machines[machine]
-  // Only the workspace on view: its groups, and its sessions.
   const ws = currentWorkspace().id
-  const groups = (m?.settings.groups ?? []).filter((g) => groupWs(g) === ws)
-  const all0 = m?.settings.groups ?? []
-  const known = new Set(groups.map((g) => g.id))
-  const gid = (s: SessionMeta) => s.group && known.has(s.group) ? s.group : NONE
+  const machines = shownMachines()
+  const merged = mergedGroups()
   // Archived: only the sessions whose folder has the text you typed, and by folder if you ask.
   const q = st.showArchived ? st.archiveQuery.trim().toLowerCase() : ''
   const byDir = st.showArchived ? st.archiveByFolder : st.groupByFolder
-  const shown = (m?.sessions ?? []).filter((s) => s.kind === 'worker' && s.archived === st.showArchived && wsOf(s) === ws)
-  const match = archiveMatch(q, shown.map((s) => ({ cwd: s.cwd, machine, title: s.title })))
-  const workers = shown.filter((s) => match({ cwd: s.cwd, machine, title: s.title }))
-  const tier = tiers(workers, (a, b) => byDir ? a.cwd === b.cwd : gid(a) === gid(b))
+  const shown = st.sessions.filter((s) => s.kind === 'worker' && s.archived === st.showArchived && wsOf(s) === ws && machines.includes(machineOf(s.id)))
+  const arch = (s: SessionMeta) => ({ cwd: s.cwd, machine: machineOf(s.id), title: s.title })
+  const match = archiveMatch(q, shown.map(arch))
+  const workers = shown.filter((s) => match(arch(s)))
+  // A folder: its path as the sidebar shows it, so that the same folder on two machines is one.
+  const dirOf = (s: SessionMeta) => shortPath(s.cwd, machineOf(s.id))
+  const tier = tiers(workers, (a, b) => byDir ? dirOf(a) === dirOf(b) : sectionOf(a) === sectionOf(b))
   const place = (s: SessionMeta) => s.order ?? -1
   // Starred sessions go first in their group, then the tiers.
   const star = (s: SessionMeta) => s.starred ? 0 : 1
   workers.sort((a, b) => star(a) - star(b) || tier(a) - tier(b) || place(a) - place(b) || b.createdAt - a.createdAt)
-  const loose = workers.filter((s) => gid(s) === NONE)
+  const loose = workers.filter((s) => sectionOf(s) === NONE)
+  const newest = (list: SessionMeta[]) => [...list].sort((a, b) => b.createdAt - a.createdAt)[0]
   // Archived: only the groups with something in them. By folder: one section for each folder,
   // the folder with the newest session first. You cannot drag these or rename them.
-  const sections = byDir
-    ? [...new Set(workers.map((s) => s.cwd))]
-      .map((cwd) => ({ g: { id: `dir:${cwd}`, name: shortPath(cwd, machine) }, list: workers.filter((s) => s.cwd === cwd) }))
+  const sections: Section[] = byDir
+    ? [...new Set(workers.map(dirOf))]
+      .map((dir) => ({ key: `dir:${dir}`, name: dir, members: [], list: workers.filter((s) => dirOf(s) === dir) }))
       .sort((a, b) => Math.max(...b.list.map((s) => s.createdAt)) - Math.max(...a.list.map((s) => s.createdAt)))
-    : [...groups, ...(loose.length ? [{ id: NONE, name: 'No group' }] : [])]
-      .map((g) => ({ g, list: workers.filter((s) => gid(s) === g.id) }))
+    : [...merged, ...(loose.length ? [{ key: NONE, name: 'No group', members: [] }] : [])]
+      .map((g) => ({ ...g, list: workers.filter((s) => sectionOf(s) === g.key) }))
       .filter(({ list }) => list.length || !st.showArchived)
   const all = st.sideAll || st.showArchived
   const { start, sortable, over } = useDragSort((key, ids) => {
-    if (!m) return
-    if (key === `${machine}|groups`) {
-      // The groups of other workspaces keep their places after these.
-      saveGroups(machine, [...ids.map((id) => groups.find((g) => g.id === id)!).filter(Boolean), ...all0.filter((g) => !known.has(g.id))])
+    if (key === GROUPS) {
+      // Each machine keeps its groups in the new order; the groups of other workspaces keep their places after these.
+      const rank = (g: SessionGroup) => ids.indexOf(keyOfName(g.name))
+      for (const machine of machines) {
+        const mine = shownGroups(machine), next = [...mine].sort((a, b) => rank(a) - rank(b))
+        if (next.some((g, i) => g !== mine[i])) saveGroups(machine, [...next, ...groupsOf(machine).filter((g) => !mine.includes(g))])
+      }
       return
     }
-    m.sessions = m.sessions.map((s) => ids.includes(s.id) ? { ...s, order: ids.indexOf(s.id) } : s)
-    void api('/api/sessions/order', 'PUT', { ids: ids.map(localId) }, machine)
+    // Each machine gets the whole order, with the sessions of the others left out, so that the
+    // numbers put the sessions of all the machines in one order.
+    for (const machine of new Set(ids.map(machineOf))) {
+      const m = state.machines[machine]
+      if (!m) continue
+      m.sessions = m.sessions.map((s) => ids.includes(s.id) ? { ...s, order: ids.indexOf(s.id) } : s)
+      void api('/api/sessions/order', 'PUT', { ids: ids.map((id) => machineOf(id) === machine ? localId(id) : '') }, machine)
+    }
     changed()
   }, (id, group) => {
-    const s = m?.sessions.find((x) => x.id === id)
-    if (s) moveToGroup(s, group === '+' ? newGroup(machine) : group)
+    const s = state.sessions.find((x) => x.id === id)
+    if (s) moveToGroup(s, group)
   }, (key, id, to) => {
-    if (key === `${machine}|groups`) return groupToWorkspace(machine, id, to)
-    const s = m?.sessions.find((x) => x.id === id)
+    if (key === GROUPS) {
+      for (const x of merged.find((g) => g.key === id)?.members ?? []) groupToWorkspace(x.machine, x.g.id, to)
+      return
+    }
+    const s = state.sessions.find((x) => x.id === id)
     if (s) moveToWorkspace(s, to)
   })
-  const rename = (g: SessionGroup, name: string) => {
-    naming = null
-    if (name.trim() && name.trim() !== g.name) saveGroups(machine, all0.map((x) => x.id === g.id ? { ...x, name: name.trim() } : x))
-    else changed()
+  // Each machine's own groups of a section.
+  const perMachine = (sec: Section) => {
+    const out = new Map<string, Set<string>>()
+    for (const x of sec.members) out.set(x.machine, new Set([...(out.get(x.machine) ?? []), x.g.id]))
+    return out
   }
-  const groupMenu = (g: SessionGroup) => (e: React.MouseEvent) => {
-    const send = sendGroupItems(machine, g)
+  const rename = (sec: Section, name: string) => {
+    naming = null
+    if (!name.trim() || name.trim() === sec.name) return changed()
+    for (const [machine, ids] of perMachine(sec)) saveGroups(machine, groupsOf(machine).map((x) => ids.has(x.id) ? { ...x, name: name.trim() } : x))
+  }
+  const groupMenu = (sec: Section) => (e: React.MouseEvent) => {
+    const send = sendGroupItems(sec.members)
     onMenu(e, [
-      { label: 'Rename', run: () => { naming = g.id; changed() } },
-      { label: 'Delete group', run: () => saveGroups(machine, all0.filter((x) => x.id !== g.id)) },
+      { label: 'Rename', run: () => { naming = sec.key; changed() } },
+      { label: 'Delete group', run: () => { for (const [machine, ids] of perMachine(sec)) saveGroups(machine, groupsOf(machine).filter((x) => !ids.has(x.id))) } },
       // The group with all its sessions, as a session's own menu offers.
       ...(send.length ? ['line', { head: 'Move to' }, { label: 'Workspace', sub: send }] as MenuItem[] : []),
     ])
   }
-  if (!sections.length) return q && (m?.sessions ?? []).some((s) => s.kind === 'worker' && s.archived && wsOf(s) === ws) ? <div className="muted pad">No folder or session matches “{st.archiveQuery.trim()}”.</div> : null
-  const dropOn = (g: string) => over === g || (headOver?.machine === machine && headOver.group === g)
-  return <div className="groups" data-machine={machine}>{sections.map(({ g, list }) => {
-    const shutKey = `group:${machine}:${g.id}`
+  if (!sections.length) return q && st.sessions.some((s) => s.kind === 'worker' && s.archived && wsOf(s) === ws && machines.includes(machineOf(s.id))) ? <div className="muted pad">No folder or session matches “{st.archiveQuery.trim()}”.</div> : null
+  const dropOn = (g: string) => over === g || headOver === g
+  return <div className="groups">{sections.map((sec) => {
+    // The key of a group you shut: the one from before the machines shared one list, for its first machine.
+    const first = sec.members[0]
+    const shutKey = first ? `group:${first.machine}:${first.g.id}` : `group:${sec.key}`
     const shut = st.collapsed.includes(shutKey)
     // A group you made: you can drag it, rename it, and drag sessions into it.
-    const mine = !byDir && !!g.id
-    const sg = mine ? sortable(`${machine}|groups`, g.id) : null
+    const mine = !byDir && !!sec.key
+    const sg = mine ? sortable(GROUPS, sec.key) : null
+    const { list } = sec
     const needs = list.filter((s) => own(s) <= 0)
     const rows = shut ? [] : all ? list : needs
     // The rest in the order they came, starred ones first, so that a critter keeps its place in the line.
@@ -614,39 +666,42 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
     const nest = all && !shut
     const kids = (parent: string | null) => rows.filter((x) => (nest && x.parentId && ids.has(x.parentId) ? x.parentId : null) === parent)
     const branch = (x: SessionMeta, depth: number): React.ReactNode => {
-      const key = `${machine}|${g.id}|${nest && x.parentId && ids.has(x.parentId) ? x.parentId : ''}`
+      const key = `${sec.key}|${nest && x.parentId && ids.has(x.parentId) ? x.parentId : ''}`
       const b = sortable(key, x.id)
       return (
         <div key={x.id} {...b} className={`branch${b.className}`}>
-          <Row s={x} depth={depth} active={st.selected === x.id} folder={!byDir} onPointerDown={(e) => start(e, key, x.id, byDir ? undefined : g.id)} onMenu={onMenu} />
+          <Row s={x} depth={depth} active={st.selected === x.id} folder={!byDir} onPointerDown={(e) => start(e, key, x.id, byDir ? undefined : sec.key)} onMenu={onMenu} />
           {kids(x.id).map((k) => branch(k, depth + 1))}
         </div>
       )
     }
     const toggle = () => { state.collapsed = shut ? state.collapsed.filter((n) => n !== shutKey) : [...state.collapsed, shutKey]; changed() }
-    // A new session in a group starts in the folder of its latest one.
-    const folder = [...list].sort((a, b) => b.createdAt - a.createdAt)[0]?.cwd ?? ''
+    // A new session in a group starts in the folder of its latest one, on that one's machine.
+    const last = newest(list)
+    const machine = last ? machineOf(last.id) : first?.machine ?? homeMachine()
+    const group = byDir ? '' : sec.members.find((x) => x.machine === machine)?.g.id ?? ''
     return (
-      <div key={g.id || '-'} {...sg} data-group={byDir ? undefined : g.id} className={`group${shut ? ' shut' : ''}${dropOn(g.id) ? ' drop' : ''}${sg?.className ?? ''}`}>
-        <div className={`group-head${mine ? '' : ' fixed'}${byDir ? ' dir' : ''}`} onPointerDown={mine ? (e) => start(e, `${machine}|groups`, g.id) : undefined} onClick={toggle} onContextMenu={mine ? groupMenu(g) : undefined}>
+      <div key={sec.key || '-'} {...sg} data-group={byDir ? undefined : sec.key} className={`group${shut ? ' shut' : ''}${dropOn(sec.key) ? ' drop' : ''}${sg?.className ?? ''}`}>
+        <div className={`group-head${mine ? '' : ' fixed'}${byDir ? ' dir' : ''}`} onPointerDown={mine ? (e) => start(e, GROUPS, sec.key) : undefined} onClick={toggle} onContextMenu={mine ? groupMenu(sec) : undefined}>
           <ChevronIcon size={11} className="group-chevron" />
-          {naming === g.id
-            ? <GroupName name={g.name} onDone={(name) => rename(g, name)} />
-            : <span className="group-name" onDoubleClick={mine ? (e) => { e.stopPropagation(); naming = g.id; changed() } : undefined}>{g.name}</span>}
+          {naming === sec.key && mine
+            ? <GroupName name={sec.name} onDone={(name) => rename(sec, name)} />
+            : <span className="group-name" onDoubleClick={mine ? (e) => { e.stopPropagation(); naming = sec.key; changed() } : undefined}>{sec.name}</span>}
           {byDir && <span className="group-count">{list.length}</span>}
           {shut && <NeedBadge list={list} />}
-          <button className="link" title={`New session in ${byDir ? g.name : g.id ? g.name : 'no group'}`} onClick={(e) => { e.stopPropagation(); onNew(folder, byDir ? '' : g.id) }}>+</button>
+          <button className="link" title={`New session in ${sec.key ? sec.name : 'no group'}`} onClick={(e) => { e.stopPropagation(); onNew(last?.cwd ?? '', group, machine) }}>+</button>
         </div>
         {kids(null).map((x) => branch(x, 0))}
         {!shut && rest.length > 0 && (
           <div className="dock">
             {rest.map((s) => {
-              const d = sortable(`${machine}|dock`, s.id)
-              const parent = s.parentId && m?.sessions.find((x) => x.id === s.parentId)
+              const d = sortable('all|dock', s.id)
+              const parent = s.parentId && st.sessions.find((x) => x.id === s.parentId)
+              const on = machineOf(s.id) !== homeMachine() ? ` · on ${labelOf(machineOf(s.id))}` : ''
               return (
                 <button key={s.id} {...d} className={`face${st.selected === s.id ? ' active' : ''}${alertOf(s) ? ' alert' : ''}${d.className}`}
-                  data-tip={`${s.title}${parent ? ` (from ${parent.title})` : ''} · ${s.compacting ? 'compacting' : STATUS_LABEL[s.status]}`} data-tip-at="right" data-tip-touch
-                  onClick={() => select(s.id)} onPointerDown={(e) => start(e, `${machine}|dock`, s.id, g.id, true)} onContextMenu={(e) => onMenu(e, rowItems(s))}>
+                  data-tip={`${s.title}${parent ? ` (from ${parent.title})` : ''} · ${s.compacting ? 'compacting' : STATUS_LABEL[s.status]}${on}`} data-tip-at="right" data-tip-touch
+                  onClick={() => select(s.id)} onPointerDown={(e) => start(e, 'all|dock', s.id, sec.key, true)} onContextMenu={(e) => onMenu(e, rowItems(s))}>
                   <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={22} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} />
                   {/* The open one can be archived from here, as a row can. */}
                   {st.selected === s.id && !s.archived && (
@@ -661,7 +716,7 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
       </div>
     )
   })}
-    {!st.showArchived && !byDir && <div data-group="+" className={`new-group${dropOn('+') ? ' drop' : ''}`} role="button" onClick={() => newGroup(machine)}>+ New group</div>}
+    {!st.showArchived && !byDir && <div data-group="+" className={`new-group${dropOn('+') ? ' drop' : ''}`} role="button" onClick={() => newGroup(homeMachine())}>+ New group</div>}
   </div>
 }
 
@@ -707,7 +762,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
     <button className={`row${active ? ' active' : ''}${s.unread ? ' unread' : ''}${alertOf(s) ? ' alert' : ''}${s.status === 'error' ? ' error' : ''}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={() => select(s.id)} onPointerDown={onPointerDown} onContextMenu={onMenu && ((e) => onMenu(e, rowItems(s)))}>
       <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={26} title={STATUS_LABEL[s.status]} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} />
       <span className="row-main">
-        <span className="row-title">{machineOf(s.id) !== LOCAL && <GlobeIcon size={11} className="row-remote" title={`On ${machineOf(s.id)}`} />}{label ?? s.title}{parent && <span className="row-from"> (from {parent.title})</span>}</span>
+        <span className="row-title">{machineOf(s.id) !== homeMachine() && <GlobeIcon size={11} className="row-remote" title={`On ${labelOf(machineOf(s.id))}`} />}{label ?? s.title}{parent && <span className="row-from"> (from {parent.title})</span>}</span>
         {/* The text gets cut at the end when it is too long; the small icons after it stay. */}
         <span className="row-sub"><span className="row-sub-text">{[s.compacting && 'compacting', folder && nameOf(s.cwd), timeAgo(s.lastActivity).replace(/ ago$/, '')].filter(Boolean).join(' · ')}<SpendHint s={s} /></span><CacheHint s={s} />
           {made > 0 && <span className="row-icon row-artifacts" data-tip={made === 1 ? 'It worked on an artifact' : `It worked on ${made} artifacts`} data-tip-at="right"><ArtifactIcon size={11} /></span>}</span>
@@ -733,15 +788,18 @@ function rowItems(s: SessionMeta): MenuItem[] {
     ? { label: 'Mark as read', run: () => api(`/api/sessions/${s.id}/seen`) }
     : { label: 'Mark as unread', run: () => api(`/api/sessions/${s.id}/unread`) }
   if (s.kind !== 'worker') return [read]
-  // The groups of its own workspace.
+  // The groups of its own workspace: in the workspace on view, the groups of all the machines on view.
+  const onView = wsOf(s) === currentWorkspace().id
   const mine = groupsOf(machine).filter((g) => groupWs(g) === wsOf(s))
-  const groups = mine.filter((g) => g.id !== s.group)
   const star: MenuItem = { label: s.starred ? 'Remove star' : 'Star', run: () => api(`/api/sessions/${s.id}`, 'PATCH', { starred: !s.starred }) }
   const send = sendItems(s)
-  const toGroup: MenuItem[] = [
-    ...groups.map((g) => ({ label: g.name, run: () => moveToGroup(s, g.id) })),
-    ...(wsOf(s) === currentWorkspace().id ? [{ label: 'New group', run: () => moveToGroup(s, newGroup(machine)) }] : []),
-    ...(s.group && mine.some((g) => g.id === s.group) ? [{ label: 'No group', run: () => moveToGroup(s, NONE) }] : []),
+  const toGroup: MenuItem[] = onView ? [
+    ...mergedGroups().filter((g) => g.key !== sectionOf(s)).map((g) => ({ label: g.name, run: () => moveToGroup(s, g.key) })),
+    { label: 'New group', run: () => moveToGroup(s, '+') },
+    ...(sectionOf(s) !== NONE ? [{ label: 'No group', run: () => moveToGroup(s, NONE) }] : []),
+  ] : [
+    ...mine.filter((g) => g.id !== s.group).map((g) => ({ label: g.name, run: () => setGroup(s, g.id) })),
+    ...(s.group && mine.some((g) => g.id === s.group) ? [{ label: 'No group', run: () => setGroup(s, NONE) }] : []),
   ]
   return [read, star, 'line', { head: 'Move to' },
     ...(toGroup.length ? [{ label: 'Group', sub: toGroup }] : []),

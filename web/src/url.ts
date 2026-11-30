@@ -42,7 +42,7 @@ function encode(): { nav: URLSearchParams; look: URLSearchParams } {
   look.set('pane', panel.tab ?? 'off')
   if (state.sideHidden) look.set('side', 'hidden')
   if (state.sideAll) look.set('rows', 'all')
-  if (state.sideTab === 'remote') look.set('tab', 'remote')
+  if (state.showRemote) look.set('remote', '1')
   return { nav, look }
 }
 
@@ -65,7 +65,7 @@ function apply(q: URLSearchParams, look: boolean) {
   if (!phone.matches && pane && s) setPanel(s, { tab: pane === 'off' ? null : (['preview', 'files', 'items'] as const).find((t) => t === pane) ?? panelOf(s).tab })
   state.sideHidden = q.get('side') === 'hidden'
   state.sideAll = q.get('rows') === 'all'
-  state.sideTab = q.get('tab') === 'remote' ? 'remote' : 'local'
+  state.showRemote = q.get('remote') === '1' || q.get('tab') === 'remote'
 }
 
 let lastNav = ''

@@ -104,7 +104,7 @@ type State = {
   web: boolean                       // this page is web.codinger.app
   email: string | null               // signed in there as
   self: string                       // this machine's name on web.codinger.app, once connected
-  sideTab: 'local' | 'remote'        // the sidebar's tab, on a machine's own page
+  showRemote: boolean                // on a machine's own page: the sidebar and the search show the other machines' sessions too
   sideOpen: boolean                  // on a phone the sidebar covers the page: is it showing
   sideHidden: boolean                // on a wide screen you hid the sidebar (a click on its splitter, main.tsx)
   collapsed: string[]                // machines whose sessions you hid in the sidebar, and groups (group:<machine>:<id>)
@@ -160,7 +160,8 @@ export const state = {
   web: false,
   email: null,
   self: '',
-  sideTab: saved('codinger.sideTab', 'local'),
+  // Before, a tab on Remote showed the other machines (codinger.sideTab).
+  showRemote: saved('codinger.showRemote', saved<string>('codinger.sideTab', 'local') === 'remote'),
   collapsed: saved('codinger.collapsed', []),
   sideAll: saved('codinger.sideAll', false),
   archiveQuery: '',
@@ -186,6 +187,11 @@ export const here = (id: string) => globalId(currentMachine(), id)
 // workspace or to sessions with an expired cache: each waits for your yes or no.
 export const sendAsksOf = (sessions: SessionMeta[], id: string) =>
   sessions.flatMap((to) => (to.mail ?? []).filter((x) => (x.reopens || x.cross || x.cold) && globalId(machineOf(to.id), x.from) === id).map((mail) => ({ to, mail })))
+
+// Whether the sidebar and the search show a machine's sessions: this page's own always; the
+// other machines while you show remote sessions; on the web (no machine of its own) all.
+export const hasRemotes = () => !state.web && !!state.machines[LOCAL] && (Object.keys(state.machines).some((n) => n !== LOCAL) || offline().length > 0)
+export const machineShown = (name: string) => name === LOCAL || state.showRemote || state.web || !state.machines[LOCAL]
 
 const blank = (name: string): Machine => ({ name, connected: false, loaded: false, sessions: [], settings: { leadAutoSend: false }, usage: {}, tasks: [], platform: '', home: '', auth: { state: 'ok' }, stale: false })
 
@@ -278,7 +284,7 @@ export function changed() {
     localStorage.setItem('codinger.showSteps', JSON.stringify(state.showSteps))
     localStorage.setItem('codinger.touchPick', JSON.stringify(state.touchPick))
     localStorage.setItem('codinger.preview', JSON.stringify(state.preview))
-    localStorage.setItem('codinger.sideTab', JSON.stringify(state.sideTab))
+    localStorage.setItem('codinger.showRemote', JSON.stringify(state.showRemote))
     localStorage.setItem('codinger.collapsed', JSON.stringify(state.collapsed))
     localStorage.setItem('codinger.sideAll', JSON.stringify(state.sideAll))
     localStorage.setItem('codinger.archiveByFolder', JSON.stringify(state.archiveByFolder))

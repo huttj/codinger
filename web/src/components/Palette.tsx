@@ -13,7 +13,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
 import type { Event, HistoryItem, SessionMeta, Task } from '../../../shared/types.ts'
 import type { Artifact } from '../../../shared/artifacts.ts'
-import { api, artifactsBase, changed, currentMachine, currentWorkspace, globalId, workspaces, wsOf, here, labelOf, localId, machineOf, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
+import { api, artifactsBase, changed, currentMachine, currentWorkspace, globalId, hasRemotes, workspaces, wsOf, here, labelOf, LOCAL, localId, machineOf, machineShown, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
+import { RemoteToggle } from './Sidebar.tsx'
 import { fatigue, holdKeyboard, timeAgo } from '../util.ts'
 import { onCircle } from '../../../shared/circle.ts'
 import { Mascot } from './Mascot.tsx'
@@ -179,7 +180,10 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
   }, [])
 
   const rows = useMemo(() => {
-    const workers = st.sessions.filter((s) => s.kind === 'worker')
+    // Only the sessions of the machines the sidebar shows (store.ts: machineShown).
+    const workers = st.sessions.filter((s) => s.kind === 'worker' && machineShown(machineOf(s.id)))
+    // On a machine's own page, its own sessions and folders come before the other machines' ones.
+    const away = (machine: string) => hasRemotes() && machine !== LOCAL ? 1 : 0
     const byId = new Map(workers.map((s) => [s.id, s]))
     const groupOf = (s: SessionMeta) => st.machines[machineOf(s.id)]?.settings.groups?.find((g) => g.id === s.group)?.name
     const titles = (sids: Iterable<string>) => [...new Set([...sids].map((id) => byId.get(id)?.title).filter(Boolean))].join(', ')
@@ -212,7 +216,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       ['Sessions', titles(f.sids)],
     ])
     const files = !sel ? [] : query ? found ?? [] : recentFiles(st.events[sel.id] ?? [])
-    const terminal = ranked(history?.items ?? [], query, best, (h) => [['', h.title], ['', h.cwd], ['First prompt', h.firstPrompt], ['Last prompt', h.lastPrompt]])
+    const terminal = ranked(history && machineShown(history.machine) ? history.items : [], query, best, (h) => [['', h.title], ['', h.cwd], ['First prompt', h.firstPrompt], ['Last prompt', h.lastPrompt]])
     // Codinger's sessions and the terminal ones together, the most recent first (best matches: Codinger's first).
     const when = (r: Row) => r.kind === 'sessions' ? r.s.lastActivity : r.kind === 'history' ? r.h.mtime : 0
     const both = [
@@ -220,14 +224,16 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       ...terminal.map(({ x: h, why }): Row => ({ kind: 'history', key: `h:${h.id}`, h, machine: history!.machine, why })),
     ]
     if (!best || !query) both.sort((a, b) => when(b) - when(a))
+    const machineOfRow = (r: Row) => r.kind === 'sessions' ? machineOf(r.s.id) : r.kind === 'history' ? r.machine : LOCAL
+    both.sort((a, b) => away(machineOfRow(a)) - away(machineOfRow(b)))
     return {
       sessions: both,
       artifacts: artifacts.map(({ x: a, why }): Row => ({ kind: 'artifacts', key: a.name, a, why })),
       tasks: tasks.map(({ x: t, why }): Row => ({ kind: 'tasks', key: t.id, t, why })),
       files: files.map((p): Row => ({ kind: 'files', key: p, path: p })),
-      folders: folders.map(({ x: f, why }): Row => ({ kind: 'folders', key: `${f.machine}\n${f.cwd}`, f, why })),
+      folders: folders.sort((a, b) => away(a.x.machine) - away(b.x.machine)).map(({ x: f, why }): Row => ({ kind: 'folders', key: `${f.machine}\n${f.cwd}`, f, why })),
     }
-  }, [st.sessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, history])
+  }, [st.sessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, history, st.showRemote])
   // The rows of a tab, in the order the keys move through them.
   const rowsOf = (t: Tab): Row[] => t === 'all' ? TABS.slice(1).flatMap((x) => rows[x.id as Exclude<Tab, 'all'>].slice(0, ALL_MAX)) : rows[t]
   const list = rowsOf(tab)
@@ -510,6 +516,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
             onChange={(e) => { setQ(e.target.value); setInList(false) }} onKeyDown={onKey} spellCheck={false} autoComplete="off" />
           {/* Only a query has an order to change: with none, every tab shows the most recent first. */}
           {query && <button className="pal-sort" data-pid="palette-sort" onClick={() => sortBy(!best)}>{best ? 'Best match' : 'Most recent'}</button>}
+          {hasRemotes() && <RemoteToggle labeled />}
           <button className={`pal-sort pal-toggle${hideArchived ? ' on' : ''}`} data-pid="palette-hide-archived" aria-pressed={hideArchived} onClick={() => hideBy(!hideArchived)}>Hide archived</button>
           {/* On a phone the palette fills the screen, with no Esc key and nothing outside it to tap. */}
           <button className="icon-btn pal-close" aria-label="Close" onClick={onClose}><XIcon size={16} /></button>

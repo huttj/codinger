@@ -6,15 +6,16 @@ import { useEffect, useRef, useState } from 'react'
 import type { SessionGroup, SessionMeta } from '../../../shared/types.ts'
 import { LESSONS, MAIN, workspaceIn, type Workspace } from '../../../shared/workspaces.ts'
 import { IconPicker, WsIcon } from './WorkspaceIcons.tsx'
-import { changed, latestIn, currentWorkspace, groupToWorkspace, moveToWorkspace, saveWorkspaces, state, useStore, workspaces, wsOf } from '../store.ts'
+import { changed, latestIn, currentWorkspace, groupToWorkspace, machineOf, machineShown, moveToWorkspace, saveWorkspaces, state, useStore, workspaces, wsOf } from '../store.ts'
 import { NEEDS_YOU } from '../favicon.tsx'
 import { useEscape } from '../escape.ts'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { ChevronIcon, GearIcon, PencilIcon, TrashIcon, XIcon } from './Icons.tsx'
 
-// The sessions in a workspace that wait on you, as the tab's icon counts them.
+// The sessions in a workspace that wait on you, as the tab's icon counts them: only those of the
+// machines the sidebar shows (store.ts: machineShown).
 function needs(sessions: SessionMeta[], ws: string) {
-  return sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === ws && (NEEDS_YOU.includes(s.status) || s.status === 'error' || !!s.pendingCritical)).length
+  return sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === ws && machineShown(machineOf(s.id)) && (NEEDS_YOU.includes(s.status) || s.status === 'error' || !!s.pendingCritical)).length
 }
 
 export function switchWorkspace(id: string) {
@@ -69,10 +70,11 @@ export function sendItems(s: SessionMeta): SendItem[] {
   return workspaces().filter((w) => w.id !== ws).map((w) => sendItem(w, () => moveToWorkspace(s, w.id)))
 }
 
-// The same for a group of the workspace on view: the group goes with all its sessions.
-export function sendGroupItems(machine: string, g: SessionGroup): SendItem[] {
-  const ws = workspaceIn(g.workspace, workspaces())
-  return workspaces().filter((w) => w.id !== ws).map((w) => sendItem(w, () => groupToWorkspace(machine, g.id, w.id)))
+// The same for a group of the workspace on view: the group goes with all its sessions. A group
+// the sidebar shows can be a group on each of several machines (Sidebar.tsx): all of them go.
+export function sendGroupItems(groups: { machine: string; g: SessionGroup }[]): SendItem[] {
+  const ws = groups[0] ? workspaceIn(groups[0].g.workspace, workspaces()) : currentWorkspace().id
+  return workspaces().filter((w) => w.id !== ws).map((w) => sendItem(w, () => { for (const x of groups) groupToWorkspace(x.machine, x.g.id, w.id) }))
 }
 
 // ---- the selector -------------------------------------------------------------------
