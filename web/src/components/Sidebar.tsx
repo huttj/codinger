@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
 import { artifactIn } from '../store.ts'
 import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf, hasRemotes } from '../store.ts'
@@ -86,12 +86,14 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
     if (e.button !== 0 || (e.target as Element).closest('.row-close, .face-close, .group-head button, .group-head input, .machine-head button')) return
     const nav = (e.currentTarget as HTMLElement).closest('nav')
     if (!nav) return
+    // What scrolls: the body of a machine's pane (a machine's head is not in one, so the list).
+    const scroller = (e.currentTarget as HTMLElement).closest<HTMLElement>('.pane-body') ?? nav
     const scope = (e.currentTarget as HTMLElement).closest('.groups')
     const x0 = e.clientX, y0 = e.clientY
     // The list can scroll while you drag (a wheel, a trackpad): the dragged one stays under the pointer.
-    const top0 = nav.scrollTop
+    const top0 = scroller.scrollTop
     let last = { x: x0, y: y0 }
-    const lift = (y: number) => y - y0 + nav.scrollTop - top0
+    const lift = (y: number) => y - y0 + scroller.scrollTop - top0
     moved.current = false
     // Where everything was when the drag began: the slots stay put while things slide.
     const els = [...nav.querySelectorAll<HTMLElement>('[data-sort-key]')].filter((el) => el.dataset.sortKey === key)
@@ -165,7 +167,7 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
       window.removeEventListener('touchmove', noScroll)
-      nav.removeEventListener('scroll', scrolled)
+      scroller.removeEventListener('scroll', scrolled)
       document.body.classList.remove('sorting')
       setDrag(null)
       showChip(false, 0, 0)
@@ -194,7 +196,7 @@ function useDragSort(onDrop: (key: string, ids: string[]) => void, onMove?: (id:
     window.addEventListener('pointercancel', cancel)
     window.addEventListener('touchmove', noScroll, { passive: false })
     const scrolled = () => { if (moved.current) move({ clientX: last.x, clientY: last.y }) }
-    nav.addEventListener('scroll', scrolled)
+    scroller.addEventListener('scroll', scrolled)
   }
   // Props for one sortable element.
   const sortable = (key: string, id: string) => {
@@ -231,6 +233,57 @@ export function Sidebar({ width }: { width: number }) {
   const remote = !local || st.showRemote
   // Machines move like folders: drag one by its head.
   const drag = useDragSort((_key, names) => { state.machineOrder = names; changed() })
+  // The panes of the list: this machine's, then the other machines' while they show, then the
+  // machines that are not connected now (known only by name). Each has a head when there is more
+  // than one, and you can shut it.
+  type Pane = { name: string; m?: Machine }
+  const panes: Pane[] = [
+    ...(local ? [{ name: LOCAL, m: local }] : []),
+    ...(remote ? [...others.map((m) => ({ name: m.name, m })), ...away.filter((n) => !st.machines[n]).map((name) => ({ name }))] : []),
+  ]
+  const heads = panes.length > 1 || !local
+  // A machine that is not connected starts shut, and stays open once you open it (open:<name>).
+  const off = (p: Pane) => p.name !== LOCAL && !p.m?.connected
+  const shutKey = (p: Pane) => off(p) ? `open:${p.name}` : p.name || '@local'
+  const isShut = (p: Pane) => heads && (off(p) ? !st.collapsed.includes(shutKey(p)) : st.collapsed.includes(shutKey(p)))
+  const toggle = (p: Pane) => {
+    const k = shutKey(p)
+    state.collapsed = st.collapsed.includes(k) ? st.collapsed.filter((n) => n !== k) : [...st.collapsed, k]
+    changed()
+  }
+  // How much of the height an open pane takes, against the others (kept in the browser).
+  const weight = (name: string) => st.paneSizes[name || '@local'] ?? 1
+  // The open panes share all the height: flex-grow values that add up to less than 1 would leave some empty.
+  const openWeight = panes.filter((p) => !isShut(p)).reduce((t, p) => t + weight(p.name), 0) || 1
+  const [resizing, setResizing] = useState<number | null>(null)
+  // Drag the line between two panes: the one above and the one below share their height anew.
+  // Each keeps at least 80px.
+  const resize = (e: React.PointerEvent, i: number, a: string, b: string) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const nav = (e.currentTarget as HTMLElement).closest('nav')
+    const elA = nav?.querySelector(`[data-pane="${CSS.escape(a)}"]`), elB = nav?.querySelector(`[data-pane="${CSS.escape(b)}"]`)
+    if (!elA || !elB) return
+    const hA = elA.getBoundingClientRect().height, hB = elB.getBoundingClientRect().height
+    const sum = weight(a) + weight(b), y0 = e.clientY, min = 80
+    const move = (ev: PointerEvent) => {
+      const dy = Math.max(min - hA, Math.min(hB - min, ev.clientY - y0))
+      state.paneSizes = { ...state.paneSizes, [a || '@local']: sum * (hA + dy) / (hA + hB), [b || '@local']: sum * (hB - dy) / (hA + hB) }
+      changed()
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      document.body.classList.remove('resizing-pane')
+      setResizing(null)
+    }
+    document.body.classList.add('resizing-pane')
+    setResizing(i)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
   const tree = (machine: string) => <MachineTree machine={machine} onNew={(cwd, group) => setNewIn({ cwd, machine, group: group || undefined })} onMenu={openMenu} />
   return (
     <aside className="sidebar" style={{ width }}>
@@ -254,32 +307,39 @@ export function Sidebar({ width }: { width: number }) {
         <div className="archive-banner"><ArchiveIcon size={13} /> Archived sessions<button className="icon-btn" title="Back to active sessions" onClick={() => showArchive(false)}><XIcon size={12} /></button></div>
         <ArchiveFilter machines={[...(local ? [LOCAL] : []), ...(remote ? others.map((m) => m.name) : [])]} />
       </>}
-      <nav className={`tree${st.showArchived ? ' archived' : ''}`}>
-        {local && tree(LOCAL)}
-        {remote && <>
-          {others.map((m) => {
-            const d = drag.sortable('machines', m.name)
-            const shut = st.collapsed.includes(m.name)
-            return (
-              <div key={m.name} {...d} className={`machine${shut ? ' shut' : ''}${d.className}`}>
+      <nav className={`tree panes${st.showArchived ? ' archived' : ''}`}>
+        {panes.map((p, i) => {
+          const shut = isShut(p)
+          // A remote machine's pane moves like a folder: drag it by its head.
+          const d = p.m && p.name !== LOCAL ? drag.sortable('machines', p.name) : null
+          // The line above a pane changes the sizes of the nearest open panes above and below it.
+          const above = panes.slice(0, i).reverse().find((x) => !isShut(x)), below = panes.slice(i).find((x) => !isShut(x))
+          return <Fragment key={p.name || '@local'}>
+            {i > 0 && above && below && <div className={`splitter splitter-v pane-split${resizing === i ? ' on' : ''}`} onPointerDown={(e) => resize(e, i, above.name, below.name)} />}
+            <div {...d} data-pane={p.name} className={`machine pane${shut ? ' shut' : ''}${p.m ? '' : ' off'}${heads ? '' : ' alone'}${d?.className ?? ''}`} style={{ ...d?.style, flexGrow: shut ? 0 : 100 * weight(p.name) / openWeight }}>
+              {heads && (
                 <div className="machine-head"
-                  onPointerDown={(e) => drag.start(e, 'machines', m.name)}
-                  onClick={() => { state.collapsed = shut ? state.collapsed.filter((n) => n !== m.name) : [...state.collapsed, m.name]; changed() }}>
+                  onPointerDown={d ? (e) => drag.start(e, 'machines', p.name) : undefined}
+                  onClick={() => toggle(p)}>
                   <ChevronIcon size={11} className="machine-chevron" />
-                  <DeviceIcon m={m} />
-                  <span className="machine-name">{labelOf(m.name)}</span>
-                  {shut && !st.showArchived && <NeedBadge list={(st.machines[m.name]?.sessions ?? []).filter((s) => wsOf(s) === currentWorkspace().id)} />}
-                  {!m.connected && <span className="conn off" />}
-                  <button className="link" title={`New session on ${m.name}`} onClick={(e) => { e.stopPropagation(); setNewIn({ cwd: '', machine: m.name }) }}>+</button>
+                  <DeviceIcon m={p.m ?? ({ name: p.name, platform: '', connected: false } as unknown as Machine)} />
+                  <span className="machine-name">{p.name ? labelOf(p.name) : st.self ? labelOf(st.self) : 'This machine'}</span>
+                  {shut && !st.showArchived && p.m && <NeedBadge list={p.m.sessions.filter((s) => wsOf(s) === currentWorkspace().id)} />}
+                  {p.m && p.name !== LOCAL && !p.m.connected && <span className="conn off" />}
+                  {!p.m && <span className="muted">not connected</span>}
+                  {p.m && <button className="link" title={`New session on ${p.name ? labelOf(p.name) : 'this machine'}`} onClick={(e) => { e.stopPropagation(); setNewIn({ cwd: '', machine: p.name }) }}>+</button>}
                 </div>
-                {!shut && tree(m.name)}
-              </div>
-            )
-          })}
-          {away.map((name) => <div key={name} className="machine off"><div className="machine-head"><span className="machine-name">{labelOf(name)}</span><span className="muted">not connected</span></div></div>)}
-          {!local && !others.length && !away.length && <div className="muted pad">No other machines. Connect one in Settings → Remote access on that machine.</div>}
-        </>}
-        {local && !(remote && others.length) && !local.sessions.some((s) => s.kind === 'worker' && s.archived === st.showArchived && wsOf(s) === currentWorkspace().id) && <div className="muted pad">{st.showArchived ? 'No archived sessions in this workspace.' : workspaces().length > 1 ? 'No sessions in this workspace yet.' : 'No sessions yet.'}</div>}
+              )}
+              {!shut && (
+                <div className="pane-body">
+                  {p.m ? tree(p.name) : <div className="muted pad">Not connected. Its sessions show when it connects again.</div>}
+                  {p.m && !p.m.sessions.some((s) => s.kind === 'worker' && s.archived === st.showArchived && wsOf(s) === currentWorkspace().id) && <div className="muted pad">{st.showArchived ? 'No archived sessions in this workspace.' : workspaces().length > 1 ? 'No sessions in this workspace yet.' : 'No sessions yet.'}</div>}
+                </div>
+              )}
+            </div>
+          </Fragment>
+        })}
+        {!panes.length && <div className="muted pad">No other machines. Connect one in Settings → Remote access on that machine.</div>}
       </nav>
       <CostBanner open={() => setSettings('cost')} />
       <div className="side-bottom">

@@ -113,6 +113,7 @@ type State = {
   archiveByFolder: boolean           // the archived view puts sessions under their folders, not under your groups
   groupByFolder: boolean             // the active view does the same (the toggle above the sidebar's foot)
   machineOrder: string[]             // other machines, in the order you dragged them to
+  paneSizes: Record<string, number>  // the share of the sidebar's height of each machine's pane (@local: this one's), against the others
   workspace: string                  // the workspace the sidebar, the artifacts and the tab show (shared/workspaces.ts)
   // A published transcript, shown read-only (web/src/share.tsx): where its files come from, and
   // whether its tool calls have their input and output or one line each. Null in Codinger itself.
@@ -169,6 +170,7 @@ export const state = {
   groupByFolder: saved('codinger.groupByFolder', false),
   sideHidden: saved('codinger.sideHidden', false),
   machineOrder: saved('codinger.machineOrder', []),
+  paneSizes: saved('codinger.paneSizes', {}),
   workspace: saved('codinger.workspace', MAIN),
   share: null,
 } as Partial<State> as State
@@ -291,6 +293,7 @@ export function changed() {
     localStorage.setItem('codinger.groupByFolder', JSON.stringify(state.groupByFolder))
     localStorage.setItem('codinger.sideHidden', JSON.stringify(state.sideHidden))
     localStorage.setItem('codinger.machineOrder', JSON.stringify(state.machineOrder))
+    localStorage.setItem('codinger.paneSizes', JSON.stringify(state.paneSizes))
     localStorage.setItem('codinger.workspace', JSON.stringify(state.workspace))
     if (state.artifact) localStorage.setItem('codinger.artifact', state.artifact)
     localStorage.setItem('codinger.panels', JSON.stringify(state.panels))
@@ -331,6 +334,10 @@ export async function api<T = any>(path: string, method = 'POST', body?: unknown
   if (whoami) await whoami
   const sid = /^\/api\/sessions\/([^/?]+)/.exec(path)?.[1]
   if (sid?.includes(SEP)) { machine = machineOf(sid); path = path.replace(sid, localId(sid)) }
+  // A bare id is this machine's session if it has one by that id: with a remote session on view,
+  // a call for a local one (mark as read, star, archive) went to the remote machine, which
+  // answered "No session". Else it is a session of the machine on view (an id its server sent).
+  else if (sid && machine == null && state.machines[LOCAL]?.sessions.some((s) => s.id === sid)) machine = LOCAL
   machine ??= currentMachine()
   // On web.codinger.app every server is a machine's: until the list of machines comes there is
   // none to ask, and the hub would answer with its page.

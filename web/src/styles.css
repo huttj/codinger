@@ -287,6 +287,19 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .machine.dragged { position: relative; z-index: 3; background: color-mix(in srgb, var(--panel) 35%, transparent); backdrop-filter: blur(3px); box-shadow: 0 6px 18px rgba(0, 0, 0, .2); }
 .machine.dragged .machine-head { background: color-mix(in srgb, var(--text) 10%, transparent); }
 .machine.sliding { transition: transform .18s ease; }
+/* Each machine's sessions in a pane of their own (Sidebar.tsx): the panes share the list's height
+   by their weights (flex-grow), and each scrolls by itself. A shut pane is only its head. */
+.tree.panes { display: flex; flex-direction: column; }
+.pane { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.pane.shut { flex: none; }
+.tree.panes > .pane:first-child { border-top: none; }
+.pane > .machine-head { flex: none; }
+.pane.off .machine-head { cursor: pointer; }
+.pane-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* The line between two panes: drag it to change their heights. */
+.pane-split { flex: none; }
+.pane-split.on::after { background: var(--accent); }
+body.resizing-pane { cursor: row-resize; user-select: none; }
 .remote-panel p { margin: 0 0 10px; }
 .remote-panel label { display: block; margin-bottom: 12px; }
 .remote-panel label.toggle { display: flex; gap: 8px; color: var(--text); font-size: calc(13px * var(--fs, 1)); }
