@@ -104,16 +104,19 @@ type State = {
   web: boolean                       // this page is web.codinger.app
   email: string | null               // signed in there as
   self: string                       // this machine's name on web.codinger.app, once connected
-  showRemote: boolean                // on a machine's own page: the sidebar and the search show the other machines' sessions too
+  remoteIn: Record<string, boolean>  // for each workspace, on a machine's own page: do the sidebar and the search show the other machines' sessions too (remoteOn)
   sideOpen: boolean                  // on a phone the sidebar covers the page: is it showing
   sideHidden: boolean                // on a wide screen you hid the sidebar (a click on its splitter, main.tsx)
-  collapsed: string[]                // machines whose sessions you hid in the sidebar, and groups (group:<machine>:<id>)
+  collapsed: string[]                // shut panes (pane:<workspace>:<machine>; open:<workspace>:<machine> for an open one that is not connected) and groups (group:<machine>:<id>)
   sideAll: boolean                   // the sidebar shows every session as a row, not only those that need you
   archiveQuery: string               // the archived view shows only the sessions whose folder has this text
   archiveByFolder: boolean           // the archived view puts sessions under their folders, not under your groups
   groupByFolder: boolean             // the active view does the same (the toggle above the sidebar's foot)
   machineOrder: string[]             // the machines' panes in the sidebar, in the order you dragged them to ('': this machine)
-  paneSizes: Record<string, number>  // the share of the sidebar's height of each machine's pane (@local: this one's), against the others
+  // For each workspace: the order of the machines' panes in the sidebar (if you dragged them there;
+  // else machineOrder), and the share of the height of each pane (@local: this machine's), against the others.
+  paneOrder: Record<string, string[]>
+  paneSizes: Record<string, Record<string, number>>
   workspace: string                  // the workspace the sidebar, the artifacts and the tab show (shared/workspaces.ts)
   // A published transcript, shown read-only (web/src/share.tsx): where its files come from, and
   // whether its tool calls have their input and output or one line each. Null in Codinger itself.
@@ -161,8 +164,7 @@ export const state = {
   web: false,
   email: null,
   self: '',
-  // Before, a tab on Remote showed the other machines (codinger.sideTab).
-  showRemote: saved('codinger.showRemote', saved<string>('codinger.sideTab', 'local') === 'remote'),
+  remoteIn: saved('codinger.remoteByWorkspace', {}),
   collapsed: saved('codinger.collapsed', []),
   sideAll: saved('codinger.sideAll', false),
   archiveQuery: '',
@@ -170,7 +172,9 @@ export const state = {
   groupByFolder: saved('codinger.groupByFolder', false),
   sideHidden: saved('codinger.sideHidden', false),
   machineOrder: saved('codinger.machineOrder', []),
-  paneSizes: saved('codinger.paneSizes', {}),
+  paneOrder: saved('codinger.paneOrder', {}),
+  // Until December 2026 one set of sizes for all workspaces (codinger.paneSizes): not kept.
+  paneSizes: saved('codinger.paneSizesByWorkspace', {}),
   workspace: saved('codinger.workspace', MAIN),
   share: null,
 } as Partial<State> as State
@@ -193,7 +197,12 @@ export const sendAsksOf = (sessions: SessionMeta[], id: string) =>
 // Whether the sidebar and the search show a machine's sessions: this page's own always; the
 // other machines while you show remote sessions; on the web (no machine of its own) all.
 export const hasRemotes = () => !state.web && !!state.machines[LOCAL] && (Object.keys(state.machines).some((n) => n !== LOCAL) || offline().length > 0)
-export const machineShown = (name: string) => name === LOCAL || state.showRemote || state.web || !state.machines[LOCAL]
+// Each workspace has its own choice. One with none yet takes the one choice there was before
+// (codinger.showRemote; before that, a tab on Remote: codinger.sideTab).
+const remoteBefore = saved('codinger.showRemote', saved<string>('codinger.sideTab', 'local') === 'remote')
+export const remoteOn = (ws = currentWorkspace().id) => state.remoteIn[ws] ?? remoteBefore
+export function setRemoteOn(on: boolean, ws = currentWorkspace().id) { state.remoteIn = { ...state.remoteIn, [ws]: on }; changed() }
+export const machineShown = (name: string, ws?: string) => name === LOCAL || state.web || !state.machines[LOCAL] || remoteOn(ws)
 
 const blank = (name: string): Machine => ({ name, connected: false, loaded: false, sessions: [], settings: { leadAutoSend: false }, usage: {}, tasks: [], platform: '', home: '', auth: { state: 'ok' }, stale: false })
 
@@ -286,14 +295,15 @@ export function changed() {
     localStorage.setItem('codinger.showSteps', JSON.stringify(state.showSteps))
     localStorage.setItem('codinger.touchPick', JSON.stringify(state.touchPick))
     localStorage.setItem('codinger.preview', JSON.stringify(state.preview))
-    localStorage.setItem('codinger.showRemote', JSON.stringify(state.showRemote))
+    localStorage.setItem('codinger.remoteByWorkspace', JSON.stringify(state.remoteIn))
     localStorage.setItem('codinger.collapsed', JSON.stringify(state.collapsed))
     localStorage.setItem('codinger.sideAll', JSON.stringify(state.sideAll))
     localStorage.setItem('codinger.archiveByFolder', JSON.stringify(state.archiveByFolder))
     localStorage.setItem('codinger.groupByFolder', JSON.stringify(state.groupByFolder))
     localStorage.setItem('codinger.sideHidden', JSON.stringify(state.sideHidden))
     localStorage.setItem('codinger.machineOrder', JSON.stringify(state.machineOrder))
-    localStorage.setItem('codinger.paneSizes', JSON.stringify(state.paneSizes))
+    localStorage.setItem('codinger.paneOrder', JSON.stringify(state.paneOrder))
+    localStorage.setItem('codinger.paneSizesByWorkspace', JSON.stringify(state.paneSizes))
     localStorage.setItem('codinger.workspace', JSON.stringify(state.workspace))
     if (state.artifact) localStorage.setItem('codinger.artifact', state.artifact)
     localStorage.setItem('codinger.panels', JSON.stringify(state.panels))

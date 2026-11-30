@@ -233,7 +233,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       files: files.map((p): Row => ({ kind: 'files', key: p, path: p })),
       folders: folders.sort((a, b) => away(a.x.machine) - away(b.x.machine)).map(({ x: f, why }): Row => ({ kind: 'folders', key: `${f.machine}\n${f.cwd}`, f, why })),
     }
-  }, [st.sessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, history, st.showRemote])
+  }, [st.sessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, history, st.remoteIn, st.workspace])
   // The rows of a tab, in the order the keys move through them.
   const rowsOf = (t: Tab): Row[] => t === 'all' ? TABS.slice(1).flatMap((x) => rows[x.id as Exclude<Tab, 'all'>].slice(0, ALL_MAX)) : rows[t]
   const list = rowsOf(tab)

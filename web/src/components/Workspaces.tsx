@@ -13,9 +13,9 @@ import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { ChevronIcon, GearIcon, PencilIcon, TrashIcon, XIcon } from './Icons.tsx'
 
 // The sessions in a workspace that wait on you, as the tab's icon counts them: only those of the
-// machines the sidebar shows (store.ts: machineShown).
+// machines the sidebar shows in that workspace (store.ts: machineShown).
 function needs(sessions: SessionMeta[], ws: string) {
-  return sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === ws && machineShown(machineOf(s.id)) && (NEEDS_YOU.includes(s.status) || s.status === 'error' || !!s.pendingCritical)).length
+  return sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === ws && machineShown(machineOf(s.id), ws) && (NEEDS_YOU.includes(s.status) || s.status === 'error' || !!s.pendingCritical)).length
 }
 
 export function switchWorkspace(id: string) {

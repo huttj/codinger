@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import type { SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
 import { artifactIn } from '../store.ts'
-import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf, hasRemotes } from '../store.ts'
+import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf, hasRemotes, remoteOn, setRemoteOn } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { WorkspaceSelect, sendGroupItems, sendItems, workspaceAt, workspaceDragEnd, workspaceDragOpen } from './Workspaces.tsx'
 import { fatigue, timeAgo } from '../util.ts'
@@ -230,22 +230,25 @@ export function Sidebar({ width }: { width: number }) {
   const custom = st.sessions.some((x) => x.order != null)
   const u = st.usage
   // The other machines show under this one's sessions while you show remote sessions; on the web (no machine of its own) always.
-  const remote = !local || st.showRemote
+  const remote = !local || remoteOn()
   // Machines move like folders: drag one by its head.
-  const drag = useDragSort((_key, names) => { state.machineOrder = names; changed() })
+  // The panes of each workspace keep their own order, sizes, and whether each is shut.
+  const ws = currentWorkspace().id
+  const drag = useDragSort((_key, names) => { state.paneOrder = { ...state.paneOrder, [ws]: names }; changed() })
   // The panes of the list: this machine's, then the other machines' while they show, then the
   // machines that are not connected now (known only by name). Each has a head when there is more
   // than one, and you can shut it.
   type Pane = { name: string; m?: Machine }
-  // They go in the order you dragged them to (machineOrder; '' is this machine), the others after.
+  // They go in the order you dragged them to in this workspace ('' is this machine), the others after.
+  const order = st.paneOrder[ws] ?? st.machineOrder
   const panes: Pane[] = [
     ...(local ? [{ name: LOCAL, m: local }] : []),
     ...(remote ? [...others.map((m) => ({ name: m.name, m })), ...away.filter((n) => !st.machines[n]).map((name) => ({ name }))] : []),
-  ].map((p, i) => ({ p, at: st.machineOrder.includes(p.name) ? st.machineOrder.indexOf(p.name) : 1000 + i })).sort((a, b) => a.at - b.at).map(({ p }) => p)
+  ].map((p, i) => ({ p, at: order.includes(p.name) ? order.indexOf(p.name) : 1000 + i })).sort((a, b) => a.at - b.at).map(({ p }) => p)
   const heads = panes.length > 1 || !local
-  // A machine that is not connected starts shut, and stays open once you open it (open:<name>).
+  // A machine that is not connected starts shut, and stays open once you open it (open:<workspace>:<name>).
   const off = (p: Pane) => p.name !== LOCAL && !p.m?.connected
-  const shutKey = (p: Pane) => off(p) ? `open:${p.name}` : p.name || '@local'
+  const shutKey = (p: Pane) => `${off(p) ? 'open' : 'pane'}:${ws}:${p.name || '@local'}`
   const isShut = (p: Pane) => heads && (off(p) ? !st.collapsed.includes(shutKey(p)) : st.collapsed.includes(shutKey(p)))
   const toggle = (p: Pane) => {
     const k = shutKey(p)
@@ -253,7 +256,8 @@ export function Sidebar({ width }: { width: number }) {
     changed()
   }
   // How much of the height an open pane takes, against the others (kept in the browser).
-  const weight = (name: string) => st.paneSizes[name || '@local'] ?? 1
+  const sizes = st.paneSizes[ws] ?? {}
+  const weight = (name: string) => sizes[name || '@local'] ?? 1
   // The open panes share all the height: flex-grow values that add up to less than 1 would leave some empty.
   const openWeight = panes.filter((p) => !isShut(p)).reduce((t, p) => t + weight(p.name), 0) || 1
   const [resizing, setResizing] = useState<number | null>(null)
@@ -269,7 +273,7 @@ export function Sidebar({ width }: { width: number }) {
     const sum = weight(a) + weight(b), y0 = e.clientY, min = 80
     const move = (ev: PointerEvent) => {
       const dy = Math.max(min - hA, Math.min(hB - min, ev.clientY - y0))
-      state.paneSizes = { ...state.paneSizes, [a || '@local']: sum * (hA + dy) / (hA + hB), [b || '@local']: sum * (hB - dy) / (hA + hB) }
+      state.paneSizes = { ...state.paneSizes, [ws]: { ...sizes, [a || '@local']: sum * (hA + dy) / (hA + hB), [b || '@local']: sum * (hB - dy) / (hA + hB) } }
       changed()
     }
     const up = () => {
@@ -383,14 +387,14 @@ export function Sidebar({ width }: { width: number }) {
 }
 
 // Next to the workspace selector, on a machine's own page that knows other machines: whether the
-// list (and the search) shows their sessions too, under a head for each machine. A grey outline
-// when off, filled in the accent colour when on.
+// list (and the search) shows their sessions too, under a head for each machine. Each workspace
+// keeps its own choice. A grey outline when off, filled in the accent colour when on.
 export function RemoteToggle({ labeled = false }: { labeled?: boolean }) {
-  const st = useStore()
-  const on = st.showRemote
+  useStore()
+  const on = remoteOn()
   return (
     <button className={`${labeled ? 'pal-sort pal-toggle pal-remote' : 'icon-btn side-remote'}${on ? ' on' : ''}`} data-pid="remote-toggle" aria-pressed={on} aria-label="Show remote sessions"
-      data-tip={labeled ? undefined : on ? 'Remote sessions: shown' : 'Remote sessions: hidden'} onClick={() => { state.showRemote = !on; changed() }}>
+      data-tip={labeled ? undefined : on ? 'Remote sessions: shown' : 'Remote sessions: hidden'} onClick={() => setRemoteOn(!on)}>
       <CloudIcon size={labeled ? 13 : 16} filled={on} />{labeled && 'Remote'}
     </button>
   )
