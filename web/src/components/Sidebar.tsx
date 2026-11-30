@@ -351,7 +351,7 @@ export function Sidebar({ width }: { width: number }) {
             <button key={label} role="radio" aria-checked={st.groupByFolder === v} className={st.groupByFolder === v ? 'on' : ''} onClick={() => { state.groupByFolder = v; changed() }}>{label}</button>
           ))}
         </div>}
-        {custom && <button className="reset-order" title="Sort sessions by status again, newest first" onClick={() => void api('/api/sessions/order', 'DELETE')}>Reset order</button>}
+        {custom && <button className="reset-order" title="Sort sessions by status again, newest first, on each machine" onClick={() => { for (const m of machineList()) void api('/api/sessions/order', 'DELETE', undefined, m.name) }}>Reset order</button>}
       </div>}
       <div className="side-foot">
         <button className="link" title={st.web ? `Settings of ${currentMachine()}` : 'Settings'} onClick={() => setSettings(true)}><GearIcon size={14} /></button>

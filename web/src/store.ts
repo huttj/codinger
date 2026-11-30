@@ -332,12 +332,18 @@ export async function api<T = any>(path: string, method = 'POST', body?: unknown
   // Until /_remote/whoami answers, this page does not know if it is web.codinger.app, where a
   // call to its own server goes to the hub; the panels that load at once ask before that.
   if (whoami) await whoami
+  // A call about a session goes to that session's machine, which its id names: the browser keeps a
+  // remote session's id as "<machine>~<its id there>", and a bare id is this page's own machine's.
+  // It does not go by the session on view: with a remote session open, a call for a local one went
+  // to the remote machine, which answered "No session". ("order" is a route, not an id.)
   const sid = /^\/api\/sessions\/([^/?]+)/.exec(path)?.[1]
-  if (sid?.includes(SEP)) { machine = machineOf(sid); path = path.replace(sid, localId(sid)) }
-  // A bare id is this machine's session if it has one by that id: with a remote session on view,
-  // a call for a local one (mark as read, star, archive) went to the remote machine, which
-  // answered "No session". Else it is a session of the machine on view (an id its server sent).
-  else if (sid && machine == null && state.machines[LOCAL]?.sessions.some((s) => s.id === sid)) machine = LOCAL
+  if (sid && sid !== 'order') {
+    if (sid.includes(SEP)) { machine = machineOf(sid); path = path.replace(sid, localId(sid)) }
+    // On the web every session has a machine in its id: a bare one is a slip in the caller, and
+    // it goes to the machine on view, as before.
+    else if (machine == null && !state.web) machine = LOCAL
+    else if (machine == null && import.meta.env.DEV) console.warn(`${method} ${path}: a session id with no machine`)
+  }
   machine ??= currentMachine()
   // On web.codinger.app every server is a machine's: until the list of machines comes there is
   // none to ask, and the hub would answer with its page.
