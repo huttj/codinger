@@ -237,10 +237,11 @@ export function Sidebar({ width }: { width: number }) {
   // machines that are not connected now (known only by name). Each has a head when there is more
   // than one, and you can shut it.
   type Pane = { name: string; m?: Machine }
+  // They go in the order you dragged them to (machineOrder; '' is this machine), the others after.
   const panes: Pane[] = [
     ...(local ? [{ name: LOCAL, m: local }] : []),
     ...(remote ? [...others.map((m) => ({ name: m.name, m })), ...away.filter((n) => !st.machines[n]).map((name) => ({ name }))] : []),
-  ]
+  ].map((p, i) => ({ p, at: st.machineOrder.includes(p.name) ? st.machineOrder.indexOf(p.name) : 1000 + i })).sort((a, b) => a.at - b.at).map(({ p }) => p)
   const heads = panes.length > 1 || !local
   // A machine that is not connected starts shut, and stays open once you open it (open:<name>).
   const off = (p: Pane) => p.name !== LOCAL && !p.m?.connected
@@ -310,8 +311,8 @@ export function Sidebar({ width }: { width: number }) {
       <nav className={`tree panes${st.showArchived ? ' archived' : ''}`}>
         {panes.map((p, i) => {
           const shut = isShut(p)
-          // A remote machine's pane moves like a folder: drag it by its head.
-          const d = p.m && p.name !== LOCAL ? drag.sortable('machines', p.name) : null
+          // A pane moves like a folder: drag it by its head.
+          const d = heads ? drag.sortable('machines', p.name) : null
           // The line above a pane changes the sizes of the nearest open panes above and below it.
           const above = panes.slice(0, i).reverse().find((x) => !isShut(x)), below = panes.slice(i).find((x) => !isShut(x))
           return <Fragment key={p.name || '@local'}>

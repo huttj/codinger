@@ -293,6 +293,8 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .pane { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
 .pane.shut { flex: none; }
 .tree.panes > .pane:first-child { border-top: none; }
+/* The first pane's head comes right under the filter, with no space between. */
+.side-filter:has(+ .tree.panes > .pane:first-child > .machine-head) { margin-bottom: 0; }
 .pane > .machine-head { flex: none; }
 .pane.off .machine-head { cursor: pointer; }
 .pane-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }

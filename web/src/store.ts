@@ -112,7 +112,7 @@ type State = {
   archiveQuery: string               // the archived view shows only the sessions whose folder has this text
   archiveByFolder: boolean           // the archived view puts sessions under their folders, not under your groups
   groupByFolder: boolean             // the active view does the same (the toggle above the sidebar's foot)
-  machineOrder: string[]             // other machines, in the order you dragged them to
+  machineOrder: string[]             // the machines' panes in the sidebar, in the order you dragged them to ('': this machine)
   paneSizes: Record<string, number>  // the share of the sidebar's height of each machine's pane (@local: this one's), against the others
   workspace: string                  // the workspace the sidebar, the artifacts and the tab show (shared/workspaces.ts)
   // A published transcript, shown read-only (web/src/share.tsx): where its files come from, and
