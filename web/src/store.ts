@@ -10,7 +10,7 @@ import { itemsOf } from '../../shared/blocks.ts'
 import { applyAppearance, holdingAppearance } from './appearance.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
 import type { LineComment, Verdict } from '../../shared/review.ts'
-import { MAIN, MAIN_WS, cleanWorkspaces, workspaceIn, type Workspace } from '../../shared/workspaces.ts'
+import { MAIN, changesOf, cleanWorkspaces, latestWs, listOf, mergeWs, sameWs, workspaceIn, type Workspace, type WsState } from '../../shared/workspaces.ts'
 
 // reaction: an emoji alone, shown at the left of its passage, not as a card;
 // whole: on a whole paragraph or list item (the reaction button), so not highlighted.
@@ -773,25 +773,27 @@ export async function rewind(sid: string, seq: number, parts?: Part[]) {
 export const uid = () => Math.random().toString(36).slice(2, 10)
 
 // ---- workspaces -------------------------------------------------------------------
-// One list for all your machines (shared/workspaces.ts): each keeps it in its settings, and the
-// newest list wins. Lists that the first start made (at 0) and that differ join into one.
+// One set of workspaces for all your machines (shared/workspaces.ts): each machine keeps, for each
+// workspace, each field with the time of its last change. This page merges the machines' states
+// field by field and sends each machine what it does not have, so changes join and never replace
+// each other. A machine from before December 2026 has only a list: it counts as changes at the
+// time of its list, and it gets the merged list.
 
 // A machine that shares only some workspaces with this page has only those in its list: it neither
-// sets the list nor gets it (server/sharing.ts).
+// sends changes to this page nor gets them (server/sharing.ts).
 const loadedMachines = () => machineList().filter((m) => m.loaded && !m.settings.workspacesPartial)
-function newestWorkspaces(): { list: Workspace[]; at: number } {
-  const ms = loadedMachines().filter((m) => m.settings.workspaces)
+const stateOf = (m: Machine): WsState => m.settings.wsState ?? changesOf(cleanWorkspaces(m.settings.workspaces ?? []), m.settings.workspacesAt ?? 0)
+function mergedWorkspaces(): { state: WsState; list: Workspace[] } {
+  const ms = loadedMachines().filter((m) => m.settings.wsState || m.settings.workspaces)
   // Only machines that share some workspaces: the ones they share, joined.
-  const parts = machineList().filter((m) => m.loaded && m.settings.workspacesPartial)
-  if (!ms.length) return { list: cleanWorkspaces(parts.flatMap((m) => m.settings.workspaces ?? [])), at: 0 }
-  const at = Math.max(...ms.map((m) => m.settings.workspacesAt ?? 0))
-  const top = ms.filter((m) => (m.settings.workspacesAt ?? 0) === at)
-  return { list: cleanWorkspaces(top.flatMap((m) => m.settings.workspaces!)), at }
+  if (!ms.length) return { state: {}, list: cleanWorkspaces(machineList().filter((m) => m.loaded && m.settings.workspacesPartial).flatMap((m) => m.settings.workspaces ?? [])) }
+  const state = ms.map(stateOf).reduce(mergeWs, {})
+  return { state, list: listOf(state) }
 }
 let wsCache: { v: number; list: Workspace[] } | null = null
 // Your workspaces, in your order.
 export function workspaces(): Workspace[] {
-  if (wsCache?.v !== version) wsCache = { v: version, list: newestWorkspaces().list }
+  if (wsCache?.v !== version) wsCache = { v: version, list: mergedWorkspaces().list }
   return wsCache.list
 }
 // The workspace a session is in.
@@ -803,33 +805,45 @@ export const artifactIn = (a: { workspaces?: string[] }, ws = currentWorkspace()
   (a.workspaces?.length ? a.workspaces : [MAIN]).some((w) => workspaceIn(w, workspaces()) === ws)
 
 const same = (a: Workspace[] | undefined, b: Workspace[]) => JSON.stringify(a) === JSON.stringify(b)
-// A machine whose list is older than the newest gets the newest.
+// Each machine that lacks a change gets it.
 function syncWorkspaces() {
-  const { list, at } = newestWorkspaces()
+  const { state: merged, list } = mergedWorkspaces()
   // A machine whose server is older than workspaces has no list, and would not keep one.
-  const ms = loadedMachines().filter((m) => m.connected && m.settings.workspaces)
-  const behind = ms.filter((m) => !same(m.settings.workspaces, list) || (m.settings.workspacesAt ?? 0) !== at)
-  if (!behind.length) return
-  // Two lists from first starts that differ: the joined list is a change of its own.
-  const when = at || (ms.some((m) => m.settings.workspaces && !same(m.settings.workspaces, list)) ? Date.now() : 0)
-  for (const m of when !== at ? ms : behind) putWorkspaces(m, list, when)
-  changed()
+  const ms = loadedMachines().filter((m) => m.connected && (m.settings.wsState || m.settings.workspaces))
+  let sent = false
+  for (const m of ms) {
+    if (m.settings.wsState ? sameWs(m.settings.wsState, merged) : same(m.settings.workspaces, list)) continue
+    putWorkspaces(m, merged)
+    sent = true
+  }
+  if (sent) changed()
 }
-// moveTo: for a workspace you removed, where its sessions, groups and artifacts go (else main).
-function putWorkspaces(m: Machine, list: Workspace[], at: number, moveTo?: Record<string, string>) {
-  m.settings = { ...m.settings, workspaces: list, workspacesAt: at }
-  void api('/api/settings', 'PUT', { workspaces: list, workspacesAt: at, ...(moveTo ? { moveTo } : {}) }, m.name).catch(() => {})
+// Changes to one machine: as changes, or as the whole list to a machine from before December 2026.
+function putWorkspaces(m: Machine, change: WsState, moveTo?: Record<string, string>) {
+  const next = mergeWs(stateOf(m), change), list = listOf(next), at = latestWs(next)
+  const old = !m.settings.wsState
+  m.settings = { ...m.settings, workspaces: list, workspacesAt: at, ...(old ? {} : { wsState: next }) }
+  void api('/api/settings', 'PUT', old ? { workspaces: list, workspacesAt: at, ...(moveTo ? { moveTo } : {}) } : { wsState: change }, m.name).catch(() => {})
 }
-// Your change to the list goes to every machine.
+// Your change to the list goes to every machine. moveTo: for a workspace you removed, where its
+// sessions, groups and artifacts go (else main).
 export function saveWorkspaces(list: Workspace[], moveTo?: Record<string, string>) {
-  const clean = cleanWorkspaces(list), at = Date.now()
+  const before = mergedWorkspaces().state
+  const change = changesOf(cleanWorkspaces(list), Date.now(), before, moveTo)
   for (const m of loadedMachines()) {
     // The browser shows the move at once; the server makes it.
     if (moveTo) m.sessions = m.sessions.map((x) => x.workspace && moveTo[x.workspace] ? { ...x, workspace: moveTo[x.workspace] === MAIN ? undefined : moveTo[x.workspace], group: x.group } : x)
-    putWorkspaces(m, clean, at, moveTo)
+    putWorkspaces(m, change, moveTo)
   }
-  if (!clean.some((w) => w.id === state.workspace)) state.workspace = MAIN
+  if (!listOf(mergeWs(before, change)).some((w) => w.id === state.workspace)) state.workspace = MAIN
   changed()
+}
+// The machines a change to the workspaces reaches from this page, and those it does not reach
+// now: not connected, or sharing only some workspaces with this page.
+export function workspaceReach(): { reached: Machine[]; missed: string[] } {
+  const reached = loadedMachines().filter((m) => m.connected)
+  const names = new Set(reached.map((m) => m.name))
+  return { reached, missed: [...offline(), ...machineList().filter((m) => !names.has(m.name)).map((m) => m.name)].filter((n, i, a) => a.indexOf(n) === i) }
 }
 // Send a whole group of a machine to another workspace: it keeps its name and the order of its
 // sessions, goes last among the groups there, and its sessions go with it. The server also

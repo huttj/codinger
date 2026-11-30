@@ -139,7 +139,7 @@ const filterMetas = (acc: Some, list: SessionMeta[]) => list.flatMap((m) => {
 // Only the workspaces it sees, and a list that the page must not take to other machines.
 function filterSettings(acc: Some | null, s: Settings): Settings {
   const sees = (w: string | undefined) => !!acc?.ws[workspaceIn(w, deps.workspaces())]
-  const { workspacesAt: _, trackedFiles, ...rest } = s
+  const { workspacesAt: _, wsState: _s, trackedFiles, ...rest } = s
   return {
     ...rest,
     workspaces: (s.workspaces ?? []).filter((w) => sees(w.id)),

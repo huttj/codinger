@@ -8,7 +8,7 @@ import type { UpdateMode, UpdateStatus } from './update.ts'
 import type { Published } from './share.ts'
 import type { EmojiUse, SessionEmoji } from './emoji.ts'
 import type { FileVerdict, LineComment } from './review.ts'
-import type { Workspace } from './workspaces.ts'
+import type { Workspace, WsState } from './workspaces.ts'
 
 export type Status =
   | 'new'        // never sent anything
@@ -228,6 +228,9 @@ export type Settings = {
   // For a caller through web.codinger.app that sees only some workspaces (server/sharing.ts): the
   // list has only those, so the page must not take it to your other machines.
   workspacesPartial?: boolean
+  // Each workspace, field by field, with the time of its last change (shared/workspaces.ts WsState):
+  // what the browser merges across your machines. `workspaces` is the list made from it.
+  wsState?: WsState
   notes?: boolean; estimates?: boolean; keepWarmHours?: number; keepWarmMax?: number; keepWarmUsage?: number
   // MCP servers: new sessions start with them off (default), except those always on;
   // Claude may turn one on itself (default) or must ask you.

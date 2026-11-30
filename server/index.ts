@@ -56,7 +56,7 @@ import { mergeVersions } from '../shared/models.ts'
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
 import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, uncommitted } from './files.ts'
-import { LESSONS, MAIN, cleanWorkspaces, workspaceIn } from '../shared/workspaces.ts'
+import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
 import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, listArtifacts, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
@@ -372,6 +372,11 @@ if (!settings.workspaces) {
   saveSettings(settings)
   metaChanged()
 }
+// The workspaces as changes (shared/workspaces.ts), made once from the list of before December 2026.
+if (!settings.wsState) {
+  settings = { ...settings, wsState: changesOf(settings.workspaces ?? [], settings.workspacesAt ?? 0) }
+  saveSettings(settings)
+}
 // The workspace a session is in: its own, or main if it has none or you removed it.
 const wsOf = (m: SessionMeta | undefined) => workspaceIn(m?.workspace, settings.workspaces ?? [])
 artifactWorkspaces((sid) => wsOf(sessions.get(sid)?.meta))
@@ -424,10 +429,20 @@ function groupToWorkspace(id: string, ws: string) {
   broadcast({ type: 'settings', settings })
   metaChanged()
 }
+// Changes to the workspaces, merged with what this machine has (shared/workspaces.ts). The list
+// follows, and the sessions, groups and artifacts of a workspace now removed go where its removal
+// says. The caller saves and broadcasts the settings.
+function applyWs(change: WsState) {
+  const wsState = mergeWs(settings.wsState ?? {}, change)
+  settings = { ...settings, wsState, workspaces: listOf(wsState), workspacesAt: latestWs(wsState) }
+  workspacesRemoved(Object.fromEntries(Object.entries(wsState).flatMap(([id, e]) => e.removed && e.moveTo ? [[id, e.moveTo]] : [])))
+}
+// A whole list (from an agent's workspaceTools, or a page from before December 2026), as changes at `at`.
+const listAsChanges = (list: unknown, at: number, moveTo: Record<string, unknown> = {}) =>
+  changesOf(cleanWorkspaces(list), at, settings.wsState, Object.fromEntries(Object.entries(moveTo).map(([k, v]) => [k, String(v)])))
 // A change an agent made to the list (workspaceTools): the browser takes it to your other machines.
 function saveWorkspaceList(list: unknown, moveTo: Record<string, unknown> = {}) {
-  settings = { ...settings, workspaces: cleanWorkspaces(list), workspacesAt: Date.now() }
-  workspacesRemoved(moveTo)
+  applyWs(listAsChanges(list, Date.now(), moveTo))
   saveSettings(settings)
   broadcast({ type: 'settings', settings })
 }
@@ -1391,7 +1406,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'settings' && method === 'PUT') {
     const body = await json(req)
     // A caller that sees only some workspaces has only some in its list: it must not set the list.
-    if (who.remote && !who.access?.all) { delete body.workspaces; delete body.groups; delete body.groupOrder }
+    if (who.remote && !who.access?.all) { delete body.workspaces; delete body.wsState; delete body.groups; delete body.groupOrder }
     settings = {
       ...settings,
       ...(typeof body.leadAutoSend === 'boolean' ? { leadAutoSend: body.leadAutoSend } : {}),
@@ -1401,7 +1416,6 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       ...(body.appearance ? { appearance: cleanAppearance(body.appearance) } : {}),
       ...(Array.isArray(body.groupOrder) ? { groupOrder: body.groupOrder.map(String) } : {}),
       ...(Array.isArray(body.groups) ? { groups: body.groups.filter((g: any) => g && g.id).map((g: any) => ({ id: String(g.id), name: String(g.name ?? '').trim() || 'Group', ...(g.workspace && g.workspace !== MAIN ? { workspace: String(g.workspace) } : {}) })) } : {}),
-      ...(Array.isArray(body.workspaces) ? { workspaces: cleanWorkspaces(body.workspaces), workspacesAt: Number.isFinite(body.workspacesAt) ? body.workspacesAt : Date.now() } : {}),
       ...(Number.isFinite(body.cacheGuard) && body.cacheGuard >= 0 ? { cacheGuard: Math.round(body.cacheGuard) } : {}),
       ...(typeof body.notes === 'boolean' ? { notes: body.notes } : {}),
       ...(typeof body.estimates === 'boolean' ? { estimates: body.estimates } : {}),
@@ -1420,7 +1434,9 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       settings = { ...settings, emoji: bumpEmoji(before, body.emojiUsed) }
       if (typeof body.emojiSession === 'string' && body.emojiSession) settings = { ...settings, emojiSessions: bumpSessionEmoji(settings.emojiSessions ?? {}, body.emojiSession, body.emojiUsed) }
     }
-    if (Array.isArray(body.workspaces)) workspacesRemoved(body.moveTo && typeof body.moveTo === 'object' ? body.moveTo : {})
+    // Changes to the workspaces; or, from a page from before December 2026, a whole list.
+    if (body.wsState && typeof body.wsState === 'object') applyWs(cleanWsState(body.wsState))
+    else if (Array.isArray(body.workspaces)) applyWs(listAsChanges(body.workspaces, Number.isFinite(body.workspacesAt) ? body.workspacesAt : Date.now(), body.moveTo && typeof body.moveTo === 'object' ? body.moveTo : {}))
     saveSettings(settings)
     broadcast({ type: 'settings', settings })
     if (body.autoUpdate) updateModeChanged()

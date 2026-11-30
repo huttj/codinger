@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { SessionGroup, SessionMeta } from '../../../shared/types.ts'
 import { LESSONS, MAIN, workspaceIn, type Workspace } from '../../../shared/workspaces.ts'
 import { IconPicker, WsIcon } from './WorkspaceIcons.tsx'
-import { changed, latestIn, currentWorkspace, groupToWorkspace, machineOf, machineShown, moveToWorkspace, saveWorkspaces, state, useStore, workspaces, wsOf } from '../store.ts'
+import { changed, latestIn, currentWorkspace, groupToWorkspace, labelOf, machineOf, machineShown, moveToWorkspace, saveWorkspaces, state, useStore, workspaceReach, workspaces, wsOf } from '../store.ts'
 import { NEEDS_YOU } from '../favicon.tsx'
 import { useEscape } from '../escape.ts'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
@@ -217,11 +217,8 @@ function WorkspacesDialog({ onClose }: { onClose(): void }) {
   }
   const setIcon = (w: Workspace, icon: string) => { setPicking(null); save(list.map((x) => x.id === w.id ? { ...x, icon } : x)) }
   const count = (id: string) => st.sessions.filter((s) => s.kind === 'worker' && wsOf(s) === id).length
-  const remove = (w: Workspace) => {
-    // A workspace with nothing in it goes at once; else you pick where its sessions go.
-    if (!count(w.id)) save(list.filter((x) => x.id !== w.id))
-    else setRemoving({ id: w.id, to: MAIN })
-  }
+  // Before a workspace goes, you see what it does on your machines, and pick where its sessions go.
+  const remove = (w: Workspace) => setRemoving({ id: w.id, to: MAIN })
   // Press the handle and move up or down: the row follows the pointer, and letting go puts it there.
   const grab = (e: React.PointerEvent, id: string) => {
     if (e.button !== 0) return
@@ -295,6 +292,7 @@ function WorkspacesDialog({ onClose }: { onClose(): void }) {
                 </div>
                 {out && (
                   <div className="ws-remove">
+                    <RemoveReach id={w.id} />
                     <span>Move its {count(w.id)} {count(w.id) === 1 ? 'session' : 'sessions'}, groups and artifacts to</span>
                     <select value={out.to} data-pid="workspace-remove-to" onChange={(e) => setRemoving({ ...out, to: e.target.value })}>
                       {list.filter((x) => x.id !== w.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -325,4 +323,23 @@ function NameInput({ name, onDone }: { name: string; onDone(name: string): void 
   const finish = (x: string) => { if (!done.current) { done.current = true; onDone(x) } }
   return <input className="ws-input" autoFocus value={v} onFocus={(e) => e.target.select()} onChange={(e) => setV(e.target.value)}
     onBlur={() => finish(v)} onKeyDown={(e) => { if (e.key === 'Enter') finish(v); if (e.key === 'Escape') { e.preventDefault(); finish(name) } }} />
+}
+
+// What a removal does on your machines: those this page reaches now, with their sessions there,
+// and those that get it later (not connected, or not sharing everything with this page).
+function RemoveReach({ id }: { id: string }) {
+  const st = useStore()
+  const { reached, missed } = workspaceReach()
+  const n = (m: string) => st.sessions.filter((s) => s.kind === 'worker' && machineOf(s.id) === m && wsOf(s) === id).length
+  // This machine's page names this machine by its display name, as the sidebar does.
+  const label = (m: string) => m ? labelOf(m) : st.self ? labelOf(st.self) : 'this machine'
+  const names = (l: string[]) => l.map(label).join(', ')
+  const sessions = (m: string) => `${n(m)} ${n(m) === 1 ? 'session' : 'sessions'}`
+  return (
+    <p className="ws-reach" data-pid="workspace-remove-reach">
+      {reached.length === 1 ? <>This removes it from {label(reached[0].name)}.</>
+        : <>This removes it from {reached.length} machines: {reached.map((m) => `${label(m.name)} (${sessions(m.name)})`).join(', ')}.</>}
+      {missed.length > 0 && <> {names(missed)} {missed.length === 1 ? 'gets' : 'get'} the removal later, from a page that can change {missed.length === 1 ? 'it' : 'them'}.</>}
+    </p>
+  )
 }

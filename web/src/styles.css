@@ -171,6 +171,7 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .icon-name { padding: 4px 2px 0; font-size: calc(11.5px * var(--fs, 1)); min-height: 1.3em; }
 .ws-remove { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 0 2px 22px; font-size: calc(12.5px * var(--fs, 1)); }
 .ws-remove .grow { flex: 1; }
+.ws-reach { flex-basis: 100%; margin: 0; color: var(--muted); }
 .ws-row.removing { background: color-mix(in srgb, var(--bad) 6%, var(--bg)); }
 .ws-row:last-child { border-bottom: none; }
 .ws-row.sliding { transition: transform .15s; }
