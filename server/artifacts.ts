@@ -108,9 +108,18 @@ function filesOf(dir: string): string[] {
   return out.sort()
 }
 
+// The files that are the page, not its data: all but those in data/ and those artifact.json binds.
+function pageFiles(name: string, files: Record<string, string>): string {
+  let bound: string[] = []
+  try { bound = Object.values(manifest(name).bindings ?? {}).map((f) => path.posix.normalize(f)) } catch { /* no artifact.json yet */ }
+  return JSON.stringify(Object.entries(files).filter(([rel]) => !rel.startsWith('data/') && !bound.includes(rel)))
+}
+
 // Keep what the artifact's files are now as a version, unless the last one is the same. Its number.
-// turn: the session's turn that changed them. When the last version is from the same turn (and
-// nothing went to Prolifica from it), the files update that version: one turn makes one version.
+// The files update the last version, not make a new one (unless that version went to Prolifica):
+// - turn: the session's turn that changed them, when the last version is from the same turn
+//   (one turn makes one version);
+// - when only the data changed (the page, artifact.json and instructions are the same).
 function snapshot(name: string, turn?: string): number {
   const dir = dirOf(name)
   const files: Record<string, string> = {}
@@ -124,7 +133,7 @@ function snapshot(name: string, turn?: string): number {
   const last = r.versions?.at(-1)
   if (last && JSON.stringify(last.files) === JSON.stringify(files)) return last.n
   const sent = r.published?.local === last?.n || r.published?.history?.some((h) => h.local === last?.n)
-  if (last && turn && last.turn === turn && !sent) {
+  if (last && !sent && ((turn && last.turn === turn) || pageFiles(name, last.files) === pageFiles(name, files))) {
     last.files = files
     last.at = Date.now()
     return last.n
@@ -229,8 +238,7 @@ The page reads its data by slot name: \`const rows = await prolifica.data('rows'
 - Make the page work at any width and in light and dark (prefers-color-scheme). Size charts from their container, and draw them again on resize.
 - Put \`data-pid="a-stable-name"\` on each chart, card and control.
 - After you make or change an artifact, call show_artifact with its name. It shows the page to the user and returns the script errors of the load. Fix them until it loads clean.
-- Codinger keeps one version of an artifact for each of your turns: all your changes in one turn update that version. The user sees each version in the artifact's history, so a version must be a step that is worth a look.
-- When you will change the data many times (a script that you run again and again, an analysis in many steps, many turns of small fixes), keep the working data outside the artifact folder, for example in a work folder of your session. Copy it into \`data/\` only when a result is ready to show. Do not keep a log or a cache that changes at each run in the artifact folder.
+- Codinger keeps one version of an artifact for each of your turns: all your changes in one turn update that version. A change to the data alone (the files in \`data/\` and the files artifact.json binds) does not make a new version: it updates the last one. So the versions are the steps of the page. Keep the data in \`data/\`, not in the page, and do not keep a log or a cache that changes at each run elsewhere in the artifact folder.
 - To show an artifact in a message too, write \`![caption](artifact:<name>@<n>)\` on a line of its own, with the version n that show_artifact returned. The message shows a card with the caption: a click opens that version in the preview pane, and a button opens it in a new window. Put the card where the artifact comes up in your message. Do not put its index.html in a message as a markdown image: that copy has no data and no \`prolifica\`.
 - To change an artifact, edit it in place, even one another session made: Codinger records which session changed what.
 - show_artifact also takes \`url\`, to show a page that a dev server on this machine serves.
