@@ -35,8 +35,61 @@ export function useChatSession(name: string): [string, (id: string) => void] {
   return [sid, pick]
 }
 
-// The button at the bottom right of the page that opens the chat.
-export function ChatButton({ onClick }: { onClick(): void }) {
-  return <button className="artifact-chat-btn" data-tip="Chat about this artifact" aria-label="Chat about this artifact" onClick={onClick}><ChatIcon size={16} /></button>
+// Where the button shows: its distances in px from the right and the bottom of the page, one
+// choice for every artifact, kept in this browser. The CSS keeps it inside the page when the page
+// is smaller (.artifact-chat-btn).
+const posKey = 'codinger.artifactChatBtn'
+type Pos = { right: number; bottom: number }
+const readPos = (): Pos | null => {
+  try { const p = JSON.parse(localStorage.getItem(posKey) ?? 'null'); return p && typeof p.right === 'number' && typeof p.bottom === 'number' ? p : null } catch { return null }
 }
 
+// The button at the bottom right of the page that opens the chat. A drag moves it; a click opens the chat.
+export function ChatButton({ onClick }: { onClick(): void }) {
+  const [pos, setPos] = useState<Pos | null>(readPos)
+  const [moving, setMoving] = useState(false)
+  return (
+    <button
+      className={`artifact-chat-btn${moving ? ' moving' : ''}`}
+      style={pos ? ({ '--chat-btn-right': `${pos.right}px`, '--chat-btn-bottom': `${pos.bottom}px` } as React.CSSProperties) : undefined}
+      data-tip={moving ? undefined : 'Chat about this artifact · drag to move'}
+      aria-label="Chat about this artifact"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        const el = e.currentTarget, page = el.offsetParent as HTMLElement | null
+        if (!page) return
+        el.setPointerCapture(e.pointerId)
+        const x0 = e.clientX, y0 = e.clientY
+        const r = el.getBoundingClientRect(), box = page.getBoundingClientRect()
+        const right0 = box.right - r.right, bottom0 = box.bottom - r.bottom
+        let dragged = false, last: Pos | null = null
+        const move = (ev: PointerEvent) => {
+          const dx = ev.clientX - x0, dy = ev.clientY - y0
+          if (!dragged && Math.hypot(dx, dy) < 4) return
+          if (!dragged) { dragged = true; setMoving(true) }
+          const m = 4
+          last = {
+            right: Math.round(Math.max(m, Math.min(box.width - r.width - m, right0 - dx))),
+            bottom: Math.round(Math.max(m, Math.min(box.height - r.height - m, bottom0 - dy))),
+          }
+          setPos(last)
+        }
+        const up = () => {
+          el.removeEventListener('pointermove', move)
+          el.removeEventListener('pointerup', up)
+          el.removeEventListener('pointercancel', up)
+          if (!dragged) return
+          setMoving(false)
+          if (last) localStorage.setItem(posKey, JSON.stringify(last))
+          // A drag is not a click: the click that follows the pointerup does not open the chat.
+          el.addEventListener('click', (c) => { c.stopPropagation(); c.preventDefault() }, { capture: true, once: true })
+          setTimeout(() => el.blur())
+        }
+        el.addEventListener('pointermove', move)
+        el.addEventListener('pointerup', up)
+        el.addEventListener('pointercancel', up)
+      }}
+      onClick={onClick}
+    ><ChatIcon size={16} /></button>
+  )
+}
