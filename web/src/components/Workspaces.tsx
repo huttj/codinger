@@ -70,11 +70,10 @@ export function sendItems(s: SessionMeta): SendItem[] {
   return workspaces().filter((w) => w.id !== ws).map((w) => sendItem(w, () => moveToWorkspace(s, w.id)))
 }
 
-// The same for a group of the workspace on view: the group goes with all its sessions. A group
-// the sidebar shows can be a group on each of several machines (Sidebar.tsx): all of them go.
-export function sendGroupItems(groups: { machine: string; g: SessionGroup }[]): SendItem[] {
-  const ws = groups[0] ? workspaceIn(groups[0].g.workspace, workspaces()) : currentWorkspace().id
-  return workspaces().filter((w) => w.id !== ws).map((w) => sendItem(w, () => { for (const x of groups) groupToWorkspace(x.machine, x.g.id, w.id) }))
+// The same for a group of the workspace on view: the group goes with all its sessions.
+export function sendGroupItems(machine: string, g: SessionGroup): SendItem[] {
+  const ws = workspaceIn(g.workspace, workspaces())
+  return workspaces().filter((w) => w.id !== ws).map((w) => sendItem(w, () => groupToWorkspace(machine, g.id, w.id)))
 }
 
 // ---- the selector -------------------------------------------------------------------

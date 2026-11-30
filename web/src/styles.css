@@ -115,10 +115,15 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .side-actions > .side-search { flex: none; width: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .ws-select { position: relative; flex: 0 1 auto; min-width: 0; display: flex; margin-right: auto; }
 /* Right after the workspace selector: whether the list shows the other machines' sessions too.
-   Its icon shows the state (the globe, or this machine's icon), so it has no fill when on. */
+   Grey when off, in the accent colour when on. */
 .ws-select:has(+ .side-remote) { margin-right: 0; }
-.side-actions > .side-remote { flex: none; width: 24px; padding: 0; margin-right: auto; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
-.side-actions > .side-remote:hover { color: var(--text); }
+.side-actions > .side-remote { flex: none; width: 26px; padding: 0; margin-right: auto; display: inline-flex; align-items: center; justify-content: center; color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.side-actions > .side-remote:hover { color: var(--muted); }
+.side-actions > .side-remote.on { color: var(--accent); }
+/* A session on another machine: a small cloud at the bottom left of its critter. */
+.critter { position: relative; flex: none; display: inline-flex; line-height: 0; }
+.remote-mark { position: absolute; left: -5px; bottom: -3px; display: inline-flex; padding: 1px; border-radius: 50%; background: var(--panel); color: color-mix(in srgb, var(--text) 75%, transparent); line-height: 0; }
+.dock .face .remote-mark { left: 0; bottom: 1px; }
 .ws-button { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 8px; font-size: calc(13px * var(--fs, 1)); }
 .ws-button.on { border-color: var(--accent); }
 .ws-icon { flex: none; }
@@ -264,9 +269,24 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 /* A folder's head in the archived view: its path as it is, not in capitals, and how many sessions it has. */
 .group-head.dir { text-transform: none; letter-spacing: 0; }
 .group-head > .group-count { flex: none; color: var(--muted); font-size: calc(10.5px * var(--fs, 1)); }
+/* Other machines' sessions (web/src/store.ts machines): one full-width section each, its head shaded. */
+.machine { border-top: 1px solid var(--line); }
+.machine-head { display: flex; align-items: center; gap: 7px; padding: 7px 12px; font-weight: 600; font-size: calc(12.5px * var(--fs, 1)); background: color-mix(in srgb, var(--text) 6%, transparent); cursor: pointer; user-select: none; }
+.machine:not(.shut) > .machine-head { margin-bottom: 4px; }
+.machine-head:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.machine-chevron { flex: none; color: var(--muted); transform: rotate(90deg); transition: transform .15s; }
+.machine.shut .machine-chevron { transform: none; }
 .device { display: inline-flex; line-height: 0; }
-/* A note under the list: the other machines on view that are not connected. */
-.side-off { font-size: calc(11.5px * var(--fs, 1)); }
+.machine-head .device { flex: none; color: var(--muted); }
+.machine-head .machine-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.machine-head .link { margin-left: auto; }
+.machine.off .machine-head { font-weight: normal; color: var(--muted); background: none; cursor: default; }
+.machine.off .muted { margin-left: auto; font-size: calc(11.5px * var(--fs, 1)); }
+/* A machine you drag: see-through, what it passes over shows through it blurred.
+   Write backdrop-filter alone: the build adds the -webkit- form, and of the two it keeps only the last. */
+.machine.dragged { position: relative; z-index: 3; background: color-mix(in srgb, var(--panel) 35%, transparent); backdrop-filter: blur(3px); box-shadow: 0 6px 18px rgba(0, 0, 0, .2); }
+.machine.dragged .machine-head { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.machine.sliding { transition: transform .18s ease; }
 .remote-panel p { margin: 0 0 10px; }
 .remote-panel label { display: block; margin-bottom: 12px; }
 .remote-panel label.toggle { display: flex; gap: 8px; color: var(--text); font-size: calc(13px * var(--fs, 1)); }
@@ -277,7 +297,6 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .remote-machine .notice.error { margin: 6px 0 0; }
 .remote-code { font: 600 calc(22px * var(--fs, 1)) var(--mono, monospace); letter-spacing: .15em; }
 .head-id { font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); }
-.row-remote { vertical-align: -1px; margin-right: 4px; color: var(--muted); }
 .side-foot-mid { flex: 1; display: flex; justify-content: center; min-width: 0; }
 /* The sidebar's own colour, so a session row under it does not show through. */
 .side-float { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 6px; }
@@ -1821,7 +1840,6 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .pal-toggle { background: none; box-shadow: inset 0 0 0 1px var(--line); }
 .pal-toggle.on { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .pal-toggle.on:hover { color: var(--on-accent); }
-/* Local or Remote: both are a choice, so neither has the fill of a pressed toggle. */
 .pal-remote { display: inline-flex; align-items: center; gap: 4px; }
 /* The bar scrolls only sideways: its rule is a shadow inside it, and the line of the current tab covers it, not a margin that sticks out below. */
 .pal-tabs { flex: none; display: flex; gap: 2px; padding: 6px 10px 0; box-shadow: inset 0 -1px 0 var(--line); overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; }
