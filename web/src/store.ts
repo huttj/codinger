@@ -2,7 +2,7 @@
 // Components re-render on any change; at this scale that's plenty.
 
 import { useSyncExternalStore } from 'react'
-import type { Anchor, ArtifactAnchor, AuthState, Event, ImageRef, InboxItem, Part, RemoteStatus, ServerMsg, SessionMeta, Settings, Task, Usage } from '../../shared/types.ts'
+import type { Anchor, ArtifactAnchor, AuthState, Event, ImageRef, InboxItem, Part, RemoteAccess, RemoteStatus, ServerMsg, SessionMeta, Settings, Task, Usage } from '../../shared/types.ts'
 import type { RemoteMachine } from '../../shared/remote.ts'
 import type { UpdateStatus } from '../../shared/update.ts'
 import { inboxParts } from '../../shared/inbox.ts'
@@ -49,6 +49,7 @@ export type Machine = {
   staleAt?: number         // the time of its newest code on disk
   update?: UpdateStatus    // its update from origin/main (server/update.ts)
   remote?: RemoteStatus    // its own remote access
+  access?: RemoteAccess    // what it shares with this page, when that is not everything (shared/sharing.ts)
   device?: 'laptop' | 'desktop'
 }
 
@@ -470,7 +471,7 @@ function onServer(m: ServerMsg, machine: string) {
   switch (m.type) {
     case 'hello':
       queueMicrotask(syncWorkspaces)
-      Object.assign(M, { sessions: own(m.sessions), settings: m.settings, usage: m.usage, loaded: true, platform: m.platform, home: m.home, auth: m.auth ?? { state: 'ok' }, stale: !!m.stale, staleAt: m.staleAt, update: m.update, remote: m.remote, device: m.device })
+      Object.assign(M, { sessions: own(m.sessions), settings: m.settings, usage: m.usage, loaded: true, platform: m.platform, home: m.home, auth: m.auth ?? { state: 'ok' }, stale: !!m.stale, staleAt: m.staleAt, update: m.update, remote: m.remote, device: m.device, access: m.access })
       noFiveHour()
       if (looks) applyAppearance(m.settings.appearance)
       if (state.restarting === machine) state.restarting = null
@@ -775,10 +776,14 @@ export const uid = () => Math.random().toString(36).slice(2, 10)
 // One list for all your machines (shared/workspaces.ts): each keeps it in its settings, and the
 // newest list wins. Lists that the first start made (at 0) and that differ join into one.
 
-const loadedMachines = () => machineList().filter((m) => m.loaded)
+// A machine that shares only some workspaces with this page has only those in its list: it neither
+// sets the list nor gets it (server/sharing.ts).
+const loadedMachines = () => machineList().filter((m) => m.loaded && !m.settings.workspacesPartial)
 function newestWorkspaces(): { list: Workspace[]; at: number } {
   const ms = loadedMachines().filter((m) => m.settings.workspaces)
-  if (!ms.length) return { list: [MAIN_WS], at: 0 }
+  // Only machines that share some workspaces: the ones they share, joined.
+  const parts = machineList().filter((m) => m.loaded && m.settings.workspacesPartial)
+  if (!ms.length) return { list: cleanWorkspaces(parts.flatMap((m) => m.settings.workspaces ?? [])), at: 0 }
   const at = Math.max(...ms.map((m) => m.settings.workspacesAt ?? 0))
   const top = ms.filter((m) => (m.settings.workspacesAt ?? 0) === at)
   return { list: cleanWorkspaces(top.flatMap((m) => m.settings.workspaces!)), at }

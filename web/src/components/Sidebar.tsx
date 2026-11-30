@@ -679,6 +679,7 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
       ...(send.length ? ['line', { head: 'Move to' }, { label: 'Workspace', sub: send }] as MenuItem[] : []),
     ])
   }
+  if (m?.access?.level === 'none') return <div className="muted pad">{labelOf(machine)} shares nothing with {state.web ? 'web.codinger.app' : 'this machine'}.</div>
   if (!sections.length) return q && (m?.sessions ?? []).some((s) => s.kind === 'worker' && s.archived && wsOf(s) === ws) ? <div className="muted pad">No folder or session matches “{st.archiveQuery.trim()}”.</div> : null
   const dropOn = (g: string) => over === g || (headOver?.machine === machine && headOver.group === g)
   return <div className="groups" data-machine={machine}>{sections.map(({ g, list }) => {

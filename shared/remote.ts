@@ -8,8 +8,8 @@
 
 // From the hub to a machine.
 export type HubMsg =
-  | { t: 'req'; id: string; method: string; path: string; headers: Record<string, string>; body?: string; art?: boolean } // body: base64; art: for the artifacts server (artifacts.codinger.app/m/<machine>/…)
-  | { t: 'open'; chan: string; path: string; protocols: string[] }
+  | { t: 'req'; id: string; method: string; path: string; headers: Record<string, string>; body?: string; art?: boolean; from?: Caller } // body: base64; art: for the artifacts server (artifacts.codinger.app/m/<machine>/…)
+  | { t: 'open'; chan: string; path: string; protocols: string[]; from?: Caller }
   | { t: 'msg'; chan: string; data: string }
   | { t: 'close'; chan: string }
   | { t: 'hello'; name: string; label?: string; parts?: boolean } // on connect: the machine's name and display name here; parts: it takes answers in parts
@@ -42,8 +42,17 @@ export const REQ_HEADERS = ['content-type', 'accept', 'if-none-match', 'range']
 export const RES_HEADERS = ['content-type', 'cache-control', 'etag', 'content-disposition', 'content-range', 'accept-ranges', 'last-modified', 'content-security-policy', 'x-content-type-options']
 
 // A machine you connected, as web.codinger.app/_remote/machines lists it.
-// name: fixed, it goes in /m/<name>/; label: the name the sidebar shows, if you gave one.
-export type RemoteMachine = { name: string; label?: string; connected: boolean }
+// name: it goes in /m/<name>/; label: the name the sidebar shows, if you gave one.
+// id: fixed for as long as the machine stays connected to the hub (a rename keeps it; a machine
+// that is removed and connected again gets a new one). A hub from before December 2026 sends none.
+export type RemoteMachine = { name: string; label?: string; connected: boolean; id?: string }
+
+// Who sent a request that the hub passes to a machine: one of your machines (by its token), or a
+// browser signed in at web.codinger.app. The hub sets it; a caller cannot. The machine gets it in
+// the header FROM_HEADER (server/remote.ts), and its sharing settings (shared/sharing.ts) decide
+// what the caller can do. A hub from before December 2026 sends none.
+export type Caller = { kind: 'machine'; id: string; name: string } | { kind: 'web'; email: string }
+export const FROM_HEADER = 'x-codinger-from'
 
 // A machine's name: lower-case letters, digits and dashes (it goes in /m/<name>/).
 export const machineName = (s: string) => s.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'machine'

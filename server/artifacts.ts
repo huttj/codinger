@@ -363,7 +363,9 @@ function page(src: Source, app: string, base: string): string {
   return inject(src.read('index.html')?.toString('utf8') ?? '', `${src.v == null ? reporter(src.name, base) : ''}${circle}${notes}<script>window.__PROLIFICA__=${esc(config)}</script><script src="${base}/bridge.js"></script>`)
 }
 
-export function startHost(port: number, uiOrigins: () => string[]): Promise<number> {
+// allow: whether a request may see the artifact of that name (a caller through web.codinger.app
+// sees only the artifacts of the workspaces shared with it: server/sharing.ts).
+export function startHost(port: number, uiOrigins: () => string[], allow: (headers: http.IncomingHttpHeaders, name: string) => boolean = () => true): Promise<number> {
   const hosts = (p: number) => new Set([`127.0.0.1:${p}`, `localhost:${p}`])
   let allowed = hosts(port)
   const server = http.createServer(async (req, res) => {
@@ -391,7 +393,7 @@ export function startHost(port: number, uiOrigins: () => string[]): Promise<numb
       // "<name>" is the artifact as it is now; "<name>@3" its version 3.
       const [name, v] = (first ?? '').split('@')
       const src = sourceOf(name, v ? Number(v) : undefined)
-      if (!src) { res.writeHead(404, base).end('No such artifact'); return }
+      if (!src || !allow(req.headers, name)) { res.writeHead(404, base).end('No such artifact'); return }
       if (!rest.length) { res.writeHead(301, { location: `${prefix}/${encodeURIComponent(first)}/${url.search}` }).end(); return }
       if (rest.length === 1 && rest[0] === '') {
         // The pane says which window holds it, so the bridge's messages go there and nowhere else.

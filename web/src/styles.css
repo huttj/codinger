@@ -79,6 +79,7 @@ textarea { resize: none; width: 100%; }
 code, pre, .mono { font-family: var(--mono); font-size: calc(12.5px * var(--fs, 1)); }
 .muted { color: var(--muted); }
 .pad { padding: 8px 12px; }
+.read-only-note { margin: 0; padding: 14px 16px; text-align: center; flex: none; }
 .empty { color: var(--muted); padding: 40px; text-align: center; }
 .icon { flex: none; vertical-align: -2px; }
 
@@ -1905,3 +1906,15 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .artifact-card-sub { font-size: calc(12px * var(--fs, 1)); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-card-act { font-size: calc(12.5px * var(--fs, 1)); color: var(--accent); white-space: nowrap; }
 .artifact-card.missing .artifact-card-icon { color: var(--muted); }
+/* Settings → Remote access → Sharing (web/src/components/RemotePanel.tsx). */
+.sharing { margin-top: 4px; }
+.sharing-caller { padding: 10px 0; border-top: 1px solid var(--line); }
+.sharing-caller:last-of-type { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.sharing-caller > b { display: block; margin-bottom: 6px; }
+.sharing label.toggle { flex-direction: row; align-items: center; margin: 0 0 6px; }
+.sharing label.toggle > input[type="radio"] { flex: none; margin: 0; }
+.sharing label.sharing-ws { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px; color: var(--text); font-size: calc(13px * var(--fs, 1)); }
+.sharing label.sharing-ws > select { flex: none; }
+.sharing-ws-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.sharing-ws-name svg { flex: none; color: var(--muted); }
+.sharing .sharing-caller label.toggle { margin: 8px 0 0; }

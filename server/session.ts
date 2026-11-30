@@ -309,8 +309,8 @@ export class Session {
 
   // `hidden` is appended to what Claude sees but left out of the transcript
   // (the lead's board snapshot). `tasks`: the tasks whose end it tells of.
-  send(parts: Part[], opts: { from?: string; hidden?: string; tasks?: string[] } = {}) {
-    const { from, hidden, tasks } = opts
+  send(parts: Part[], opts: { from?: string; hidden?: string; tasks?: string[]; via?: string } = {}) {
+    const { from, hidden, tasks, via } = opts
     const only = slashCommand(parts)
     if (only) return this.command(only, from)
     const content: any[] = []
@@ -350,7 +350,7 @@ export class Session {
     this.meta.pendingCritical = 0
     this.meta.pendingReviews = 0
     this.meta.error = null
-    this.record('user', { parts, uuid, csid: this.meta.claudeSessionId, ...(from ? { from } : {}), ...(tasks?.length ? { tasks } : {}) })
+    this.record('user', { parts, uuid, csid: this.meta.claudeSessionId, ...(from ? { from } : {}), ...(tasks?.length ? { tasks } : {}), ...(via ? { via } : {}) })
     this.refresh()
   }
 

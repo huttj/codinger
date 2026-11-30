@@ -34,6 +34,9 @@ export type InboxItem = {
 export type SessionMeta = {
   id: string
   kind: 'worker' | 'lead'
+  // Only for a caller through web.codinger.app that can read this session's workspace and not
+  // use it (server/sharing.ts): the page shows no box for messages.
+  readOnly?: boolean
   title: string
   cwd: string
   parentId: string | null
@@ -184,7 +187,7 @@ type E<T extends string, B> = { seq: number; ts: number; t: T } & B
 export type Event =
   // uuid: the id Claude Code gave the message in its transcript (we choose it);
   // csid: the Claude session it went to. A rewind cuts the transcript there.
-  | E<'user', { parts: Part[]; from?: string; uuid?: string; csid?: string; tasks?: string[] }>   // tasks: ids of tasks whose end it tells of
+  | E<'user', { parts: Part[]; from?: string; uuid?: string; csid?: string; tasks?: string[]; via?: string }>   // tasks: ids of tasks whose end it tells of; via: the machine (or web.codinger.app) that sent it through the hub
   | E<'assistant', { msgId: string; blocks: Block[]; synthetic?: boolean }>
   | E<'tool_result', { toolUseId: string; text: string; isError: boolean }>
   | E<'permission', { requestId: string; toolName: string; input: any; description?: string; canAlways: boolean; toolUseId?: string }>
@@ -196,6 +199,9 @@ export type Event =
 export type AuthState = { state: 'ok' | 'needed' | 'pending' | 'failed'; url?: string; error?: string }
 // Remote access through web.codinger.app (server/remote.ts). linked: it has its token;
 // linking: waiting for you to approve the code on the web.
+// What a machine shares with the page that asks through web.codinger.app, when that is not
+// everything (shared/sharing.ts): nothing, or some workspaces; manage: it can change the machine's settings.
+export type RemoteAccess = { level: 'none' | 'some'; manage: boolean }
 export type RemoteStatus = { hub: string; name: string; label?: string; on: boolean; linked: boolean; connected: boolean; linking?: { code: string; url: string } }
 
 // rate: how much of each window a dollar of spend (at API prices) uses, as server/meter.ts estimates it.
@@ -219,6 +225,9 @@ export type Settings = {
   appearance?: Appearance; groupOrder?: string[]; groups?: SessionGroup[]; cacheGuard?: number
   // Your workspaces, in your order, and when you last changed the list (0: the first start made it). See shared/workspaces.ts.
   workspaces?: Workspace[]; workspacesAt?: number
+  // For a caller through web.codinger.app that sees only some workspaces (server/sharing.ts): the
+  // list has only those, so the page must not take it to your other machines.
+  workspacesPartial?: boolean
   notes?: boolean; estimates?: boolean; keepWarmHours?: number; keepWarmMax?: number; keepWarmUsage?: number
   // MCP servers: new sessions start with them off (default), except those always on;
   // Claude may turn one on itself (default) or must ask you.
@@ -230,7 +239,7 @@ export type Settings = {
 }
 
 export type ServerMsg =
-  | { type: 'hello'; sessions: SessionMeta[]; settings: Settings; usage: Usage; platform: string; home: string; auth: AuthState; stale?: boolean; staleAt?: number; update?: UpdateStatus; remote?: RemoteStatus; device?: 'laptop' | 'desktop' }
+  | { type: 'hello'; sessions: SessionMeta[]; settings: Settings; usage: Usage; platform: string; home: string; auth: AuthState; stale?: boolean; staleAt?: number; update?: UpdateStatus; remote?: RemoteStatus; device?: 'laptop' | 'desktop'; access?: RemoteAccess }
   | { type: 'device'; device: 'laptop' | 'desktop' }
   | { type: 'remote'; remote: RemoteStatus }
   | { type: 'auth'; auth: AuthState }

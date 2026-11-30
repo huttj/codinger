@@ -1,10 +1,14 @@
 // Settings → Remote access. On a machine: connect it to web.codinger.app (you
 // approve its code there), turn remote access off and on, or disconnect it.
 // On web.codinger.app: who is signed in, and signing out.
-// Both list your machines, each with a Remove.
+// Both list your machines, each with a Remove (a machine can rename or remove only itself; the
+// web, any machine). On a machine: what it shares with your other machines and with the web (Sharing).
 
-import { useState } from 'react'
-import { api, knownMachines, LOCAL, refreshMachines, useStore } from '../store.ts'
+import { useEffect, useState } from 'react'
+import { DEFAULT_SHARING, WEB, type Grant, type Level, type Sharing } from '../../../shared/sharing.ts'
+import { api, knownMachines, LOCAL, refreshMachines, useStore, workspaces } from '../store.ts'
+import { WsIcon } from './WorkspaceIcons.tsx'
+import { iconOf } from './Workspaces.tsx'
 
 // The hub's second address, for networks where web.codinger.app does not resolve.
 const WORKERS_DEV = 'https://codinger-web.huttj.workers.dev'
@@ -83,10 +87,11 @@ function MachinePanel() {
         <p className="remote-others">Your other machines</p>
         {others.map((m) => (
           <div key={m.name} className="remote-machine">
-            <Names name={m.name} label={m.label} connected={m.connected} removable />
+            <Names name={m.name} label={m.label} connected={m.connected} fixed />
           </div>
         ))}
       </>}
+      <SharingPanel self={r.label ?? r.name} name={r.name} />
     </div>
   )
 }
@@ -108,7 +113,8 @@ function HubAddress({ hub, onSave }: { hub: string; onSave(h: string): void }) {
 
 // A machine's display name (what the sidebar shows) and its name (its id in addresses), each with a Rename.
 // removable: a Remove too, which deletes the machine and its token on the hub.
-function Names({ name, label, connected, removable }: { name: string; label?: string; connected: boolean; removable?: boolean }) {
+// fixed: another machine, seen from this one: only the web or that machine can change it.
+function Names({ name, label, connected, removable, fixed }: { name: string; label?: string; connected: boolean; removable?: boolean; fixed?: boolean }) {
   const st = useStore()
   const [edit, setEdit] = useState<'label' | 'rename' | null>(null)
   const [value, setValue] = useState('')
@@ -149,8 +155,64 @@ function Names({ name, label, connected, removable }: { name: string; label?: st
   return (<>
     <p className="remote-names">
       <b>{label ?? name}</b>{!connected && <span className="muted"> · not connected</span>}
-      <br /><span className="muted">Name <code>{name}</code> · <button className="link" onClick={() => open('label')}>Change display name</button> · <button className="link" onClick={() => open('rename')}>Rename</button>{removable && <> · <button className="link" onClick={() => void remove()}>Remove</button></>}</span>
+      <br />{fixed ? <span className="muted">Name <code>{name}</code> · rename or remove it at web.codinger.app or on that machine</span> : <span className="muted">Name <code>{name}</code> · <button className="link" onClick={() => open('label')}>Change display name</button> · <button className="link" onClick={() => open('rename')}>Rename</button>{removable && <> · <button className="link" onClick={() => void remove()}>Remove</button></>}</span>}
     </p>
     {err && <p className="notice error">{err}</p>}
   </>)
+}
+
+// What this machine shares, and with whom (shared/sharing.ts). Only this machine's own page can
+// change it: the server refuses the change from a caller through web.codinger.app.
+function SharingPanel({ self, name }: { self: string; name: string }) {
+  useStore()
+  const [s, setS] = useState<Sharing | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { void api('/api/remote/sharing', 'GET', undefined, LOCAL).then(setS).catch((e) => setErr(String(e?.message ?? e))) }, [])
+  if (!s) return err ? <p className="notice error">{err}</p> : null
+  const save = (next: Sharing) => {
+    setS(next)
+    setErr(null)
+    api('/api/remote/sharing', 'PUT', next, LOCAL).then(setS).catch((e) => setErr(String(e?.message ?? e)))
+  }
+  const list = workspaces()
+  const others = knownMachines().filter((m) => m.name !== name)
+  // The callers, each with its key: the web first, then your other machines. A hub from before
+  // December 2026 gives machines no id, so they cannot have a line of their own yet.
+  const callers = [{ key: WEB, label: 'Browsers at web.codinger.app' }, ...others.flatMap((m) => m.id ? [{ key: m.id, label: m.label ?? m.name }] : [])]
+  // From "everything" to a choice for each caller: each starts with everything, so nothing changes until you lower it.
+  const custom = () => save({ mode: 'custom', callers: s.mode === 'all' ? Object.fromEntries(callers.map((c) => [c.key, { ws: Object.fromEntries(list.map((w) => [w.id, 'write' as Level])), manage: true }])) : s.callers ?? {} })
+  const grant = (key: string): Grant => s.callers?.[key] ?? {}
+  const setGrant = (key: string, g: Grant) => save({ ...s, callers: { ...s.callers, [key]: g } })
+  const setLevel = (key: string, ws: string, l: Level | '') => {
+    const g = grant(key), next = { ...g.ws }
+    if (l) next[ws] = l; else delete next[ws]
+    setGrant(key, { ...g, ws: next })
+  }
+  return (
+    <div className="sharing">
+      <p className="remote-others">Sharing</p>
+      <p className="muted">What your other machines and your browsers at web.codinger.app can see and do on {self}. Only {self} can change this.</p>
+      <label className="toggle"><input type="radio" name="sharing" checked={s.mode === 'none'} onChange={() => save({ mode: 'none' })} /> Share nothing</label>
+      <label className="toggle"><input type="radio" name="sharing" checked={s.mode === 'all'} onChange={() => save(DEFAULT_SHARING)} /> Share everything with everyone, and let them manage {self}</label>
+      <label className="toggle"><input type="radio" name="sharing" checked={s.mode === 'custom'} onChange={custom} /> Choose for each machine</label>
+      {s.mode === 'custom' && callers.map((c) => (
+        <div key={c.key} className="sharing-caller" data-pid={`sharing-${c.key}`}>
+          <b>{c.label}</b>
+          {list.map((w) => (
+            <label key={w.id} className="sharing-ws">
+              <span className="sharing-ws-name"><WsIcon name={iconOf(w)} size={14} />{w.name}</span>
+              <select value={grant(c.key).ws?.[w.id] ?? ''} onChange={(e) => setLevel(c.key, w.id, e.target.value as Level | '')}>
+                <option value="">Nothing</option>
+                <option value="read">Read</option>
+                <option value="write">Read and write</option>
+              </select>
+            </label>
+          ))}
+          <label className="toggle"><input type="checkbox" checked={!!grant(c.key).manage} onChange={(e) => setGrant(c.key, { ...grant(c.key), manage: e.target.checked })} /> Manage {self}: settings, restart, update, AGENTS.md, MCP servers</label>
+        </div>
+      ))}
+      {s.mode === 'custom' && <p className="muted">Read: it sees the sessions and their files, and changes nothing. Read and write: it can also use the sessions. An agent can run any command as you, so give write only to a machine that you trust as much as {self}. A machine that you connect later gets nothing until you choose.</p>}
+      {err && <p className="notice error">{err}</p>}
+    </div>
+  )
 }

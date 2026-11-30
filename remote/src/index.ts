@@ -15,7 +15,7 @@
 
 import { DurableObject } from 'cloudflare:workers'
 import { EmailMessage } from 'cloudflare:email'
-import { PING, PONG, REQ_HEADERS, RES_HEADERS, type HubMsg, type MachineMsg, type RemoteMachine } from '../../shared/remote.ts'
+import { PING, PONG, REQ_HEADERS, RES_HEADERS, type Caller, type HubMsg, type MachineMsg, type RemoteMachine } from '../../shared/remote.ts'
 import { mediaKind, mediaType } from '../../shared/media.ts'
 import { newVapid, sendPush, type Subscription, type Vapid } from './push.ts'
 
@@ -140,7 +140,8 @@ export class Hub extends DurableObject<Env> {
       // A machine's display name, or its name: from the web, or from one of your machines.
       const change = /^\/_remote\/machines\/([a-z0-9-]{1,40})\/(label|rename)$/.exec(p)
       if (change && req.method === 'POST') {
-        if (!await this.machineOf(req) && (!await this.session(req) || !sameOrigin(req, url))) return json({ error: 'Not signed in' }, 401)
+        const denied = await this.mayChange(req, url, change[1])
+        if (denied) return denied
         const body = await req.json<{ label?: string; name?: string }>()
         return change[2] === 'label' ? await this.label(change[1], String(body.label ?? '')) : await this.rename(change[1], String(body.name ?? ''))
       }
@@ -154,7 +155,8 @@ export class Hub extends DurableObject<Env> {
       const forget = /^\/_remote\/machines\/([a-z0-9-]{1,40})$/.exec(p)
       // Removing a machine: from the web, or from one of your machines (Settings → Remote access).
       if (forget && req.method === 'DELETE') {
-        if (!await this.machineOf(req) && (!await this.session(req) || !sameOrigin(req, url))) return json({ error: 'Not signed in' }, 401)
+        const denied = await this.mayChange(req, url, forget[1])
+        if (denied) return denied
         await this.forget(forget[1])
         return json({ ok: true })
       }
@@ -283,6 +285,14 @@ export class Hub extends DurableObject<Env> {
     return { sent, failed }
   }
 
+  // Renaming or removing a machine: a signed-in browser can change any machine; a machine only
+  // itself, so that one machine cannot cut another off. An error, or null when it may.
+  private async mayChange(req: Request, url: URL, name: string): Promise<Response | null> {
+    const m = await this.machineOf(req)
+    if (m) return m.name === name ? null : json({ error: 'A machine can rename or remove only itself. Do it at web.codinger.app, or on that machine.' }, 403)
+    return await this.session(req) && sameOrigin(req, url) ? null : json({ error: 'Not signed in' }, 401)
+  }
+
   // Signed in, or one of your machines.
   private async allowed(req: Request) { return !!(await this.session(req)) || !!(await this.machineOf(req)) }
 
@@ -352,7 +362,8 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
 
   private async machines(): Promise<RemoteMachine[]> {
     const known = await this.ctx.storage.list<Machine>({ prefix: 'machine:' })
-    return [...known.values()].map((m) => ({ name: m.name, ...(m.label ? { label: m.label } : {}), connected: !!this.socket(m.name) })).sort((a, b) => a.name.localeCompare(b.name))
+    return await Promise.all([...known.values()].map(async (m) => ({ name: m.name, id: await machineId(m), ...(m.label ? { label: m.label } : {}), connected: !!this.socket(m.name) })))
+      .then((l) => l.sort((a, b) => a.name.localeCompare(b.name)))
   }
 
   private async label(name: string, label: string): Promise<Response> {
@@ -447,8 +458,10 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
   private async tunnel(req: Request, url: URL): Promise<Response> {
     const [, , name, ...rest] = url.pathname.split('/')
     // A browser needs its session and this site as the origin; a machine, its token.
-    const from = await this.machineOf(req)
-    if (!from && (!await this.session(req) || !sameOrigin(req, url))) {
+    // Who asks: the machine says nothing about this to the hub; its token says it.
+    const m = await this.machineOf(req)
+    const s = m ? null : await this.session(req)
+    if (!m && (!s || !sameOrigin(req, url))) {
       // The app on a home screen opens /m/<name>/: show it the sign-in page, not an error.
       if (req.method === 'GET' && req.headers.get('sec-fetch-dest') === 'document') return new Response(null, { status: 303, headers: { location: `/_remote/login?next=${encodeURIComponent(url.pathname + url.search)}` } })
       return json({ error: 'Not signed in' }, 401)
@@ -456,12 +469,13 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
     const machine = this.socket(name)
     if (!machine) return json({ error: `${name} is not connected` }, 502)
     const path = '/' + rest.join('/') + url.search
-    if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') return this.channel(req, name, path, machine)
-    return this.request(req, name, path, machine)
+    const from: Caller = m ? { kind: 'machine', id: await machineId(m), name: m.name } : { kind: 'web', email: s!.email }
+    if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') return this.channel(req, name, path, machine, from)
+    return this.request(req, name, path, machine, from)
   }
 
   // art: for the machine's artifacts server, whose redirects come through too.
-  private async request(req: Request, name: string, path: string, machine: WebSocket, art = false): Promise<Response> {
+  private async request(req: Request, name: string, path: string, machine: WebSocket, from: Caller, art = false): Promise<Response> {
     const id = crypto.randomUUID()
     const headers: Record<string, string> = {}
     for (const h of REQ_HEADERS) { const v = req.headers.get(h); if (v) headers[h] = v }
@@ -469,7 +483,7 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
     const res = await new Promise<Extract<MachineMsg, { t: 'res' }> | null>((resolve) => {
       const timer = setTimeout(() => { this.pending.delete(id); resolve(null) }, TIMEOUT_MS)
       this.pending.set(id, (m) => { clearTimeout(timer); resolve(m) })
-      send(machine, { t: 'req', id, method: req.method, path, headers, ...(body ? { body } : {}), ...(art ? { art } : {}) })
+      send(machine, { t: 'req', id, method: req.method, path, headers, from, ...(body ? { body } : {}), ...(art ? { art } : {}) })
     })
     if (!res) return json({ error: 'The machine did not answer in time' }, 504)
     const out = new Headers()
@@ -526,7 +540,8 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
     if (req.method === 'GET' && p === '/_remote/enter') return await this.artEnter(url)
     const m = /^\/m\/([a-z0-9-]{1,40})(\/.*)$/.exec(p)
     if (!m) return new Response('Not found', { status: 404 })
-    if (!await this.artSession(req)) {
+    const signed = await this.artSession(req)
+    if (!signed) {
       if (req.method !== 'GET') return json({ error: 'Not signed in' }, 401)
       return new Response(null, { status: 302, headers: { location: `${url.origin.replace('//artifacts.', '//web.')}/_remote/artifacts?to=${encodeURIComponent(p + url.search)}` } })
     }
@@ -536,7 +551,7 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
     if (req.headers.get('upgrade')) return new Response('No WebSockets here', { status: 400 })
     const machine = this.socket(m[1])
     if (!machine) return page('Not connected', `<p><b>${esc(m[1])}</b> is not connected, so its artifacts cannot show.</p>`, 502)
-    return this.request(req, m[1], m[2] + url.search, machine, true)
+    return this.request(req, m[1], m[2] + url.search, machine, { kind: 'web', email: signed.email }, true)
   }
 
   // On web.codinger.app: a ticket for a cookie on artifacts.codinger.app, then back to the artifact.
@@ -573,12 +588,12 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
     return null
   }
 
-  private channel(req: Request, name: string, path: string, machine: WebSocket): Response {
+  private channel(req: Request, name: string, path: string, machine: WebSocket, from: Caller): Response {
     const chan = crypto.randomUUID()
     const protocols = (req.headers.get('sec-websocket-protocol') ?? '').split(',').map((s) => s.trim()).filter(Boolean)
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server, ['b', `b:${name}`, `c:${chan}`])
-    send(machine, { t: 'open', chan, path, protocols })
+    send(machine, { t: 'open', chan, path, protocols, from })
     return new Response(null, { status: 101, webSocket: client, headers: protocols[0] ? { 'sec-websocket-protocol': protocols[0] } : {} })
   }
 
@@ -685,6 +700,8 @@ const cookies = (req: Request, name: string) => (req.headers.get('cookie') ?? ''
 const cookie = (req: Request, name: string) => cookies(req, name)[0]
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } })
 const token = () => toBase64(crypto.getRandomValues(new Uint8Array(32))).replace(/[+/=]/g, (c) => ({ '+': '-', '/': '_', '=': '' })[c]!)
+// A machine's fixed id (shared/remote.ts RemoteMachine): from its token, which a rename keeps.
+const machineId = async (m: Machine) => (await hash(`id:${m.tokenHash}`)).replace(/[+/=]/g, '').slice(0, 12)
 async function hash(s: string) { return toBase64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))) }
 // A request a page on this site made: a browser sends Origin on a WebSocket and on any POST, PUT, PATCH or DELETE.
 // A GET from another codinger.app host (an artifact's <img>, say) has no Origin but carries the

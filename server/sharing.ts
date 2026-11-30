@@ -1,0 +1,157 @@
+// What a caller through web.codinger.app can see and do on this machine (shared/sharing.ts).
+//
+// Every request and WebSocket that comes through the hub has x-codinger-remote, and the caller in
+// x-codinger-from (server/remote.ts sets both; a caller cannot). A request from this machine's own
+// page has neither, and nothing here limits it.
+//
+// The checks allow what they name, and refuse the rest: a route that is new and not named here
+// is open to a caller with "everything" only.
+
+import type http from 'node:http'
+import { accessFor, callerKey, type Access, type Level } from '../shared/sharing.ts'
+import type { RemoteAccess, ServerMsg, SessionMeta, Settings, Task } from '../shared/types.ts'
+import type { Artifact } from '../shared/artifacts.ts'
+import { MAIN, workspaceIn, type Workspace } from '../shared/workspaces.ts'
+import { callerOf, remoteName, sharing } from './remote.ts'
+
+// name: for messages that say what it may not do; via: for the transcript, under each message it sends.
+// machine: one of your machines (not a browser), as the hub says.
+export type Who = { remote: false } | { remote: true; access: Access | null; name: string; via: string; machine: boolean }
+type Some = Extract<Access, { all: false }>
+
+export class Denied extends Error { status = 403 }
+
+export function whoIs(headers: http.IncomingHttpHeaders): Who {
+  if (!headers['x-codinger-remote']) return { remote: false }
+  const caller = callerOf(headers)
+  // A hub from before December 2026 does not say who asks: only "everything, with everyone" lets it in.
+  const access = accessFor(sharing(), caller ? callerKey(caller) : null)
+  const name = !caller ? 'a caller that the hub does not name (update web.codinger.app)' : caller.kind === 'web' ? 'browsers at web.codinger.app' : caller.name
+  return { remote: true, access, name, via: caller?.kind === 'machine' ? caller.name : 'web.codinger.app', machine: caller?.kind === 'machine' }
+}
+
+// What the page of a caller hears of its access, in its hello. Nothing for "everything".
+export function accessNote(who: Who): RemoteAccess | undefined {
+  if (!who.remote || who.access?.all) return undefined
+  return who.access ? { level: 'some', manage: who.access.manage } : { level: 'none', manage: false }
+}
+
+// Where to look things up; server/index.ts gives them.
+type Deps = {
+  session(id: string): SessionMeta | undefined
+  workspaces(): Workspace[]
+  tasks(): Task[]
+}
+let deps: Deps
+export const sharingDeps = (d: Deps) => { deps = d }
+
+const wsOf = (m: SessionMeta) => workspaceIn(m.workspace, deps.workspaces())
+const anyWrite = (a: Some) => Object.values(a.ws).includes('write')
+// A caller's level in a workspace; null: it does not see it.
+export function levelIn(who: Who, ws: string | null | undefined): Level | null {
+  if (!who.remote || who.access?.all) return 'write'
+  return who.access?.ws[workspaceIn(ws, deps.workspaces())] ?? null
+}
+// A caller's level in a session. The lead can send to every session, so only "everything" sees it.
+function sessionLevel(a: Some, id: string): Level | null {
+  const m = deps.session(id)
+  return m && m.kind === 'worker' ? a.ws[wsOf(m)] ?? null : null
+}
+
+const denied = (who: Extract<Who, { remote: true }>, what: string) =>
+  new Denied(`${remoteName()} does not let ${who.name} ${what}. Change this in Settings → Remote access on ${remoteName()}.`)
+
+// Reads of the whole machine that a caller who can run things here anyway may make.
+const WRITER_READS = new Set(['usage', 'meter', 'costs', 'estimates', 'asks', 'history', 'recent-dirs', 'context', 'agents-md', 'mcp'])
+
+// An API request (/api/<a>/<id>/<b>…). Throws Denied, or a 404 for a session the caller does not see.
+export function checkApi(who: Who, method: string, [a, id, b]: string[], notFound: (what: string) => Error) {
+  if (!who.remote) return
+  // The usage ledger goes to each of your machines whatever this machine shares, so that the cost
+  // totals are the same everywhere. The route leaves out the titles of sessions the caller does not see.
+  if (who.machine && a === 'usage' && id === 'ledger' && method === 'GET') return
+  const acc = who.access
+  if (!acc) throw denied(who, 'see or use anything here')
+  if (acc.all) return
+  const read = method === 'GET' || method === 'HEAD'
+  // Content-addressed images and media, and the model list: nothing that names a workspace.
+  if (read && (a === 'models' || a === 'images' || a === 'media')) return
+  if (a === 'remote' && read && !id) return
+  if (a === 'sessions') {
+    if (!id && method === 'POST') { if (anyWrite(acc)) return; throw denied(who, 'start sessions') } // the workspace: in the route
+    if (id === 'order' && method === 'PUT' && anyWrite(acc)) return                                   // only its sessions: in the route
+    if (id === 'order') { if (acc.manage) return; throw denied(who, 'change the order of the sidebar') }
+    const l = id ? sessionLevel(acc, id) : null
+    if (!l) throw notFound(`No session ${id}`)
+    if (read || l === 'write') return
+    throw denied(who, 'change this session (it can only read it)')
+  }
+  if (a === 'tasks') {
+    if (!id && read) return // only its sessions' tasks: in the route
+    const t = deps.tasks().find((x) => x.id === id)
+    const l = t ? sessionLevel(acc, t.sid) : null
+    if (!l) throw notFound(`No task ${id}`)
+    if (read || l === 'write') return
+    throw denied(who, 'stop or remove this task')
+  }
+  if (a === 'artifacts' && !id && read) return // only its workspaces' artifacts: in the route
+  if (a === 'images' && method === 'POST' && anyWrite(acc)) return
+  if (anyWrite(acc)) {
+    if (read && WRITER_READS.has(a)) return
+    if (a === 'fs' && ['dirs', 'stat', 'exists', 'upload', 'reveal', 'pick'].includes(id)) return
+    if (a === 'mcp' && method === 'POST' && !id) return // look for servers in a folder
+    if (a === 'history' && b === 'resume' && acc.ws[MAIN] === 'write') return // it comes back in main
+  }
+  // Managing the machine: settings, restart, update, AGENTS.md, MCP servers, tracked files, artifacts.
+  // Never the end of a command run in a Terminal window here (runs): that comes from this machine.
+  if (acc.manage && a !== 'runs') return
+  throw denied(who, read ? 'see this' : 'do this')
+}
+
+// A WebSocket message, as a caller with some access gets it; null: it gets none.
+export function filterMsg(who: Who, m: ServerMsg): ServerMsg | null {
+  if (!who.remote || who.access?.all) return m
+  const acc = who.access
+  if (!acc) return m.type === 'hello' ? { ...m, sessions: [], settings: filterSettings(null, m.settings), access: accessNote(who) } : null
+  const sees = (sid: string) => !!sessionLevel(acc, sid)
+  switch (m.type) {
+    case 'hello': return { ...m, sessions: filterMetas(acc, m.sessions), settings: filterSettings(acc, m.settings), access: accessNote(who) }
+    case 'sessions': return { ...m, sessions: filterMetas(acc, m.sessions) }
+    case 'settings': return { ...m, settings: filterSettings(acc, m.settings) }
+    case 'tasks': return { ...m, tasks: m.tasks.filter((t) => sees(t.sid)) }
+    case 'artifacts': return { ...m, artifacts: filterArtifacts(acc, m.artifacts) }
+    case 'event': case 'delta': case 'truncate': case 'run': case 'preview': return sees(m.sessionId) ? m : null
+    case 'file': return acc.manage ? m : null
+    default: return m
+  }
+}
+
+export const filterTasks = (who: Who, tasks: Task[]) => !who.remote || who.access?.all ? tasks : who.access ? tasks.filter((t) => sessionLevel(who.access as Some, t.sid)) : []
+export function filterArtifacts(acc: Access | null, list: Artifact[]): Artifact[] {
+  if (acc?.all) return list
+  return acc ? list.filter((x) => (x.workspaces?.length ? x.workspaces : [MAIN]).some((w) => acc.ws[workspaceIn(w, deps.workspaces())])) : []
+}
+// A read-only session says so, so the page can keep its box for messages shut.
+const filterMetas = (acc: Some, list: SessionMeta[]) => list.flatMap((m) => {
+  const l = m.kind === 'worker' ? acc.ws[wsOf(m)] : undefined
+  return !l ? [] : l === 'read' ? [{ ...m, readOnly: true }] : [m]
+})
+// Only the workspaces it sees, and a list that the page must not take to other machines.
+function filterSettings(acc: Some | null, s: Settings): Settings {
+  const sees = (w: string | undefined) => !!acc?.ws[workspaceIn(w, deps.workspaces())]
+  const { workspacesAt: _, trackedFiles, ...rest } = s
+  return {
+    ...rest,
+    workspaces: (s.workspaces ?? []).filter((w) => sees(w.id)),
+    groups: (s.groups ?? []).filter((g) => sees(g.workspace)),
+    workspacesPartial: true,
+    ...(acc?.manage && trackedFiles ? { trackedFiles } : {}),
+  }
+}
+
+// An artifact page through artifacts.codinger.app: only from a workspace the caller sees.
+export function artifactAllowed(headers: http.IncomingHttpHeaders, workspaces: string[] | undefined): boolean {
+  const who = whoIs(headers)
+  if (!who.remote || who.access?.all) return true
+  return filterArtifacts(who.access, [{ workspaces } as Artifact]).length > 0
+}

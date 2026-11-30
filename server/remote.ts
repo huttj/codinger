@@ -24,7 +24,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable, type Duplex } from 'node:stream'
 import WebSocket, { WebSocketServer } from 'ws'
-import { machineName, PART_BYTES, PARTS_AHEAD, PING, PONG, REQ_HEADERS, RES_HEADERS, type HubMsg, type MachineMsg } from '../shared/remote.ts'
+import { FROM_HEADER, machineName, PART_BYTES, PARTS_AHEAD, PING, PONG, REQ_HEADERS, RES_HEADERS, type Caller, type HubMsg, type MachineMsg } from '../shared/remote.ts'
+import { cleanSharing, DEFAULT_SHARING, type Sharing } from '../shared/sharing.ts'
 import type { RemoteStatus } from '../shared/types.ts'
 import { DATA } from './store.ts'
 import { iconOf } from './icons.ts'
@@ -37,12 +38,13 @@ const PING_MS = 30_000
 const DEFAULT_HUB = (process.env.CODINGER_REMOTE_HUB ?? 'https://web.codinger.app').replace(/\/$/, '')
 const FILE = path.join(DATA, 'remote.json')
 
-type Saved = { on: boolean; name: string; token?: string; hub?: string; label?: string }
+// sharing: what each caller can see and do here (shared/sharing.ts); none kept: everything, with everyone.
+type Saved = { on: boolean; name: string; token?: string; hub?: string; label?: string; sharing?: Sharing }
 let saved: Saved = { on: false, name: machineName(os.hostname().replace(/\.local$/, '')) }
 try { saved = { ...saved, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) } } catch { /* not set up */ }
 const hubUrl = () => saved.hub ?? DEFAULT_HUB
 // Forget the token; keep the name and the hub's address.
-const unlink = () => { saved = { on: false, name: saved.name, ...(saved.hub ? { hub: saved.hub } : {}) } }
+const unlink = () => { saved = { on: false, name: saved.name, ...(saved.hub ? { hub: saved.hub } : {}), ...(saved.sharing ? { sharing: saved.sharing } : {}) } }
 const save = () => fs.writeFileSync(FILE, JSON.stringify(saved, null, 1), { mode: 0o600 })
 
 let port = 0
@@ -59,6 +61,36 @@ export function remoteStatus(): RemoteStatus {
   return { hub: hubUrl(), name: saved.name, ...(saved.label ? { label: saved.label } : {}), on: saved.on, linked: !!saved.token, connected, ...(linking ? { linking } : {}) }
 }
 const tell = () => changed(remoteStatus())
+
+// ---- sharing (shared/sharing.ts) ---------------------------------------------------
+
+export const sharing = (): Sharing => saved.sharing ?? DEFAULT_SHARING
+let sharingChanged: () => void = () => {}
+export const onSharingChange = (f: () => void) => { sharingChanged = f }
+export function setSharing(x: unknown): Sharing {
+  saved.sharing = cleanSharing(x)
+  save()
+  sharingChanged()
+  return saved.sharing
+}
+
+// The caller of a request that came through the hub, from the header that this file sets (below);
+// null for a request from a hub that does not say.
+export function callerOf(headers: http.IncomingHttpHeaders): Caller | null {
+  const v = headers[FROM_HEADER]
+  if (typeof v !== 'string') return null
+  try {
+    const c = JSON.parse(v) as Caller
+    return c.kind === 'machine' && typeof c.id === 'string' ? c : c.kind === 'web' ? c : null
+  } catch { return null }
+}
+
+// Headers for the local request: the ones the hub passed, never one of Codinger's own (a caller
+// must not be able to say who it is), and who the hub says the caller is.
+function localHeaders(h: Record<string, string>, from?: Caller): Record<string, string> {
+  const out = Object.fromEntries(Object.entries(h).filter(([k]) => !k.toLowerCase().startsWith('x-codinger-')))
+  return from ? { ...out, [FROM_HEADER]: JSON.stringify(from) } : out
+}
 
 // The hub and this machine's token, to publish there (server/share.ts); null before it is connected.
 export const hubAuth = () => saved.token ? { hub: hubUrl(), token: saved.token } : null
@@ -227,10 +259,10 @@ function request(local: string, m: Extract<HubMsg, { t: 'req' }>, send: (m: Mach
   // The artifacts server puts its own links under the path the browser sees.
   const r = http.request(m.art ? {
     host: '127.0.0.1', port: artPort, method: m.method, path: m.path,
-    headers: { ...m.headers, host: `127.0.0.1:${artPort}`, 'x-codinger-base': `/m/${saved.name}` },
+    headers: { ...localHeaders(m.headers, m.from), host: `127.0.0.1:${artPort}`, 'x-codinger-base': `/m/${saved.name}`, 'x-codinger-remote': '1' },
   } : {
     host: '127.0.0.1', port, method: m.method, path: m.path,
-    headers: { ...m.headers, host: local, origin: `http://${local}`, 'x-codinger-remote': '1' },
+    headers: { ...localHeaders(m.headers, m.from), host: local, origin: `http://${local}`, 'x-codinger-remote': '1' },
   }, (res) => {
     const headers: Record<string, string> = {}
     for (const h of RES_HEADERS) { const v = res.headers[h]; if (v) headers[h] = String(v) }
@@ -289,7 +321,7 @@ class Chan {
   constructor(local: string, m: Extract<HubMsg, { t: 'open' }>, send: (m: MachineMsg) => void, gone: () => void) {
     this.chan = m.chan
     this.send = send
-    this.ws = new WebSocket(`ws://${local}${m.path}`, m.protocols, { headers: { origin: `http://${local}`, 'x-codinger-remote': '1' } })
+    this.ws = new WebSocket(`ws://${local}${m.path}`, m.protocols, { headers: { ...localHeaders({}, m.from), origin: `http://${local}`, 'x-codinger-remote': '1' } })
     this.ws.on('open', () => { for (const d of this.early) this.ws.send(d); this.early = [] })
     this.ws.on('message', (d) => this.queue(String(d)))
     this.ws.on('close', () => { this.flush(); send({ t: 'close', chan: m.chan }); gone() })

@@ -45,7 +45,8 @@ import { blame, initFileHistory, moveHistory, noteEdit, record as recordVersion,
 import { claim, refresh, toolEnded, toolStarted, whoChanged } from './changes.ts'
 import { CLAUDE, authState, cancelLogin, childEnv, initAuth, needed as authNeeded, startLogin, submitCode } from './auth.ts'
 import { deviceType, findDevice } from './device.ts'
-import { remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, startRemote } from './remote.ts'
+import { onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote } from './remote.ts'
+import { accessNote, artifactAllowed, checkApi, Denied, filterArtifacts, filterMsg, filterTasks, levelIn, sharingDeps, whoIs, type Who } from './sharing.ts'
 import { startUpdates, updateModeChanged, updateNow, updatePrompt, updateStatus } from './update.ts'
 import {
   DATA, LEAD_DIR, LEAD_NOTES, OLD_LEAD_NOTES, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, leadRenamed, resolveModel, aliasModels, foundModels, loadSessions, promptFile, loadSettings, saveImage, saveSessions, saveSettings,
@@ -85,7 +86,9 @@ setInterval(meter.poll, 60_000).unref()
 costs.start()
 usageLedger.start()
 let usage: Usage = { ...meter.last(), rate: costs.bestRate(), noFiveHour: meter.noFiveHour() }
-const sockets = new Set<WebSocket>()
+// Each page's socket, with who it is: this machine's own page, or a caller through web.codinger.app,
+// who gets only what this machine shares with it (server/sharing.ts).
+const sockets = new Map<WebSocket, Who>()
 // Slash commands differ by directory (project skills), so keep each session's
 // list, and the last one seen for sessions that haven't started yet.
 const COMMANDS_FILE = path.join(DATA, 'commands.json')
@@ -195,7 +198,12 @@ async function authorsOf(abs: string): Promise<{ id: string; title: string; edit
 }
 function broadcast(msg: ServerMsg) {
   const s = JSON.stringify(msg)
-  for (const ws of sockets) if (ws.readyState === ws.OPEN) ws.send(s)
+  for (const [ws, who] of sockets) {
+    if (ws.readyState !== ws.OPEN) continue
+    if (!who.remote || who.access?.all) { ws.send(s); continue }
+    const m = filterMsg(who, msg)
+    if (m) ws.send(JSON.stringify(m))
+  }
 }
 let metaTimer: NodeJS.Timeout | null = null
 function metaChanged() {
@@ -933,7 +941,8 @@ function lookTool(id: string): Tool {
 // The second server that runs artifacts: its own port, so never Codinger's origin.
 const UI_ORIGINS = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]
 // The hub's page (web.codinger.app, whichever address this machine reaches it at) frames artifacts too, from artifacts.codinger.app.
-const artifactsPort = await startHost(Number(process.env.ARTIFACTS_PORT ?? PORT + 1), () => [...UI_ORIGINS, 'https://web.codinger.app', remoteStatus().hub])
+const artifactsPort = await startHost(Number(process.env.ARTIFACTS_PORT ?? PORT + 1), () => [...UI_ORIGINS, 'https://web.codinger.app', remoteStatus().hub],
+  (headers, name) => artifactAllowed(headers, listArtifacts().find((x) => x.name === name)?.workspaces))
 const artifactsMsg = (): ServerMsg => ({ type: 'artifacts', artifacts: listArtifacts(), port: artifactsPort, prolifica: prolificaState(), dir: ARTIFACTS })
 watchArtifacts(() => broadcast(artifactsMsg()))
 
@@ -1237,6 +1246,9 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   const [a, id, b, c, d] = parts
   // A request no route answers says which one it was, so its error is of use where it shows.
   const notFound = () => new HttpError(404, `Not found: ${method} ${url.pathname}`)
+  // A caller through web.codinger.app: only what this machine shares with it (server/sharing.ts).
+  const who = whoIs(req.headers)
+  checkApi(who, method, parts, (what) => new HttpError(404, what))
 
   // Remote access (server/remote.ts): set up on this machine only, not from the web.
   if (a === 'remote') {
@@ -1247,6 +1259,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     if (method === 'POST' && id === 'on') { remoteOn(!!(await json(req)).on); return send(res, 200, remoteStatus()) }
     if (method === 'POST' && id === 'forget') { remoteForget(); return send(res, 200, remoteStatus()) }
     if (method === 'POST' && id === 'hub') { remoteHub(String((await json(req)).hub ?? '')); return send(res, 200, remoteStatus()) }
+    if (method === 'GET' && id === 'sharing') return send(res, 200, sharing())
+    if (method === 'PUT' && id === 'sharing') return send(res, 200, setSharing(await json(req)))
   }
 
   // What the default model ('') and each alias ran last time, for the model picker.
@@ -1274,7 +1288,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     return
   }
   if (a === 'tasks') {
-    if (!id && method === 'GET') return send(res, 200, allTasks())
+    if (!id && method === 'GET') return send(res, 200, filterTasks(who, allTasks()))
     if (id && b === 'log' && method === 'GET') { const f = url.searchParams.get('from'); return send(res, 200, readLog(id, f == null ? undefined : Number(f))) }
     if (id && b === 'search' && method === 'GET') return send(res, 200, searchLog(id, url.searchParams.get('q') ?? ''))
     if (id && b === 'stop' && method === 'POST') return send(res, 200, stopTask(id, 'user'))
@@ -1282,7 +1296,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   }
   if (a === 'images' && method === 'POST') return send(res, 200, saveImage(String((await json(req)).dataUrl ?? '')))
   if (a === 'artifacts') {
-    if (!id && method === 'GET') return send(res, 200, artifactsMsg())
+    if (!id && method === 'GET') { const m = artifactsMsg(); return send(res, 200, who.remote && m.type === 'artifacts' ? { ...m, artifacts: filterArtifacts(who.access, m.artifacts) } : m) }
     if (id && b === 'publish' && method === 'POST') {
       const body = await json(req)
       const vis = ['public', 'unlisted', 'private'].includes(body.visibility) ? body.visibility : undefined
@@ -1376,6 +1390,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   }
   if (a === 'settings' && method === 'PUT') {
     const body = await json(req)
+    // A caller that sees only some workspaces has only some in its list: it must not set the list.
+    if (who.remote && !who.access?.all) { delete body.workspaces; delete body.groups; delete body.groupOrder }
     settings = {
       ...settings,
       ...(typeof body.leadAutoSend === 'boolean' ? { leadAutoSend: body.leadAutoSend } : {}),
@@ -1473,9 +1489,11 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'usage' && method === 'GET') {
     const title = (id: string) => sessions.get(id)?.meta.title ?? null
     if (id === 'ledger') {
+      // A caller that does not see a session gets no title for it (server/sharing.ts).
+      const shown = (cid: string | null | undefined) => !who.remote || (!!cid && !!sessions.get(cid) && levelIn(who, sessions.get(cid)!.meta.workspace) != null && sessions.get(cid)!.meta.kind === 'worker')
       let sums: Record<string, string> | undefined
       try { sums = JSON.parse(url.searchParams.get('sums') ?? 'null') ?? undefined } catch {}
-      return send(res, 200, { ...usageLedger.ledger(title, Number(url.searchParams.get('after')) || 0, sums), costs: costs.days(), rate: meter.rate() })
+      return send(res, 200, { ...usageLedger.ledger(title, Number(url.searchParams.get('after')) || 0, sums, shown), costs: costs.days(), rate: meter.rate() })
     }
     if (id === 'sync') { await usageLedger.sync(); return send(res, 200, usageLedger.reply(title)) }
     return send(res, 200, usageLedger.reply(title))
@@ -1611,12 +1629,18 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   }
   if (a !== 'sessions') throw notFound()
 
-  if (!id && method === 'POST') return send(res, 200, createSession(await json(req)).meta)
+  if (!id && method === 'POST') {
+    const body = await json(req)
+    // Its workspace: the one asked for, else its parent's (as createSession takes it).
+    const ws = body.workspace ? String(body.workspace) : body.parentId ? sessions.get(String(body.parentId))?.meta.workspace : undefined
+    if (levelIn(who, ws) !== 'write') throw new HttpError(403, `${remoteName()} does not let this caller start a session in that workspace`)
+    return send(res, 200, createSession(body).meta)
+  }
   // The sidebar's order for a set of siblings, top first.
   if (id === 'order' && method === 'PUT') {
     const { ids } = await json(req)
     if (!Array.isArray(ids)) throw new HttpError(400, 'ids must be a list')
-    ids.forEach((x, i) => { const m = sessions.get(String(x))?.meta; if (m) m.order = i })
+    ids.forEach((x, i) => { const m = sessions.get(String(x))?.meta; if (m && (!who.remote || levelIn(who, m.workspace) === 'write')) m.order = i })
     metaChanged()
     return send(res, 200, { ok: true })
   }
@@ -1650,7 +1674,10 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     }
     // Into another workspace, with the sessions it started that were in its old one. They go in
     // with no group there.
-    if (typeof body.workspace === 'string' && s.meta.kind === 'worker') toWorkspace(s.meta, body.workspace)
+    if (typeof body.workspace === 'string' && s.meta.kind === 'worker') {
+      if (levelIn(who, body.workspace) !== 'write') throw new HttpError(403, `${remoteName()} does not let this caller move a session to that workspace`)
+      toWorkspace(s.meta, body.workspace)
+    }
     if (typeof body.starred === 'boolean' && s.meta.kind === 'worker') s.meta.starred = body.starred || undefined
     if (typeof body.archived === 'boolean' && s.meta.kind === 'worker') { s.meta.archived = body.archived; if (body.archived) s.stop() }
     if (MODES.includes(body.permissionMode)) {
@@ -1753,7 +1780,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       reopen(s)
       // A message after an ask on the phone takes a note that names the ask.
       const h = hiddenFor(s, p), a = answered(s.meta.id)
-      s.send(p, a ? { ...h, hidden: [a, h.hidden].filter(Boolean).join('\n\n') } : h)
+      const via = who.remote ? { via: who.via } : {}
+      s.send(p, a ? { ...h, ...via, hidden: [a, h.hidden].filter(Boolean).join('\n\n') } : { ...h, ...via })
       userWrote(s)
       return send(res, 200, { ok: true })
     }
@@ -1769,7 +1797,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       // Delete from a message on; with parts, send them in its place (an edit).
       try { s.rewind(Number(body.seq)) } catch (e) { throw new HttpError(400, (e as Error).message) }
       const p: Part[] = Array.isArray(body.parts) ? body.parts : []
-      if (p.length) { reopen(s); s.send(p, hiddenFor(s, p)) }
+      if (p.length) { reopen(s); s.send(p, { ...hiddenFor(s, p), ...(who.remote ? { via: who.via } : {}) }) }
       return send(res, 200, { ok: true })
     }
     case 'run': {
@@ -1870,6 +1898,9 @@ const server = http.createServer(async (req, res) => {
   try {
     if (!localHost(req) || !localOrigin(req)) throw new HttpError(403, 'Codinger only answers requests from its own page')
     const url = new URL(req.url ?? '/', `http://${req.headers.host}`)
+    // Through web.codinger.app: never the agents' MCP tools, and never on to your other machines with
+    // this machine's token (a caller would then act as this machine there).
+    if (req.headers['x-codinger-remote'] && (url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/'))) throw new HttpError(403, 'Not through web.codinger.app')
     if (url.pathname === `/mcp/${MCP_TOKEN}`) {
       const lead = [...sessions.values()].find((s) => s.meta.kind === 'lead')
       return await handleMcp(req, res, lead ? [...tools, lookTool(lead.meta.id)] : tools)
@@ -1883,7 +1914,7 @@ const server = http.createServer(async (req, res) => {
     if (vite) return vite.middlewares(req, res)
     serveStatic(url.pathname, res, req.headers['x-codinger-remote'] ? `/m/${remoteName()}` : '')
   } catch (e) {
-    const status = e instanceof HttpError ? e.status : 500
+    const status = e instanceof HttpError || e instanceof Denied ? e.status : 500
     if (status === 500) console.error(e)
     if (!res.headersSent) send(res, status, { error: e instanceof Error ? e.message : String(e) })
   }
@@ -1913,19 +1944,26 @@ function serveStatic(p: string, res: http.ServerResponse, base = '') {
 // ---- websocket --------------------------------------------------------------
 
 const wss = new WebSocketServer({ noServer: true })
+sharingDeps({ session: (id) => sessions.get(id)?.meta, workspaces: () => settings.workspaces ?? [], tasks: allTasks })
+// New sharing: each caller's page connects again, and gets what it may see now.
+onSharingChange(() => { for (const [ws, who] of sockets) if (who.remote) ws.close(1012, 'Sharing changed') })
 server.on('upgrade', (req, socket, head) => {
   if (req.url?.startsWith('/api/remote/m/')) {
-    if (!localHost(req) || !localOrigin(req)) { socket.destroy(); return }
+    if (!localHost(req) || !localOrigin(req) || req.headers['x-codinger-remote']) { socket.destroy(); return }
     return remoteUpgrade(req, socket, head)
   }
   if (req.url !== '/ws') return // Vite's HMR socket has its own listener
   if (!localHost(req) || !localOrigin(req)) { socket.destroy(); return }
+  const who = whoIs(req.headers)
   wss.handleUpgrade(req, socket, head, (ws) => {
-    sockets.add(ws)
+    sockets.set(ws, who)
     ws.on('close', () => sockets.delete(ws))
-    ws.send(JSON.stringify({ type: 'hello', sessions: metas(), settings, usage, platform: process.platform, home: os.homedir(), auth: authState(), stale, staleAt, update: updateStatus(), remote: remoteStatus(), device: deviceType() } satisfies ServerMsg))
-    ws.send(JSON.stringify({ type: 'tasks', tasks: allTasks() } satisfies ServerMsg))
-    ws.send(JSON.stringify(artifactsMsg()))
+    // A caller with nothing shared gets its hello (so its page can say so), and nothing more.
+    const out = (m: ServerMsg) => { const f = filterMsg(who, m); if (f) ws.send(JSON.stringify(f)) }
+    out({ type: 'hello', sessions: metas(), settings, usage, platform: process.platform, home: os.homedir(), auth: authState(), stale, staleAt, update: updateStatus(), remote: remoteStatus(), device: deviceType(), ...(accessNote(who) ? { access: accessNote(who) } : {}) })
+    if (who.remote && !who.access) { sockets.delete(ws); return }
+    out({ type: 'tasks', tasks: allTasks() })
+    out(artifactsMsg())
   })
 })
 

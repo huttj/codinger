@@ -286,7 +286,8 @@ export function offTranscript(claudeId: string, cwd: string, u: any, model: stri
 // (the upTo of the last reply), for the sync. theirs: the reader's checksums
 // of its copy; a month that differs from ours goes whole, so a copy that
 // missed a part (or got one twice) is set right.
-export function ledger(title: (codingerId: string) => string | null, after = 0, theirs?: Record<string, string>): Ledger {
+// shown: whether the reader may see a conversation's title (server/sharing.ts); the numbers go either way.
+export function ledger(title: (codingerId: string) => string | null, after = 0, theirs?: Record<string, string>, shown: (codingerId: string | null | undefined) => boolean = () => true): Ledger {
   if (!scanning && (!at || Date.now() - at > 2 * 60_000)) void pass()
   const upTo = Date.now(), sums = digest(saved.ran)
   const repaired = after && theirs ? differ(sums, theirs) : []
@@ -305,7 +306,7 @@ export function ledger(title: (codingerId: string) => string | null, after = 0, 
       by.set(key, o)
     }
     o.claude.push(id)
-    o.title ||= (c.codinger && title(c.codinger)) || c.title || c.prompt
+    if (shown(c.codinger)) o.title ||= (c.codinger && title(c.codinger)) || c.title || c.prompt
     o.first = Math.min(o.first, c.first); o.last = Math.max(o.last, c.last)
     o.prompts += c.prompts
     addTok(o.tok, c.tok)
@@ -373,9 +374,9 @@ export async function sync() {
   const get = (p: string) => fetch(auth.hub + p, { headers: { authorization: `Bearer ${auth.token}` }, signal: AbortSignal.timeout(60_000) })
   let list: { name: string; label?: string; connected: boolean }[]
   try { list = await (await get('/_remote/machines')).json() } catch { return }
-  const self = remoteStatus().name
   // A hub that refuses the token answers with an error, not a list.
   if (!Array.isArray(list)) return
+  const self = remoteStatus().name
   for (const m of list) {
     if (m.name === self || !m.connected) continue
     try {

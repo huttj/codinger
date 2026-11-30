@@ -677,6 +677,7 @@ function UserTurn({ sid, e }: { sid: string; e: Extract<Event, { t: 'user' }> })
     <div className="user-wrap" onMouseLeave={() => setConfirm(false)}>
     <div className={`user-turn${e.from ? ` other${e.from === 'mail' ? ' mail' : ''}` : ''}`}>
       {e.from && e.from !== 'mail' && <div className="from" title={e.from === 'codinger' ? viaCodinger(e, tasks) : undefined}>via {e.from === 'master' ? 'lead' : e.from}</div>}
+      {e.via && <div className="from">sent from {e.via}</div>}
       {e.from !== 'codinger' && !!e.tasks?.length && (
         <div className="task-results">
           <button className={`replies-sum${showTasks ? ' open' : ''}`} title="These went to the agent with this message" onClick={() => setShowTasks(!showTasks)}>

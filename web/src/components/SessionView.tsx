@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
-import { api, changed, closeSession, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useStore, deselect, globalId, machineOf, localId, quietly, panelOf, setPanel, type PanelTab } from '../store.ts'
+import { api, changed, closeSession, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useStore, deselect, globalId, machineOf, labelOf, localId, quietly, panelOf, setPanel, type PanelTab } from '../store.ts'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { dragToGroup } from './Sidebar.tsx'
@@ -646,7 +646,8 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
         <DropZone m={m}>
           {(attachRef) => <>
             <Transcript sid={id} />
-            <Composer m={m} attachRef={attachRef} />
+            {/* A machine that shares this session's workspace to read only (server/sharing.ts). */}
+            {m.readOnly ? <p className="muted read-only-note">You can read this session. {labelOf(machineOf(m.id))} does not let you use it.</p> : <Composer m={m} attachRef={attachRef} />}
           </>}
         </DropZone>
         {tab && <>
