@@ -748,7 +748,7 @@ function DoneProblem({ sid, itemKey }: { sid: string; itemKey: string }) {
   return (
     <div className="done-problem">
       <button className="done-mark pop-in" title="Undo" onClick={() => undismissItem(sid, itemKey)}><CheckIcon size={12} /> Done</button>
-      <input placeholder="Any problem?" value={d.text} onChange={(e) => setDoneText(sid, itemKey, e.target.value)} />
+      <RichInput value={d.text} onChange={(t) => setDoneText(sid, itemKey, t)} images={[]} onImages={() => {}} placeholder="Any problem?" minRows={1} />
     </div>
   )
 }

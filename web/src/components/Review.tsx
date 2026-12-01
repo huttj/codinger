@@ -16,6 +16,7 @@ import { CheckIcon, ChevronIcon, TrashIcon, XIcon } from './Icons.tsx'
 import { renderInline, renderMd } from '../util.ts'
 import { baseName, dirName, ltr } from './FileView.tsx'
 import { FileTypeIcon, openFile } from './FileBrowser.tsx'
+import { RichInput } from './Inputs.tsx'
 
 const RECENT = 5   // outside a git repository, the files of the newest turns show
 
@@ -118,8 +119,10 @@ function Decision({ sid, g, rel, ro }: { sid: string; g: Review; rel(p: string):
   return <>
     {!ro && (
       <div className="rv-decide">
-        <textarea className="rv-text" rows={2} placeholder={v.verdict === 'reject' ? 'What is wrong (optional)' : 'A note for the agent (optional)'} value={d?.text ?? ''}
-          onChange={(e) => setDecisionText(sid, g.key, g.label, e.target.value)} onClick={(e) => e.stopPropagation()} />
+        <div className="rv-text" onClick={(e) => e.stopPropagation()}>
+          <RichInput value={d?.text ?? ''} onChange={(t) => setDecisionText(sid, g.key, g.label, t)} images={[]} onImages={() => {}}
+            placeholder={v.verdict === 'reject' ? 'What is wrong (optional)' : 'A note for the agent (optional)'} minRows={1} />
+        </div>
         <VerdictButtons value={v.verdict} sent={v.sent} onSet={(x) => decide(sid, g, rel, x)} label big dim={reviewStatus(sid, g).mixed} />
       </div>
     )}
@@ -221,9 +224,10 @@ export function LineCard({ sid, d, focus }: { sid: string; d: LineDraft; focus: 
         </span>
         <button className="icon-btn" data-tip="Delete the comment" onClick={() => removeDraft(sid, d.id)}><TrashIcon size={12} /></button>
       </div>
-      <textarea className="rv-text" rows={2} placeholder="Comment" value={d.text} autoFocus={focus}
-        onChange={(e) => updateLine(sid, d.id, { text: e.target.value })}
-        onKeyDown={(e) => { if (e.key === 'Escape' && !d.text.trim()) removeDraft(sid, d.id) }} />
+      <div className="rv-text">
+        <RichInput value={d.text} onChange={(t) => updateLine(sid, d.id, { text: t })} images={[]} onImages={() => {}} placeholder="Comment" autoFocus={focus} minRows={2}
+          onEscape={() => { if (!d.text.trim()) removeDraft(sid, d.id) }} />
+      </div>
     </div>
   )
 }

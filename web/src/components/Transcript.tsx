@@ -791,7 +791,12 @@ function PartHead({ p, sid }: { p: Part; sid?: string }) {
     {p.kind === 'dismiss' && <div className="sent-dismiss"><XIcon size={11} /> {p.items.map((i) => i.label).join(' · ')}</div>}
     {p.kind === 'pending' && <div className="sent-dismiss"><DashIcon size={11} /> Left open: {p.items.map((i) => i.label).join(' · ')}</div>}
     {p.kind === 'review' && <SentReview p={p} sid={sid} />}
-    {p.kind === 'done' && <div className="sent-dismiss sent-done"><CheckIcon size={11} /> {p.items.map((i) => i.text ? `${i.label} (${i.text})` : i.label).join(' · ')}</div>}
+    {p.kind === 'done' && p.items.some((i) => !i.text?.trim()) && <div className="sent-dismiss sent-done"><CheckIcon size={11} /> {p.items.filter((i) => !i.text?.trim()).map((i) => i.label).join(' · ')}</div>}
+    {/* An item with a problem: its label, then the problem as markdown. */}
+    {p.kind === 'done' && p.items.filter((i) => i.text?.trim()).map((i, k) => <div key={k}>
+      <div className="sent-dismiss sent-done"><CheckIcon size={11} /> {i.label}</div>
+      <WithPastes text={i.text!} render={renderText} sid={sid} className="md sent-reply" />
+    </div>)}
     {p.kind === 'answer' && <div className="answer-q" dangerouslySetInnerHTML={{ __html: renderInline(p.question.split('\n')[0]) }} />}
     {p.kind === 'answer' && p.choices?.length ? <div className="answer-choices">{p.choices.join('; ')}</div> : null}
   </>
@@ -808,7 +813,8 @@ function SentReview({ p, sid }: { p: Extract<Part, { kind: 'review' }>; sid?: st
     {p.comments.map((c, i) => (
       <div key={i} className={`sent-line ${c.verdict}`}>
         <button className="link mono" onClick={() => open(c.path, c.old ? undefined : c.line)}>{baseName(c.rel)}:{c.line}{c.end > c.line ? `–${c.end}` : ''}</button>
-        <span className={`rv-word ${c.verdict}`}>{c.verdict}</span> {c.text}
+        <span className={`rv-word ${c.verdict}`}>{c.verdict}</span>
+        <WithPastes text={c.text} render={renderText} sid={sid} className="md sent-reply" />
       </div>
     ))}
   </>

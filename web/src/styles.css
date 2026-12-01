@@ -554,7 +554,6 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 /* The note box is above the buttons, which are at the right under it. */
 .rv-decide > .rv-btns { align-self: flex-end; }
 .rv-group.asked .rv-decide { padding-left: 19px; }
-.rv-decide .rv-text { min-height: 0; }
 .rv-sent { font-size: calc(11.5px * var(--fs, 1)); }
 .rv-next { font-size: calc(12px * var(--fs, 1)); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-hint { padding: 0 0 4px; font-size: calc(11.5px * var(--fs, 1)); }
@@ -577,11 +576,14 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .rv-chip.on.reject { color: #fff; background: var(--bad); }
 .rv-chip.on.unsure { color: #000; background: var(--warn); }
 /* The note boxes look like the other text boxes (input, textarea at the top of this file). */
-.rv-text { display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 40px; }
+.rv-text { display: block; width: 100%; }
 .sent-verdict.approve { color: var(--ok); }
 .sent-verdict.reject { color: var(--bad); }
 .sent-line { font-size: calc(12.5px * var(--fs, 1)); }
 .sent-line .link { font-size: calc(11.5px * var(--fs, 1)); margin-right: 5px; }
+/* The text of a problem with a done item, or of a comment on lines: markdown, under its line. */
+.sent-reply { padding-left: 16px; font-size: calc(13px * var(--fs, 1)); }
+.sent-reply > :first-child { margin-top: 2px; } .sent-reply > :last-child { margin-bottom: 2px; }
 .rv-word { font-size: calc(10.5px * var(--fs, 1)); text-transform: uppercase; letter-spacing: .04em; margin-right: 3px; }
 .rv-word.approve { color: var(--ok); }
 .rv-word.reject { color: var(--bad); }
@@ -725,7 +727,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 .consider.st-completing, .consider.st-completed { border-left-color: var(--ok); box-shadow: none; background: color-mix(in srgb, var(--card) 60%, transparent); }
 .consider.st-completed .consider-body { opacity: .7; }
 .done-problem { display: flex; gap: 8px; align-items: center; margin: 4px 0 6px; }
-.done-problem input { flex: 1; font-size: calc(12.5px * var(--fs, 1)); }
+.done-problem .rich-input { flex: 1; min-width: 0; font-size: calc(12.5px * var(--fs, 1)); }
 .done-mark { display: inline-flex; gap: 4px; align-items: center; color: var(--ok); font-size: calc(12.5px * var(--fs, 1)); }
 button.done-mark { border: none; background: none; padding: 2px 6px; margin-left: -6px; border-radius: 5px; }
 button.done-mark:hover { background: color-mix(in srgb, var(--ok) 12%, transparent); }
@@ -1002,6 +1004,10 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
 .ri-edit .md-strike { text-decoration: line-through; }
 .ri-edit .md-hl { background: color-mix(in srgb, #f2c200 35%, transparent); border-radius: 3px; }
 .ri-edit .md-code { font-family: var(--mono); font-size: .92em; background: var(--panel); border-radius: 4px; padding: 0 2px; }
+/* The backticks are in the text's font: a mono backtick has wide empty sides, so a caret next to it looked
+   spaced off from the text. While they show, they give the box its room, so it has no padding. */
+.ri-edit .md-code > .md-mark { font-family: var(--font); }
+.ri-edit .md-code.md-active { padding: 0; }
 .ri-edit .md-link { color: var(--blue); }
 .ri-edit .md-h { font-weight: 700; } .ri-edit .md-h1 { font-size: 1.2em; } .ri-edit .md-h2 { font-size: 1.1em; }
 .ri-edit .md-bullet { color: var(--muted); }
@@ -1010,12 +1016,13 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
    is on its line; the text stays "- ", so the caret's offsets do not move. */
 .ri-edit { --col: .55em; }
 .ri-edit .md-hang { display: inline-block; width: 100%; box-sizing: border-box; vertical-align: top; padding-left: calc(var(--n) * var(--col)); text-indent: calc(var(--n) * var(--col) * -1); }
-.ri-edit .md-cols { display: inline-block; width: calc(var(--n) * var(--col)); text-indent: 0; white-space: pre; overflow: hidden; vertical-align: top; }
-/* A number is narrower than its columns: it sits at their right, as in a list on
-   the page, so the gap before the text is one space and the rest indents it. */
-.ri-edit .md-ol { text-align: right; }
+/* A marker or an indent is narrower than its columns: it sits at their right, as in a list
+   on the page, so the gap before the text is one space and the rest indents it. Chrome draws
+   a caret at the start of the text at the end of the box's text, so there it is next to the text. */
+.ri-edit .md-cols { display: inline-block; width: calc(var(--n) * var(--col)); text-indent: 0; white-space: pre; overflow: hidden; vertical-align: top; text-align: right; }
+/* The bullet takes the place of "- ", so the line does not move when "- " shows. */
 .ri-edit .md-li:not(.md-active) > .md-ul { position: relative; color: transparent; }
-.ri-edit .md-li:not(.md-active) > .md-ul::before { content: '•'; position: absolute; left: .1em; color: var(--muted); }
+.ri-edit .md-li:not(.md-active) > .md-ul::before { content: '• '; position: absolute; right: 0; color: var(--muted); }
 /* A quote shows its bar, or, while the caret is at its "> " (mdlive.ts), the "> " in the bar's place. */
 .ri-edit .md-quote:not(.md-at-mark) > .md-mark { display: none; }
 .ri-edit .md-quote.md-at-mark { border-left-color: transparent; padding-left: 0; }
@@ -1155,8 +1162,7 @@ mark.hl-purple { --hl: #8e4ec6; }
 .inbox-head { display: flex; align-items: center; gap: 8px; }
 .inbox-on { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); }
 .inbox-choices { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.inbox-text { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; max-height: 200px; resize: vertical; font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px; }
-.inbox-text:hover, .inbox-text:focus { border-color: var(--line); outline: none; }
+.inbox-text { margin-top: 6px; }
 
 /* ---- lead ---- */
 .lead { display: flex; height: 100%; }

@@ -342,13 +342,22 @@ function Inbox({ m }: { m: SessionMeta }) {
             <button className="icon-btn" title="Remove draft" onClick={() => void remove(i.id)}><XIcon size={13} /></button>
           </div>
           {!!i.choices?.length && <div className="inbox-choices">{i.choices.map((c) => <span key={c} className="chip static">{c}</span>)}</div>}
-          {i.kind !== 'dismiss' && (
-            <textarea className="inbox-text" defaultValue={i.text} rows={Math.min(8, Math.max(1, i.text.split('\n').length))}
-              placeholder={i.kind === 'done' ? 'Any problem?' : ''}
-              onBlur={(e) => { if (e.target.value !== i.text) void edit(i.id, e.target.value) }} />
-          )}
+          {i.kind !== 'dismiss' && <InboxText text={i.text} placeholder={i.kind === 'done' ? 'Any problem?' : ''} onSave={(t) => void edit(i.id, t)} />}
         </div>
       ))}
+    </div>
+  )
+}
+
+// The text of a draft in the inbox: saved when the field loses focus.
+function InboxText({ text, placeholder, onSave }: { text: string; placeholder: string; onSave(t: string): void }) {
+  const [v, setV] = useState(text)
+  const saved = useRef(text)
+  // A new text from the server replaces the field's text only when nothing is unsaved.
+  useEffect(() => { if (v === saved.current) setV(text); saved.current = text }, [text])
+  return (
+    <div className="inbox-text" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && v !== saved.current) { saved.current = v; onSave(v) } }}>
+      <RichInput value={v} onChange={setV} images={[]} onImages={() => {}} placeholder={placeholder} minRows={1} />
     </div>
   )
 }
