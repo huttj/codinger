@@ -168,3 +168,11 @@ export function promptFile(id: string, text: string): string {
   fs.writeFileSync(f, text)
   return f
 }
+
+// The prompt file a session started with last, if it has one: a session keeps it (server/session.ts).
+export function keptPrompt(id: string): string | null {
+  const f = path.join(PROMPTS, `${id}.md`)
+  return fs.existsSync(f) ? f : null
+}
+
+export const promptHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)

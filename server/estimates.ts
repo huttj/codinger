@@ -67,19 +67,26 @@ export function estimatesReply(title: (sid: string) => string | undefined): Esti
   return { rows, found: found() }
 }
 
-export function estimatesPrompt(): string {
+// How the saved estimates compared with the work: in read_spend and save_estimate, not in
+// the system prompt, which a session keeps as it is (server/session.ts).
+export function estimatesFound(): string {
   const f = found()
-  const seen = f.n >= 3
+  return f.n >= 3
     ? `From the ${f.n} estimates saved so far (medians): the work took ${f.time != null ? `${ratio(f.time)} the estimated time` : 'no time measure yet'}${f.cost != null ? ` and ${ratio(f.cost)} the estimated cost` : ''}${f.perHour != null ? `; 1 human hour was about ${round(f.perHour, 1)} minutes and $${round(f.usdPerHour!)}` : ''}. Correct your estimates by these.`
     : `One early data point (Opus 5.5, October 2026): work that a gut feeling put at 13 human hours took 11 minutes and $4.50, so 1 gut hour was about 1 minute and $0.35.`
+}
+
+export function estimatesPrompt(): string {
   return `
 ## Time and cost estimates
 You do not have to give estimates. If you give one, give it in agent time on the clock, not in a
 person's hours ("2–3 hours", "half a day"): you work much faster than a person. Give the cost
 too when it matters: dollars at API prices, tokens, or the share of the plan's usage limits. If
 a figure in human hours helps the user, give it second, and label it.
-${seen} Most of the cost is cache reads: each call reads the whole context again, so the cost
-grows with the size of your context, not only with the size of the work.
+Before you give an estimate, call read_spend: it also shows how the estimates saved so far
+compared with the work. Correct your estimate by that. Most of the cost is cache reads: each call
+reads the whole context again, so the cost grows with the size of your context, not only with the
+size of the work.
 When you give an estimate, save it with save_estimate before you start the work. When the work
 is done, call save_actual: Codinger measures the time and cost between the two calls and
 compares them with your estimate. The time counts only your turns: the time when you wait for
@@ -110,7 +117,7 @@ export function estimateTools(id: string, meta: () => SessionMeta): Tool[] {
           ...(Number(args?.usd) > 0 ? { usd: Number(args.usd) } : {}), ...(Number(args?.human_hours) > 0 ? { humanHours: Number(args.human_hours) } : {}),
         }
         append({ k: 'estimate', ...e })
-        return `Saved estimate \`${e.id}\`. When the work is done, call save_actual.`
+        return `Saved estimate \`${e.id}\`. When the work is done, call save_actual.\n\n${estimatesFound()} If that changes your estimate, tell the user.`
       },
     },
     {

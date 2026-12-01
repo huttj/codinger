@@ -426,6 +426,33 @@ function DismissedChip({ sid }: { sid: string }) {
   )
 }
 
+// A session keeps its system prompt (server/session.ts). When Codinger builds another one now
+// (an update, AGENTS.md, Settings), you choose: take it, at the price of a full cache write, or ignore it.
+// With an expired cache the next start takes it by itself, for free, so the notice waits for a warm cache.
+function PromptNotice({ m }: { m: SessionMeta }) {
+  useStore()   // the dollars-or-percent choice
+  const now = useNow()
+  const [busy, setBusy] = useState(false)
+  if (!m.promptChanged) return null
+  const cache = cacheOf(m, now)
+  if (!m.context.used || cache.left == null || cache.cold) return null
+  const choose = async (ignore: boolean) => {
+    setBusy(true)
+    try { await api(`/api/sessions/${m.id}/prompt`, 'POST', ignore ? { ignore: true } : {}) } finally { setBusy(false) }
+  }
+  return (
+    <div className="cache-guard prompt-notice">
+      <span>
+        <b>The system prompt changed elsewhere.</b> Update it in this session?{' '}
+        It will cause a full cache rewrite of {kTokens(m.context.used)} tokens at about <button className="link" title="Show as dollars or % of 5-hour or weekly limit" onClick={toggleMoney}><b>{moneyLong(cache.dollars.cold)}</b></button>.
+        {' '}If you ignore it, the session gets it after its cache expires, for free.
+      </span>
+      <button className="link" disabled={busy} onClick={() => void choose(true)}>Ignore</button>
+      <button className="primary" disabled={busy} onClick={() => void choose(false)}>Update</button>
+    </div>
+  )
+}
+
 // On a phone the word goes, for room.
 const resolve = (n: number) => <>Resolve {n}<span className="not-phone not-narrow"> {n === 1 ? 'issue' : 'issues'}</span> ↑</>
 
@@ -486,6 +513,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
           {open.length > 0 && <button className={`chip open-chip${warned ? ' warn' : ''}`} onClick={() => revealItem(open[0].key)}>{open.length} open</button>}
         </div>
       )}
+      <PromptNotice m={m} />
       {costly && n > 0 && (
         <div key={nudge} className={`cache-guard${nudge ? ' nudge' : ''}`}>
           <span>

@@ -358,15 +358,17 @@ restarts.
 `~/.codinger/AGENTS.md` is added to the system prompt of every session. Edit it in
 **Settings** (the gear at the bottom of the sidebar). The first run creates it with the rules
 of ASD-STE100 Simplified Technical English for the text Claude writes to you. (How to mark
-the kinds of content is Codinger's own prompt, in `server/prompts.ts`.) It is read when a
-session's process starts, so an edit reaches a running session the next time it wakes from
-sleep.
+the kinds of content is Codinger's own prompt, in `server/prompts.ts`.) A new session, or a
+session after `/clear`, gets the current file.
 
-That next start costs more: the system prompt comes before the conversation in the prompt
-cache, so a changed system prompt makes Claude write the whole conversation to the cache
-again, at the price of a cache write. The same happens when anything else in the system
-prompt changes between two starts of a session's process (see `server/index.ts`, where the
-worker prompt is built).
+A session keeps the system prompt it started with: the system prompt comes before the
+conversation in the prompt cache, so a changed system prompt makes Claude write the whole
+conversation to the cache again, at the price of a cache write. When an AGENTS.md edit, a
+Codinger update or a setting changes the prompt that Codinger builds, each open session with a
+warm cache shows a notice above its message box, with the price of that cache write. **Update**
+gives the session the new prompt from its next message; **Ignore** closes the notice. A session
+whose cache expired gets the new prompt at its next start by itself, since it writes the whole
+conversation to the cache then anyway (see `server/session.ts`, `promptFile`).
 
 ## Where things live
 

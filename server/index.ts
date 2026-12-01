@@ -18,7 +18,7 @@ import os from 'node:os'
 import { Session, pushBody, slashCommand, type Hooks, type Launch, type SlashCommand } from './session.ts'
 import { Proc } from './proc.ts'
 import { findHistory, importTranscript, lastCache, listDirs, listHistory } from './history.ts'
-import { WORKER_PROMPT, lookPrompt, workerNotesPrompt } from './prompts.ts'
+import { LOOK_NOTE, WORKER_PROMPT, lookPrompt, workerNotesPrompt } from './prompts.ts'
 import { LOOK_OPTIONS, LOOK_SLOTS, cleanLook, describeLook } from '../shared/looks.ts'
 import { cleanAppearance } from '../shared/appearance.ts'
 import { bumpEmoji, bumpSessionEmoji, cleanEmojiUse } from '../shared/emoji.ts'
@@ -36,7 +36,7 @@ import { AGENTS_FILE, agentsPrompt, readAgentsMd, writeAgentsMd } from './agents
 import { handleMcp, type Tool } from './mcp.ts'
 import { spendSince, spendText } from './spend.ts'
 import { backfillSubagentSpend } from './subspend.ts'
-import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesPrompt, estimatesReply } from './estimates.ts'
+import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { answered, askTools, asksReply, cancelAsk, forgetAsks, startAsks } from './asks.ts'
 import { forgetIcon, setIcon } from './icons.ts'
 import { MAIL_TOOLS, flushMail, mailTools, release, startMail, stepped, takeMail, turnEnded, userWrote } from './mail.ts'
@@ -49,7 +49,7 @@ import { onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink,
 import { accessNote, artifactAllowed, checkApi, Denied, filterArtifacts, filterMsg, filterTasks, levelIn, sharingDeps, whoIs, type Who } from './sharing.ts'
 import { startUpdates, updateModeChanged, updateNow, updatePrompt, updateStatus } from './update.ts'
 import {
-  DATA, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, resolveModel, aliasModels, foundModels, loadSessions, promptFile, loadSettings, saveImage, saveSessions, saveSettings,
+  DATA, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, resolveModel, aliasModels, foundModels, loadSessions, keptPrompt, promptFile, promptHash, loadSettings, saveImage, saveSessions, saveSettings,
 } from './store.ts'
 import { startModelCheck } from './models.ts'
 import { mergeVersions } from '../shared/models.ts'
@@ -270,6 +270,28 @@ const hooks: Hooks = {
   mcpServers: (s) => s.meta.mcp ? configsFor(s.meta.cwd, s.meta.mcp.on) : null,
 }
 
+// The system prompt Codinger builds for a session now. A session keeps the one it started
+// with (Session.promptFile), so nothing here may change with the session's own state.
+function promptOf(meta: SessionMeta): string {
+  return WORKER_PROMPT + (settings.estimates !== false ? estimatesPrompt() : '') + lookPrompt() + titlePrompt() + mcpPrompt(meta) + artifactsPrompt()
+    + (settings.notes !== false ? workerNotesPrompt(notesFile(meta.id)) : '') + agentsPrompt()
+}
+
+// A session whose prompt differs from the one Codinger builds now shows a notice, with Update
+// (renewPrompt) or Ignore. Sessions from before Codinger kept prompts keep theirs, with no notice.
+function checkPrompts() {
+  let changed = false
+  for (const s of sessions.values()) {
+    const m = s.meta
+    if (m.archived || !keptPrompt(m.id)) continue
+    const now = promptHash(promptOf(m))
+    if (!m.promptBase) { m.promptBase = now; changed = true }
+    const differs = now !== m.promptBase || undefined
+    if (differs !== m.promptChanged) { m.promptChanged = differs; changed = true }
+  }
+  if (changed) metaChanged()
+}
+
 function launchFor(meta: SessionMeta): () => Launch {
   // Every session gets Codinger's tools, pre-approved, and keeps its own MCP servers too.
   return () => {
@@ -287,7 +309,7 @@ function launchFor(meta: SessionMeta): () => Launch {
         // Artifacts live in one folder for every session (server/artifacts.ts).
         '--add-dir', ARTIFACTS,
       ],
-      prompt: WORKER_PROMPT + (settings.estimates !== false ? estimatesPrompt() : '') + lookPrompt(meta.look) + titlePrompt(meta) + mcpPrompt(meta) + artifactsPrompt() + (notes ? workerNotesPrompt(notesFile(meta.id)) : '') + agentsPrompt(),
+      prompt: promptOf(meta),
     }
   }
 }
@@ -326,6 +348,9 @@ for (const m of loadSessions()) {
   if (!meta.cache && meta.started) meta.cache = lastCache(meta.cwd, meta.claudeSessionId) ?? undefined
   adopt(meta)
 }
+checkPrompts()
+// A Codinger update restarts the server; AGENTS.md and Settings change while it runs.
+setInterval(checkPrompts, 60_000).unref()
 // Costs saved before October 22, 2026 left out the subagents' calls: add them, once.
 backfillSubagentSpend([...sessions.values()].map((s) => s.meta), metaChanged).catch((e) => console.error('subagent spend:', e))
 // Auto mode became the default: move sessions still on the old defaults over, once.
@@ -519,6 +544,8 @@ function hiddenFor(s: Session, parts: Part[]): { hidden?: string; tasks?: string
   // Tasks that ended since it last heard; the message keeps their ids, to show them.
   const ended = tasksEnded(s)
   out.push(...ended.map(endText))
+  // Here, not in the system prompt: a session keeps that prompt as it is (promptOf).
+  if (!s.meta.look || !Object.keys(s.meta.look).length) out.push(LOOK_NOTE)
   return out.length ? { hidden: out.join('\n\n'), ...(ended.length ? { tasks: ended.map((t) => t.id) } : {}) } : {}
 }
 
@@ -744,14 +771,12 @@ function holdReasons(s: Session): string[] {
   return why
 }
 
-// The critter's look, chosen by the Claude in that session.
-// Workers name their session after its task, and keep the name current, unless you named it.
+// Workers name their session after its task, and keep the name current.
 // A name is a small thing of the session's own: Claude may always rename it, and
-// when it renames one the user named, the user's name is kept to undo to.
-function titlePrompt(meta: SessionMeta): string {
-  const base = `\n\n## Your session's name\nName this session after its task with the set_title tool: 2 to 5 words, like "Login flow fix". Do it once the task is clear, and again only if the task changes a lot. Do not mention it unless the user asks.`
-  if (!meta.titleByUser) return base + '\n'
-  return base + ` The user named this session "${meta.title}"; you may still rename it when the task changes, and they can undo it.${meta.titleUndone ? ` They undid your rename to "${meta.titleUndone}", so do not propose that one again.` : ''}\n`
+// when it renames one the user named, the user's name is kept to undo to (set_title says so).
+// A function, not a const: checkPrompts runs at startup, above this line.
+function titlePrompt(): string {
+  return `\n\n## Your session's name\nName this session after its task with the set_title tool: 2 to 5 words, like "Login flow fix". Do it once the task is clear, and again only if the task changes a lot. Do not mention it unless the user asks.\n`
 }
 
 // A session that started with your MCP servers off is told their names, and may turn one on.
@@ -761,7 +786,6 @@ function mcpPrompt(meta: SessionMeta): string {
   const may = settings.mcpClaude !== false
   return `\n\n## MCP servers\nThis session started with the user's MCP servers off, to keep its context small.`
     + (names.length ? ` These are available: ${names.join(', ')}.` : ' Codinger does not know their names yet: call use_mcp_server with no name.')
-    + (meta.mcp.on.length ? ` Turned on: ${meta.mcp.on.join(', ')}.` : '')
     + ` When the task needs one, turn it on with the use_mcp_server tool${may ? '' : ', which asks the user first'}, then use its tools (they may come as deferred tools: load them with ToolSearch). Do not turn on a server the task does not need.\n`
 }
 
@@ -805,6 +829,7 @@ function titleTool(id: string): Tool {
       if (!t) return 'Give a title of 2 to 5 words.'
       if (t === s.meta.title) return `It is already "${t}".`
       const m = s.meta
+      if (m.titleUndone && t.toLowerCase() === m.titleUndone.toLowerCase()) return `The user undid your rename to "${t}", so it stays "${m.title}". Do not propose that name again.`
       // Over a name the user gave, keep theirs to undo to.
       if (m.titleByUser && m.titleBefore == null) m.titleBefore = m.title
       m.title = t
@@ -917,8 +942,9 @@ function spendTool(id: string): Tool {
     run: async (args) => {
       const s = get(id), now = Date.now()
       const since = Number(args?.since) || undefined
-      if (!s.meta.claudeSessionId) return 'This session has made no API calls yet.'
-      return spendText(await spendSince(s.meta.claudeSessionId, since), { since, now, usage })
+      const found = settings.estimates !== false ? `\n\n${estimatesFound()}` : ''
+      if (!s.meta.claudeSessionId) return `This session has made no API calls yet.${found}`
+      return spendText(await spendSince(s.meta.claudeSessionId, since), { since, now, usage }) + found
     },
   }
 }
@@ -1172,6 +1198,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     if (typeof body.text !== 'string') throw new HttpError(400, 'text must be a string')
     writeAgentsMd(body.text)
     recordVersion(AGENTS_FILE, { kind: 'settings' })
+    checkPrompts()
     return send(res, 200, { path: AGENTS_FILE, text: body.text })
   }
   if (a === 'groups' && id && b === 'workspace' && method === 'POST') {
@@ -1622,6 +1649,13 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       return send(res, 200, { ok: true })
     }
     case 'interrupt': endAutopilot(s, 'you stopped it'); s.interrupt(); return send(res, 200, { ok: true })
+    // The system prompt changed elsewhere: take the new one now (update), or ignore it (ignore):
+    // the session gets it at its next start after the cache expired (Session.promptFile).
+    case 'prompt': {
+      if (body.ignore) { s.meta.promptBase = promptHash(promptOf(s.meta)); s.meta.promptChanged = undefined; metaChanged() }
+      else s.renewPrompt()
+      return send(res, 200, { ok: true })
+    }
     case 'autopilot': {
       // Start, or start again with a new goal and budget. A session between turns goes on now.
       if (s.meta.kind !== 'worker') throw new HttpError(400, 'Only a worker session can run on autopilot')

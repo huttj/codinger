@@ -15,6 +15,7 @@ import { fromUser } from '../shared/inbox.ts'
 import { formatReview } from '../shared/review.ts'
 import { formatMail } from '../shared/mail.ts'
 import { flagArgs } from '../shared/flags.ts'
+import { cacheLeft } from '../shared/cache.ts'
 import { mediaTypeOf, splitImages, withoutImages } from '../shared/images.ts'
 import { splitPastes } from '../shared/pastes.ts'
 import type { Block, Event, Part, PermissionMode, SessionMeta, Status, Usage } from '../shared/types.ts'
@@ -23,7 +24,7 @@ import { entryBefore } from './history.ts'
 import { Proc } from './proc.ts'
 import { keepMediaIn } from './media.ts'
 import { addSpend, costOf } from '../shared/prices.ts'
-import { appendEvent, imageFile, knownWindow, learnModel, learnWindow, promptFile, readEvents, writeEvents } from './store.ts'
+import { appendEvent, imageFile, keptPrompt, knownWindow, learnModel, learnWindow, promptFile, promptHash, readEvents, writeEvents } from './store.ts'
 
 export type Hooks = {
   meta(s: Session): void
@@ -62,6 +63,7 @@ export class Session {
   private outstanding = 0        // turns sent but not yet finished
   private background = 0         // background tasks (shells, agents) the process is running
   private sleepTimer: NodeJS.Timeout | null = null
+  private newPrompt = false      // renewPrompt wrote a new system prompt: end the process when it can sleep
   private stopping = false       // we asked the process to end (sleep, close, delete)
   private interrupted = false
   private authRetry: number | null = null  // a message that failed for want of a login, to send again
@@ -146,6 +148,8 @@ export class Session {
       if (this.sleepTimer) { clearTimeout(this.sleepTimer); this.sleepTimer = null }
       return
     }
+    // A new system prompt waits for the process to end: end it now, so the next message starts with it.
+    if (this.newPrompt) { this.newPrompt = false; this.stop(); return }
     if (this.sleepTimer) return
     this.sleepTimer = setTimeout(() => {
       this.sleepTimer = null
@@ -159,6 +163,7 @@ export class Session {
     // A process that is on its way out (asleep, closed) takes no more input; start a new one.
     if (this.proc && !this.stopping) return
     this.stopping = false
+    this.newPrompt = false   // this process starts with the newest prompt file
     const { args, prompt } = this.launch()
     const m = this.meta
     const full = [
@@ -171,7 +176,7 @@ export class Session {
       ...flagArgs(m.flags, os.homedir()),
       ...(m.resumeAt ? ['--resume', m.claudeSessionId, '--resume-session-at', m.resumeAt, '--fork-session']
         : m.started ? ['--resume', m.claudeSessionId] : ['--session-id', m.claudeSessionId]),
-      '--append-system-prompt-file', promptFile(m.id, prompt),
+      '--append-system-prompt-file', this.promptFile(prompt, true),
       ...args,
     ]
     if (!fs.existsSync(m.cwd)) throw new Error(`Directory not found: ${m.cwd}`)
@@ -270,7 +275,7 @@ export class Session {
         // Its flags too: the same tools, so the same prompt cache.
         ...flagArgs(m.flags, os.homedir()),
         '--resume', m.claudeSessionId, '--fork-session', '--no-session-persistence', '--max-turns', '1',
-        '--append-system-prompt-file', promptFile(m.id, prompt),
+        '--append-system-prompt-file', this.promptFile(prompt),
         ...args,
       ],
       cwd: m.cwd,
@@ -283,6 +288,30 @@ export class Session {
   setMcp(servers: Record<string, unknown>) {
     if (!this.proc || this.stopping) return
     this.write({ type: 'control_request', request_id: `mcp-${randomUUID()}`, request: { subtype: 'mcp_set_servers', servers } })
+  }
+
+  // Claude caches the system prompt before the conversation, so a new prompt writes the whole
+  // conversation to the cache again. A session therefore starts with the same prompt file each
+  // time (store.ts keeps it), and gets the prompt Codinger builds now only after a /clear,
+  // when you choose Update (renewPrompt), or at a start after the cache expired: then the
+  // whole conversation goes to the cache again anyway, so a new prompt costs nothing extra.
+  // The 1-hour fallback TTL counts a session with no cache record as cold only when it surely is.
+  private promptFile(built: string, start = false): string {
+    const kept = keptPrompt(this.meta.id)
+    const left = start ? cacheLeft(this.meta, Date.now(), 3_600_000) : 0
+    if (kept && !(start && (left == null || left <= 0))) return kept
+    this.meta.promptBase = promptHash(built)
+    this.meta.promptChanged = undefined
+    return promptFile(this.meta.id, built)
+  }
+
+  renewPrompt() {
+    const built = this.launch().prompt
+    promptFile(this.meta.id, built)
+    this.meta.promptBase = promptHash(built)
+    this.meta.promptChanged = undefined
+    if (this.proc) { this.newPrompt = true; this.scheduleSleep() }
+    this.hooks.meta(this)
   }
 
   stop() {
@@ -612,6 +641,8 @@ export class Session {
         m.pendingCritical = 0
         m.pendingReviews = 0
         this.notice('Conversation cleared. Claude starts fresh from here.')
+        // A new conversation: a new system prompt costs little now.
+        this.renewPrompt()
         this.refresh()
         return
       }

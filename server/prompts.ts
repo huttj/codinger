@@ -1,4 +1,3 @@
-import { describeLook, type Look } from '../shared/looks.ts'
 
 const WIN = process.platform === 'win32'
 const PORT = Number(process.env.PORT ?? 4545)
@@ -172,15 +171,15 @@ once; that is welcome, not nagging. Address each note and answer.
 `
 
 // The session's critter, and whether Claude has picked what it wears yet.
-export function lookPrompt(look?: Look): string {
-  const chosen = look && Object.keys(look).length
+export function lookPrompt(): string {
   return `
 ## Your critter
-Codinger shows you as a small pixel critter next to your session. ${chosen
-    ? `Its look: ${describeLook(look)}. You chose it with the set_look tool; you can change it, but there is no need.`
-    : 'It has no look yet. Early in your next turn, call the set_look tool once and choose what suits you: a colour, and any of a hat, hair, eyewear, a face, something at the neck, and something to hold. Then carry on. Do not mention it unless the user asks.'}
+Codinger shows you as a small pixel critter next to your session. You choose its look with the set_look tool: a colour, and any of a hat, hair, eyewear, a face, something at the neck, and something to hold. When Codinger tells you with a message that it has no look yet, call set_look once early in that turn, then carry on. Do not mention it unless the user asks.
 `
 }
+
+// Sent with each message while the critter has no look (server/index.ts, hiddenFor).
+export const LOOK_NOTE = '[Codinger] Your critter has no look yet: call set_look once in this turn.'
 
 // The sections of a session's notes (server/notes.ts), for the worker and the rolling call alike.
 export const NOTES_SECTIONS = `## Goal

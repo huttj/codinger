@@ -72,6 +72,10 @@ export type SessionMeta = {
   mcp?: { strict: true; on: string[]; missing?: string }
   // The model it will probably run, until Claude Code reports the real one into model.
   expectedModel?: string
+  // A hash of the system prompt Codinger built when this session took its prompt, or when you
+  // chose to ignore a change (server/session.ts). promptChanged: Codinger builds another one now.
+  promptBase?: string
+  promptChanged?: boolean
   // Set by a rewind: the next start resumes claudeSessionId cut at this entry, as a fork.
   resumeAt?: string | null
   autopilot?: Autopilot

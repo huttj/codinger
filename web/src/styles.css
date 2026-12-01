@@ -1340,6 +1340,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .emoji-peek svg { width: .8em; height: .8em; }
 .cache-guard { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; padding: 8px 12px; border-radius: 8px; font-size: calc(13px * var(--fs, 1)); border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line)); background: color-mix(in srgb, var(--bad) 9%, var(--card)); }
 .cache-guard .primary { flex: none; background: var(--bad); border-color: var(--bad); color: #fff; }
+.prompt-notice { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 9%, var(--card)); }
+.prompt-notice > span { flex: 1; }
+.prompt-notice .primary { background: var(--accent); border-color: var(--accent); }
 .cache-guard.nudge { animation: shake .35s ease-in-out; }
 @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
 .card-gauges { display: flex; align-items: center; gap: 8px; }
