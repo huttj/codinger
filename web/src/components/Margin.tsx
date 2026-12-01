@@ -56,7 +56,7 @@ function sentEntries(events: Event[]): Entry[] {
   for (const e of events) {
     if (e.t !== 'user') continue
     e.parts.forEach((p, i) => {
-      // A reply to a whole item (the lead's) has no passage to sit beside.
+      // A reply to a whole item has no passage to sit beside.
       if (p.kind !== 'note' || !p.anchor.pieces.length) return
       // Reactions show beside their passage (AssistantMessage).
       if (isReaction(p.text) && !p.images?.length) return

@@ -11,14 +11,14 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { Event, InboxItem, Part, PermissionMode, ServerMsg, SessionMeta, Settings, Usage } from '../shared/types.ts'
-import { criticalUnanswered, inboxLabel, inboxParts, openItemsOf } from '../shared/inbox.ts'
+import type { Event, Part, PermissionMode, ServerMsg, SessionMeta, Settings, Usage } from '../shared/types.ts'
+import { criticalUnanswered } from '../shared/inbox.ts'
 import { execFile, spawn } from 'node:child_process'
 import os from 'node:os'
 import { Session, pushBody, slashCommand, type Hooks, type Launch, type SlashCommand } from './session.ts'
 import { Proc } from './proc.ts'
 import { findHistory, importTranscript, lastCache, listDirs, listHistory } from './history.ts'
-import { LEAD_PROMPT, WORKER_PROMPT, lookPrompt, workerNotesPrompt } from './prompts.ts'
+import { WORKER_PROMPT, lookPrompt, workerNotesPrompt } from './prompts.ts'
 import { LOOK_OPTIONS, LOOK_SLOTS, cleanLook, describeLook } from '../shared/looks.ts'
 import { cleanAppearance } from '../shared/appearance.ts'
 import { bumpEmoji, bumpSessionEmoji, cleanEmojiUse } from '../shared/emoji.ts'
@@ -41,7 +41,7 @@ import { answered, askTools, asksReply, cancelAsk, forgetAsks, startAsks } from 
 import { forgetIcon, setIcon } from './icons.ts'
 import { MAIL_TOOLS, flushMail, mailTools, release, startMail, stepped, takeMail, turnEnded, userWrote } from './mail.ts'
 import { AUTOPILOT_MODES, amount, nudge, startAutopilot, usedOf, verdict } from './autopilot.ts'
-import { blame, initFileHistory, moveHistory, noteEdit, record as recordVersion, versions } from './filehistory.ts'
+import { blame, initFileHistory, noteEdit, record as recordVersion, versions } from './filehistory.ts'
 import { claim, refresh, toolEnded, toolStarted, whoChanged } from './changes.ts'
 import { CLAUDE, authState, cancelLogin, childEnv, initAuth, needed as authNeeded, startLogin, submitCode } from './auth.ts'
 import { deviceType, findDevice } from './device.ts'
@@ -49,7 +49,7 @@ import { onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink,
 import { accessNote, artifactAllowed, checkApi, Denied, filterArtifacts, filterMsg, filterTasks, levelIn, sharingDeps, whoIs, type Who } from './sharing.ts'
 import { startUpdates, updateModeChanged, updateNow, updatePrompt, updateStatus } from './update.ts'
 import {
-  DATA, LEAD_DIR, LEAD_NOTES, OLD_LEAD_NOTES, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, leadRenamed, resolveModel, aliasModels, foundModels, loadSessions, promptFile, loadSettings, saveImage, saveSessions, saveSettings,
+  DATA, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, resolveModel, aliasModels, foundModels, loadSessions, promptFile, loadSettings, saveImage, saveSessions, saveSettings,
 } from './store.ts'
 import { startModelCheck } from './models.ts'
 import { mergeVersions } from '../shared/models.ts'
@@ -75,7 +75,6 @@ const MCP_TOKEN = (() => {
   fs.writeFileSync(f, t, { mode: 0o600 })
   return t
 })()
-const LEAD_ID = 'lead'
 const MODES: PermissionMode[] = ['auto', 'default', 'acceptEdits', 'plan', 'bypassPermissions']
 
 // ---- state ----------------------------------------------------------------
@@ -244,7 +243,7 @@ const hooks: Hooks = {
     metaChanged()
     if (event.t === 'assistant') stepped(s, event.blocks.flatMap((b) => b.type === 'tool_use' ? [b.name] : []))
     if (event.t === 'assistant') for (const b of event.blocks) if (b.type === 'tool_use') toolStarted(s.meta.cwd, b.id, b.name, event.ts)
-    if (event.t === 'result') setImmediate(() => { autoSend(s); flushMail(s); taskTurn(s); autopilotTurn(s, event.isError); raiseTurn(s); turnEnded(s) })
+    if (event.t === 'result') setImmediate(() => { flushMail(s); taskTurn(s); autopilotTurn(s, event.isError); raiseTurn(s); turnEnded(s) })
     // A tool call that finished may have changed a tracked file: record it with this message.
     if (event.t === 'tool_result') {
       const ev = s.getEvents()
@@ -272,8 +271,8 @@ const hooks: Hooks = {
 }
 
 function launchFor(meta: SessionMeta): () => Launch {
-  // Every session gets Codinger's set_look tool, pre-approved; workers keep their own MCP servers too.
-  if (meta.kind === 'worker') return () => {
+  // Every session gets Codinger's tools, pre-approved, and keeps its own MCP servers too.
+  return () => {
     const notes = settings.notes !== false
     // The worker writes its own notes: their folder (and its .gitignore) is there first.
     if (notes) notesDir(meta)
@@ -291,16 +290,6 @@ function launchFor(meta: SessionMeta): () => Launch {
       prompt: WORKER_PROMPT + (settings.estimates !== false ? estimatesPrompt() : '') + lookPrompt(meta.look) + titlePrompt(meta) + mcpPrompt(meta) + artifactsPrompt() + (notes ? workerNotesPrompt(notesFile(meta.id)) : '') + agentsPrompt(),
     }
   }
-  return () => ({
-    prompt: LEAD_PROMPT + lookPrompt(meta.look) + agentsPrompt(),
-    args: [
-      '--strict-mcp-config',
-      '--mcp-config', JSON.stringify({ mcpServers: { codinger: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp/${MCP_TOKEN}` } } }),
-      '--allowedTools', 'mcp__codinger',
-      '--tools', 'Read,Write,Edit,Glob,Grep',
-      '--autocompact', '200k',
-    ],
-  })
 }
 
 function adopt(meta: SessionMeta): Session {
@@ -325,7 +314,7 @@ function newMeta(o: Partial<SessionMeta> & { cwd: string; title: string }): Sess
     id: randomUUID().slice(0, 8), kind: 'worker', parentId: null, model: null, permissionMode: 'auto',
     claudeSessionId: randomUUID(), started: false, createdAt: now, lastActivity: now, status: 'new',
     running: false, unread: false, compacting: false, context: { used: 0, window: knownWindow(expected) }, pendingAsks: 0,
-    lastText: '', error: null, archived: false, inbox: [], ...(expected ? { expectedModel: expected } : {}), ...o,
+    lastText: '', error: null, archived: false, ...(expected ? { expectedModel: expected } : {}), ...o,
   }
 }
 
@@ -337,20 +326,11 @@ for (const m of loadSessions()) {
   if (!meta.cache && meta.started) meta.cache = lastCache(meta.cwd, meta.claudeSessionId) ?? undefined
   adopt(meta)
 }
-if (!sessions.has(LEAD_ID)) {
-  adopt(newMeta({ id: LEAD_ID, kind: 'lead', title: 'Lead', cwd: LEAD_DIR }))
-  metaChanged()
-}
-if (leadRenamed) {
-  get(LEAD_ID).notice('The master is now called the lead. It starts a new conversation and keeps its LEAD_NOTES.md.')
-  saveSettings(settings)
-  metaChanged()
-}
 // Costs saved before October 22, 2026 left out the subagents' calls: add them, once.
 backfillSubagentSpend([...sessions.values()].map((s) => s.meta), metaChanged).catch((e) => console.error('subagent spend:', e))
 // Auto mode became the default: move sessions still on the old defaults over, once.
 if (!settings.autoModeMigrated) {
-  for (const s of sessions.values()) if (s.meta.permissionMode === 'default' || (s.meta.kind === 'lead' && s.meta.permissionMode === 'acceptEdits')) s.meta.permissionMode = 'auto'
+  for (const s of sessions.values()) if (s.meta.permissionMode === 'default') s.meta.permissionMode = 'auto'
   settings = { ...settings, autoModeMigrated: true }
   saveSettings(settings)
   metaChanged()
@@ -455,7 +435,7 @@ setImmediate(() => { for (const s of sessions.values()) if (s.cut) resumeCut(s) 
 function resumeCut(s: Session) {
   s.cut = false
   if (!settings.resumeCut) return
-  if (holdReasons(s, true).length) { s.notice('The server stopped during Claude\'s turn. Its prompt cache has expired, so it goes on only when you send a message.'); return }
+  if (holdReasons(s).length) { s.notice('The server stopped during Claude\'s turn. Its prompt cache has expired, so it goes on only when you send a message.'); return }
   s.notice('The server stopped during Claude\'s turn. Claude goes on.')
   s.send([{ kind: 'text', text: '[Codinger] The server stopped during your last turn, and the turn ended there. Go on from where you stopped.' }], { from: 'codinger', ...hiddenFor(s, []) })
 }
@@ -530,13 +510,11 @@ function resumeHistory(claudeId: string): Session {
   return s
 }
 
-// Context added to each message you send, out of the transcript: the lead gets
-// the board; a worker gets the tasks that ended.
+// Context added to each message you send, out of the transcript: the tasks that ended.
 // What goes to Claude unseen with a message. A slash command takes none, so tasks
 // that ended stay unheard until a message that can carry them.
 function hiddenFor(s: Session, parts: Part[]): { hidden?: string; tasks?: string[] } {
   if (slashCommand(parts)) return {}
-  if (s.meta.kind === 'lead') return { hidden: board() }
   const out: string[] = []
   // Tasks that ended since it last heard; the message keeps their ids, to show them.
   const ended = tasksEnded(s)
@@ -597,7 +575,7 @@ function taskEnded(t: Task) {
   if (!s) return
   s.notice(`Task "${t.title}" ${t.stopped ? `was stopped by ${t.stopped === 'user' ? 'you' : 'Claude'}` : `ended${t.code != null ? ` with exit code ${t.code}` : ''}`}.`, t.code && !t.stopped ? 'warn' : 'info', { task: t.id })
   if (t.notify === 'next' || t.stopped === 'agent') return
-  if (holdReasons(s, true).length) { s.notice(`Claude hears of it with your next message: its prompt cache has expired, so a message now would write it all again.`); return }
+  if (holdReasons(s).length) { s.notice(`Claude hears of it with your next message: its prompt cache has expired, so a message now would write it all again.`); return }
   if (busy(s) && t.notify === 'interrupt') s.interrupt()
   else if (busy(s)) return // taskTurn sends it when the turn ends
   sendTasks(s)
@@ -607,7 +585,7 @@ function taskEnded(t: Task) {
 // (Session.raiseNote). When another message started a turn already, the note waits for its end.
 function raiseTurn(s: Session) {
   if (busy(s)) return
-  if (holdReasons(s, true).length) { s.raiseMisses = []; return }
+  if (holdReasons(s).length) { s.raiseMisses = []; return }
   const text = s.raiseNote()
   if (text) s.send([{ kind: 'text', text }], { from: 'codinger', ...hiddenFor(s, []) })
 }
@@ -615,7 +593,7 @@ function raiseTurn(s: Session) {
 // A turn ended: tasks that asked for a turn of their own get it.
 function taskTurn(s: Session) {
   if (busy(s) || !allTasks().some((x) => x.sid === s.meta.id && x.ended && !x.told && x.notify !== 'next')) return
-  if (holdReasons(s, true).length) return
+  if (holdReasons(s).length) return
   sendTasks(s)
 }
 
@@ -754,77 +732,16 @@ function taskTools(id: string): Tool[] {
   ]
 }
 
-// What the lead sees at the end of each message you send it.
-function board(): string {
-  const lines = metas().filter((m) => m.kind === 'worker' && !m.archived).map((m) => {
-    const ctx = Math.round((m.context.used / (m.context.window || 1)) * 100)
-    return `- ${m.id} "${m.title}" ${m.cwd} status=${m.status} ctx=${ctx}%${m.pendingAsks ? ` open_questions=${m.pendingAsks}` : ''}${m.pendingCritical ? ` critical=${m.pendingCritical}` : ''}${m.parentId ? ` parent=${m.parentId}` : ''}${m.inbox.length ? ` drafts_waiting=${m.inbox.length}` : ''}`
-  })
-  return `<board>\n${lines.length ? lines.join('\n') : '(no worker sessions)'}\n</board>`
-}
-
-// ---- lead tools -----------------------------------------------------------
-
-// The lead's drafts wait in the session's reply tray, beside yours, and go with
-// your next message. They go on their own only when nothing there waits for
-// you: auto-send is on, the worker is not mid-turn, every question and item
-// Claude left has a reply, and you are not writing one. `now` is your yes, given
-// to the lead, to send past all that. A big, expired cache always waits for you.
-// approved: you said yes to the lead's drafts (Send drafts, in the lead view), so auto-send need not be on.
-function holdReasons(s: Session, now = false, approved = false): string[] {
+// What holds a message that Codinger itself would send: a big, expired cache waits for
+// you (a send would write the whole context to the cache again), and so does an item
+// marked critical (nothing goes in before your next message there).
+function holdReasons(s: Session): string[] {
   const guard = settings.cacheGuard ?? DEFAULT_CACHE_GUARD
   const left = cacheLeft(s.meta, Date.now(), knownTtl(metas()))
   const why: string[] = []
   if (guard && left != null && left <= 0 && s.meta.context.used >= guard) why.push('its prompt cache has expired, so a send would write its whole context to the cache again; that is the user\'s call')
-  // Not even send_now: nothing goes in before the user's next message there.
   if (s.meta.pendingCritical) why.push('Claude left an item marked critical for the user, so nothing goes in before the user\'s next message there')
-  if (now) return why
-  if (!settings.leadAutoSend && !approved) why.push('auto-send is off')
-  if (s.meta.status === 'working' || s.meta.status === 'permission') why.push('it is mid-turn (the drafts go when the turn ends, if nothing else holds them)')
-  const open = openItemsOf(s.getEvents()).filter((i) => !s.meta.inbox.some((d) => d.key === i.key))
-  if (open.length) why.push(`Claude left questions or items the user has not replied to: ${open.map((i) => `${i.id} ("${i.label.slice(0, 60)}")`).join(', ')}`)
-  if (s.meta.drafting) why.push('the user is writing a reply there')
   return why
-}
-
-function flushInbox(s: Session): void {
-  const parts = inboxParts(s.meta.inbox)
-  s.meta.inbox = []
-  metaChanged()
-  if (parts.length) s.send(parts, { from: 'lead', ...hiddenFor(s, parts) })
-}
-
-// A turn ended: drafts that waited only for it may go now.
-function autoSend(s: Session): void {
-  if (s.meta.kind === 'worker' && s.meta.inbox.length && !holdReasons(s).length) flushInbox(s)
-}
-
-type Draft = Omit<InboxItem, 'id' | 'from' | 'ts'>
-
-function deliver(s: Session, drafts: Draft[], opts: { now?: boolean; urgent?: boolean } = {}): string {
-  const id = s.meta.id
-  // An item marked critical holds everything, urgent or not, for the user's next message.
-  const critical = !!s.meta.pendingCritical
-  // Urgent: stop the worker and send just this message. The rest wait as usual.
-  if (opts.urgent && !critical) {
-    const text = drafts.filter((d) => !d.kind || d.kind === 'text').map((d) => d.text.trim()).filter(Boolean).join('\n\n')
-    if (!text) throw new Error('An urgent send needs a message')
-    if (s.meta.status === 'working' || s.meta.status === 'permission') s.interrupt()
-    const p: Part[] = [{ kind: 'text', text }]
-    s.send(p, { from: 'lead', ...hiddenFor(s, p) })
-    drafts = drafts.filter((d) => d.kind && d.kind !== 'text')
-    if (!drafts.length) return `Stopped ${id}'s turn, if it was in one, and sent the message.`
-  }
-  // A newer draft for the same item replaces the older one.
-  const keys = new Set(drafts.flatMap((d) => d.key ? [d.key] : []))
-  s.meta.inbox = [...s.meta.inbox.filter((i) => !i.key || !keys.has(i.key)), ...drafts.map((d) => ({ ...d, id: randomUUID().slice(0, 8), from: 'lead', ts: Date.now() }))]
-  metaChanged()
-  const why = holdReasons(s, opts.now)
-  if (!why.length) { flushInbox(s); return `${opts.urgent ? 'Sent the urgent message; then sent' : 'Sent'} the drafts to ${id}.` }
-  const n = s.meta.inbox.length
-  const ask = !opts.now && !critical && why.some((w) => w.startsWith('Claude left')) && !why[0].startsWith('its prompt cache')
-  return `${critical && (opts.urgent || opts.now) ? `Not sent now: ${id} has an item marked critical open for the user. The only delivery there is with the user's next message. ` : ''}Held in ${id}'s reply tray (${n} draft${n === 1 ? '' : 's'} there now); they go with the user's next message there. Held because: ${why.join('; ')}.`
-    + (ask ? ' If this should go now anyway, ask the user; with their yes, call again with send_now.' : '')
 }
 
 // The critter's look, chosen by the Claude in that session.
@@ -1043,150 +960,6 @@ function fileTool(id: string): Tool {
   }
 }
 
-const tools: Tool[] = [
-  {
-    name: 'list_sessions',
-    description: "List the worker sessions: id, title, directory, status, context use, the questions and items Claude left open (with ids, for send_to_session's replies), your drafts waiting in each, whether the user is writing a reply there, and the tail of the last thing Claude said.",
-    inputSchema: { type: 'object', properties: { include_archived: { type: 'boolean' } } },
-    run: ({ include_archived }) => metas().filter((m) => m.kind === 'worker' && (include_archived || !m.archived)).map((m) => ({
-      id: m.id, title: m.title, cwd: m.cwd, parent: m.parentId, status: m.status,
-      context: `${Math.round(m.context.used / 1000)}k of ${Math.round(m.context.window / 1000)}k`,
-      open_items: openItemsOf(get(m.id).getEvents()).map((i) => ({ id: i.id, kind: i.kind, label: i.label.slice(0, 120), ...(i.kind === 'ask' && i.ask.options.length ? { choices: i.ask.options } : {}), ...(i.kind === 'consider' && i.critical ? { critical: true } : {}) })),
-      your_drafts: m.inbox.map(inboxLabel), user_drafting: !!m.drafting, last_said: m.lastText.slice(-240),
-    })),
-  },
-  {
-    name: 'read_session',
-    description: 'Read a condensed plain-text transcript of the last few turns of a session. Costs context: keep max_chars small.',
-    inputSchema: {
-      type: 'object', required: ['id'],
-      properties: { id: { type: 'string' }, turns: { type: 'number', description: 'User turns to go back (default 1)' }, max_chars: { type: 'number', description: 'Default 3000' } },
-    },
-    run: ({ id, turns, max_chars }) => get(id).digest(Math.min(Number(max_chars) || 3000, 20000), Number(turns) || 1),
-  },
-  {
-    name: 'send_to_session',
-    description: "Draft a reply to a worker session, written as if from the user: replies to its open questions and items (ids from list_sessions' open_items), a message, or both. The drafts go into the session's reply tray beside the user's own, where the user can edit them, and go with the user's next message there. They go on their own only when auto-send is on, the worker is between turns, every open question and item has a reply, and the user is not writing one. A message that is just a slash command (/compact, /model sonnet, /code-review, any skill) runs it, as if typed at the claude prompt.",
-    inputSchema: {
-      type: 'object', required: ['id'],
-      properties: {
-        id: { type: 'string' },
-        message: { type: 'string', description: 'Plain text, sent after the replies' },
-        replies: {
-          type: 'array',
-          items: {
-            type: 'object', required: ['item', 'action'],
-            properties: {
-              item: { type: 'string', description: 'The id of an open question or item, from open_items' },
-              action: { type: 'string', enum: ['answer', 'done', 'dismiss'], description: 'answer: reply to it (a question or an item); done: the user did the task it asked for; dismiss: set it aside without a reply' },
-              text: { type: 'string', description: 'The answer, or for done, a problem the user hit. For a draft: the edited text in full; leave it out to approve the draft as written' },
-              choices: { type: 'array', items: { type: 'string' }, description: "For a question: the choices picked, word for word" },
-            },
-          },
-        },
-        send_now: { type: 'boolean', description: 'Send now, past open questions, a reply the user is writing, or auto-send being off. Only with the user\'s yes, asked in this conversation. Not past an item marked critical: nothing goes in before the user\'s next message there.' },
-        urgent: { type: 'boolean', description: 'Stop the worker\'s turn and send `message` at once. Very rare: only to prevent harm the user would not want to wait on, such as a commit or a deletion about to go wrong.' },
-      },
-    },
-    run: ({ id, message, replies, send_now, urgent }) => {
-      const s = get(id)
-      if (s.meta.kind !== 'worker') throw new Error('You can only message worker sessions')
-      const open = openItemsOf(s.getEvents())
-      const drafts: Draft[] = (Array.isArray(replies) ? replies : []).map((r: any) => {
-        const it = open.find((i) => i.id === String(r.item) || i.key === String(r.item))
-        if (!it) throw new Error(`No open question or item "${r.item}" in ${id}. Open now: ${open.map((i) => i.id).join(', ') || 'none'}`)
-        const text = String(r.text ?? '')
-        if (r.action === 'done') return { kind: 'done', key: it.key, label: it.label, text }
-        if (r.action === 'dismiss') return { kind: 'dismiss', key: it.key, label: it.label, text: '' }
-        // A draft: the lead's text is the edited draft; none approves it as written.
-        if (it.kind === 'ask' && it.ask.draft != null) return { kind: 'answer', key: it.key, label: it.ask.question, text: text.trim() ? text : it.ask.draft, draft: !text.trim() || text.trim() === it.ask.draft.trim() ? 'same' : 'edited' }
-        if (it.kind === 'ask') return { kind: 'answer', key: it.key, label: it.ask.question, text, choices: Array.isArray(r.choices) ? r.choices.map(String) : [] }
-        return { kind: 'reply', key: it.key, label: it.label, text }
-      })
-      if (message != null && String(message).trim()) drafts.push({ kind: 'text', text: String(message) })
-      if (!drafts.length) throw new Error('Give a message, replies, or both')
-      return deliver(s, drafts, { now: !!send_now, urgent: !!urgent })
-    },
-  },
-  {
-    name: 'spawn_session',
-    description: 'Start a new worker session in a directory. The first prompt is delivered like send_to_session.',
-    inputSchema: {
-      type: 'object', required: ['cwd', 'title'],
-      properties: {
-        cwd: { type: 'string', description: 'Absolute or ~ path to an existing directory' },
-        title: { type: 'string' }, prompt: { type: 'string' },
-        parent: { type: 'string', description: 'Id of the session this one is a sub-task of' },
-        model: { type: 'string', description: 'opus, sonnet, haiku or fable for the version Claude Code picks, or a full model ID (claude-opus-4-8) for one version; omit for the default' },
-      },
-    },
-    run: ({ cwd, title, prompt, parent, model }) => {
-      const s = createSession({ cwd, title, parentId: parent, model })
-      return `Created ${s.meta.id}.` + (prompt ? ' ' + deliver(s, [{ kind: 'text', text: String(prompt) }]) : '')
-    },
-  },
-  {
-    name: 'find_past_sessions',
-    description: "Search Claude Code's own session history (every conversation run with `claude` on this machine, in a terminal or here), newest first. Match on title, directory and prompts.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        query: { type: 'string', description: 'Words to match; all must appear (case-insensitive). Omit for the most recent.' },
-        limit: { type: 'number', description: 'Default 10' },
-      },
-    },
-    run: ({ query, limit }) => {
-      const words = String(query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
-      const byClaude = new Map(metas().map((m) => [m.claudeSessionId, m.id]))
-      return listHistory()
-        .filter((h) => !h.continuedIn && !h.cwd.startsWith(DATA))
-        .filter((h) => { const hay = `${h.title} ${h.cwd} ${h.firstPrompt} ${h.lastPrompt}`.toLowerCase(); return words.every((w) => hay.includes(w)) })
-        .slice(0, Math.min(Number(limit) || 10, 50))
-        .map((h) => ({
-          claude_session_id: h.id, title: h.title, cwd: h.cwd, last_active: new Date(h.mtime).toISOString(),
-          first_prompt: h.firstPrompt.slice(0, 160), last_prompt: h.lastPrompt.slice(0, 160), in_codinger_as: byClaude.get(h.id) ?? null,
-        }))
-    },
-  },
-  {
-    name: 'resume_past_session',
-    description: 'Bring a past Claude Code session into Codinger as a worker, with its conversation, so the user (or you, via send_to_session) can continue it. Returns its Codinger id.',
-    inputSchema: { type: 'object', required: ['claude_session_id'], properties: { claude_session_id: { type: 'string' } } },
-    run: ({ claude_session_id }) => {
-      const s = resumeHistory(String(claude_session_id))
-      return `Resumed as ${s.meta.id} ("${s.meta.title}", ${s.meta.cwd}). Nothing has been sent to it yet.`
-    },
-  },
-  {
-    name: 'interrupt_session',
-    description: 'Stop the turn a worker is in the middle of (like pressing Esc in Claude Code). The session stays open.',
-    inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    run: ({ id }) => { get(id).interrupt(); return 'Interrupted.' },
-  },
-  {
-    name: 'close_session',
-    description: 'Close a worker: end its process and move it to the archive. It can be reopened later with its history, so this is safe for finished work.',
-    inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    run: ({ id }) => {
-      const s = get(id)
-      if (s.meta.kind !== 'worker') throw new Error('Only worker sessions can be closed')
-      s.stop(); s.meta.archived = true; metaChanged()
-      return `Closed ${id}.`
-    },
-  },
-  {
-    name: 'compact_session',
-    description: "Compact a worker session's context (Claude Code's /compact), optionally with instructions on what to keep.",
-    inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, instructions: { type: 'string' } } },
-    run: ({ id, instructions }) => {
-      const s = get(id)
-      if (s.meta.status === 'working' || s.meta.status === 'permission') throw new Error('That session is mid-turn; try again when it is idle')
-      s.command(instructions ? `/compact ${instructions}` : '/compact')
-      return 'Compacting.'
-    },
-  },
-]
-
 // ---- http -----------------------------------------------------------------------
 
 class HttpError extends Error {
@@ -1259,7 +1032,7 @@ function send(res: http.ServerResponse, status: number, body: unknown) {
 async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
   const parts = url.pathname.split('/').slice(2) // after /api
   const method = req.method ?? 'GET'
-  const [a, id, b, c, d] = parts
+  const [a, id, b, c] = parts
   // A request no route answers says which one it was, so its error is of use where it shows.
   const notFound = () => new HttpError(404, `Not found: ${method} ${url.pathname}`)
   // A caller through web.codinger.app: only what this machine shares with it (server/sharing.ts).
@@ -1359,7 +1132,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'update' && method === 'POST' && id === 'now') return send(res, 200, await updateNow())
   if (a === 'update' && method === 'POST' && id === 'agent') {
     const s = createSession({ cwd: ROOT, title: 'Update Codinger' })
-    deliver(s, [{ kind: 'text', text: updatePrompt() }])
+    const p: Part[] = [{ kind: 'text', text: updatePrompt() }]
+    s.send(p, hiddenFor(s, p))
     return send(res, 200, s.meta)
   }
   if (a === 'files') {
@@ -1407,15 +1181,13 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'settings' && method === 'PUT') {
     const body = await json(req)
     // A caller that sees only some workspaces has only some in its list: it must not set the list.
-    if (who.remote && !who.access?.all) { delete body.workspaces; delete body.wsState; delete body.groups; delete body.groupOrder }
+    if (who.remote && !who.access?.all) { delete body.workspaces; delete body.wsState; delete body.groups }
     settings = {
       ...settings,
-      ...(typeof body.leadAutoSend === 'boolean' ? { leadAutoSend: body.leadAutoSend } : {}),
       ...(typeof body.selfRestart === 'boolean' ? { selfRestart: body.selfRestart } : {}),
       ...(typeof body.resumeCut === 'boolean' ? { resumeCut: body.resumeCut } : {}),
       ...(['ask', 'always', 'never'].includes(body.autoUpdate) ? { autoUpdate: body.autoUpdate } : {}),
       ...(body.appearance ? { appearance: cleanAppearance(body.appearance) } : {}),
-      ...(Array.isArray(body.groupOrder) ? { groupOrder: body.groupOrder.map(String) } : {}),
       ...(Array.isArray(body.groups) ? { groups: body.groups.filter((g: any) => g && g.id).map((g: any) => ({ id: String(g.id), name: String(g.name ?? '').trim() || 'Group', ...(g.workspace && g.workspace !== MAIN ? { workspace: String(g.workspace) } : {}) })) } : {}),
       ...(Number.isFinite(body.cacheGuard) && body.cacheGuard >= 0 ? { cacheGuard: Math.round(body.cacheGuard) } : {}),
       ...(typeof body.notes === 'boolean' ? { notes: body.notes } : {}),
@@ -1629,21 +1401,6 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     else throw notFound()
     return send(res, 200, authState())
   }
-  // Send the lead's drafts to every worker where nothing else holds them.
-  if (a === 'lead' && id === 'send-drafts' && method === 'POST') {
-    const sent: string[] = [], held: { id: string; title: string; why: string[] }[] = []
-    for (const s of sessions.values()) {
-      if (s.meta.kind !== 'worker' || s.meta.archived || !s.meta.inbox.length) continue
-      const why = holdReasons(s, false, true)
-      if (why.length) held.push({ id: s.meta.id, title: s.meta.title, why })
-      else { flushInbox(s); sent.push(s.meta.id) }
-    }
-    return send(res, 200, { sent, held })
-  }
-  if (a === 'lead' && id === 'reset' && method === 'POST') {
-    get(LEAD_ID).forget('Fresh start: the lead forgot this conversation. It keeps LEAD_NOTES.md.')
-    return send(res, 200, { ok: true })
-  }
   if (a !== 'sessions') throw notFound()
 
   if (!id && method === 'POST') {
@@ -1664,9 +1421,6 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   // Back to the default order: folders and sessions by latest activity.
   if (id === 'order' && method === 'DELETE') {
     for (const x of sessions.values()) delete x.meta.order
-    settings = { ...settings, groupOrder: [] }
-    saveSettings(settings)
-    broadcast({ type: 'settings', settings })
     metaChanged()
     return send(res, 200, { ok: true })
   }
@@ -1705,7 +1459,6 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     return send(res, 200, s.meta)
   }
   if (!b && method === 'DELETE') {
-    if (s.meta.kind !== 'worker') throw new HttpError(400, 'The lead session cannot be deleted')
     s.stop()
     sessions.delete(id)
     forgetAsks(id)
@@ -1792,8 +1545,6 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (missing.length) throw new HttpError(409, `Comment on the critical item first: "${missing[0].label.slice(0, 80)}"`)
       // Messages from other sessions that waited on it go in with this one.
       if (s.meta.pendingCritical) p = [...p, ...takeMail(s)]
-      // The lead's drafts that went with your reply.
-      if (Array.isArray(body.inbox) && body.inbox.length) { s.meta.inbox = s.meta.inbox.filter((i) => !body.inbox.includes(i.id)); metaChanged() }
       reopen(s)
       // A message after an ask on the phone takes a note that names the ask.
       const h = hiddenFor(s, p), a = answered(s.meta.id)
@@ -1806,9 +1557,6 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     // to an expired cache; or send: false to drop it. note: your words to the sender of one of the last two.
     case 'mail':
       try { release(s, String(c), body.send !== false, String(body.note ?? '')) } catch (e) { throw new HttpError(404, (e as Error).message) }
-      return send(res, 200, { ok: true })
-    case 'drafting':
-      if (s.meta.drafting !== !!body.on) { s.meta.drafting = !!body.on; metaChanged() }
       return send(res, 200, { ok: true })
     case 'rewind': {
       // Delete from a message on; with parts, send them in its place (an edit).
@@ -1896,17 +1644,6 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     case 'permission':
       s.answerPermission(String(body.requestId), body.decision, body.message)
       return send(res, 200, { ok: true })
-    case 'inbox':
-      if (d === 'dismiss') { s.meta.inbox = s.meta.inbox.filter((i) => i.id !== c); metaChanged(); return send(res, 200, { ok: true }) }
-      // Your edit of one of the lead's drafts.
-      if (d === 'edit') {
-        const i = s.meta.inbox.find((x) => x.id === c)
-        if (!i) throw new HttpError(404, 'No such draft')
-        if (typeof body.text === 'string') i.text = body.text
-        if (Array.isArray(body.choices)) i.choices = body.choices.map(String)
-        metaChanged()
-        return send(res, 200, { ok: true })
-      }
   }
   throw notFound()
 }
@@ -1918,10 +1655,6 @@ const server = http.createServer(async (req, res) => {
     // Through web.codinger.app: never the agents' MCP tools, and never on to your other machines with
     // this machine's token (a caller would then act as this machine there).
     if (req.headers['x-codinger-remote'] && (url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/'))) throw new HttpError(403, 'Not through web.codinger.app')
-    if (url.pathname === `/mcp/${MCP_TOKEN}`) {
-      const lead = [...sessions.values()].find((s) => s.meta.kind === 'lead')
-      return await handleMcp(req, res, lead ? [...tools, lookTool(lead.meta.id)] : tools)
-    }
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
     if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), mcpTool(look), artifactTool(look), fileTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta)] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look), ...askTools(look)])
     // The web UI asks this first; here it is a machine's own page.
@@ -1996,8 +1729,7 @@ if (DEV) {
 
 // A missing or expired login starts a sign-in; once signed in, what failed goes again.
 // Files whose history is kept: the notes every session reads, and any you add in Settings.
-const BUILT_IN = () => [AGENTS_FILE, path.join(os.homedir(), '.claude', 'CLAUDE.md'), LEAD_NOTES]
-moveHistory(OLD_LEAD_NOTES, LEAD_NOTES)
+const BUILT_IN = () => [AGENTS_FILE, path.join(os.homedir(), '.claude', 'CLAUDE.md')]
 // A file, or the part that the request asks for: video and audio ask for parts (Safari plays
 // nothing without them), and the Files pane asks for the first part of a long text file. An
 // open-ended part is at most MEDIA_PART: through web.codinger.app, a whole answer is one WebSocket message.

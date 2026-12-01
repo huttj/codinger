@@ -27,7 +27,7 @@ async function load(): Promise<Share> {
 
 function show(share: Share) {
   const meta = { id: SID, kind: 'worker', title: share.title, cwd: '~', status: 'idle', parentId: null, archived: false } as SessionMeta
-  state.machines = { '': { name: '', connected: true, loaded: true, sessions: [meta], settings: { leadAutoSend: false }, usage: {}, tasks: [], platform: '', home: '', auth: { state: 'ok' }, stale: false } }
+  state.machines = { '': { name: '', connected: true, loaded: true, sessions: [meta], settings: {}, usage: {}, tasks: [], platform: '', home: '', auth: { state: 'ok' }, stale: false } }
   state.selected = SID
   state.events = { [SID]: share.events }
   state.share = { tools: share.opts.tools, file: (url) => preview ? base + url : `/s/${id}/f/${url.split('/').pop()}` }

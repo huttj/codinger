@@ -2,12 +2,11 @@
 //   sessions.json        every session's metadata
 //   events/<id>.jsonl    each session's event log, append-only
 //   images/<sha>.<ext>   images pasted into replies (content-addressed)
-//   lead/              the lead agent's working directory (LEAD_NOTES.md lives here)
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import type { Event, ImageRef, SessionMeta, Settings } from '../shared/types.ts'
 import { MODEL_ID } from '../shared/models.ts'
 
@@ -15,7 +14,6 @@ const OLD_DATA = path.join(os.homedir(), '.codiner')
 export const DATA = process.env.CODINGER_HOME ?? process.env.CODINER_HOME ?? homeData()
 // Codinger was called Codiner until October 2026. Move ~/.codiner once, and leave a link
 // there for the sessions and tasks that a restart keeps running, which still use the old path.
-// Claude Code keeps the lead's conversation under its directory's name: move that too.
 function homeData(): string {
   const data = path.join(os.homedir(), '.codinger')
   if (fs.existsSync(data) || !fs.existsSync(OLD_DATA) || fs.lstatSync(OLD_DATA).isSymbolicLink()) return data
@@ -24,25 +22,13 @@ function homeData(): string {
   try { fs.renameSync(OLD_DATA, data) } catch { return OLD_DATA }
   // A junction needs no rights on Windows, where a symbolic link does.
   try { fs.symlinkSync(data, OLD_DATA, process.platform === 'win32' ? 'junction' : 'dir') } catch { /* no link */ }
-  const projects = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'projects')
-  const key = (dir: string) => path.join(projects, dir.replace(/[^A-Za-z0-9]/g, '-'))
-  const from = key(path.join(OLD_DATA, 'lead')), to = key(path.join(data, 'lead'))
-  try { if (fs.existsSync(from) && !fs.existsSync(to)) fs.renameSync(from, to) } catch { /* the lead starts a new conversation */ }
   return data
 }
 const EVENTS = path.join(DATA, 'events')
 export const IMAGES = path.join(DATA, 'images')
 export const MEDIA = path.join(DATA, 'media')
-export const LEAD_DIR = path.join(DATA, 'lead')
 const PROMPTS = path.join(DATA, 'prompts')
-// The lead agent was called the master until October 2026. Move its directory once.
-const OLD_LEAD_DIR = path.join(DATA, 'master')
-if (fs.existsSync(OLD_LEAD_DIR) && !fs.existsSync(LEAD_DIR)) fs.renameSync(OLD_LEAD_DIR, LEAD_DIR)
-for (const d of [DATA, EVENTS, IMAGES, MEDIA, LEAD_DIR, PROMPTS]) fs.mkdirSync(d, { recursive: true })
-export const LEAD_NOTES = path.join(LEAD_DIR, 'LEAD_NOTES.md')
-// The lead's notes were NOTES.md until October 2026. Move them once (their history moves in index.ts).
-export const OLD_LEAD_NOTES = path.join(LEAD_DIR, 'NOTES.md')
-if (fs.existsSync(OLD_LEAD_NOTES) && !fs.existsSync(LEAD_NOTES)) fs.renameSync(OLD_LEAD_NOTES, LEAD_NOTES)
+for (const d of [DATA, EVENTS, IMAGES, MEDIA, PROMPTS]) fs.mkdirSync(d, { recursive: true })
 
 const SESSIONS = path.join(DATA, 'sessions.json')
 const SETTINGS = path.join(DATA, 'settings.json')
@@ -50,19 +36,12 @@ const SETTINGS = path.join(DATA, 'settings.json')
 export function loadSessions(): SessionMeta[] {
   let all: SessionMeta[]
   try { all = JSON.parse(fs.readFileSync(SESSIONS, 'utf8')) } catch { return [] }
-  return all.map(renameMaster).map((m) => m.cwd.startsWith(OLD_DATA + path.sep) ? { ...m, cwd: DATA + m.cwd.slice(OLD_DATA.length) } : m)
-}
-
-// The old master session becomes the lead: new id, kind and directory. Claude Code
-// keeps a conversation under the directory it ran in, so the lead starts a new one
-// (its notes moved with the directory). Its event log keeps the old transcript.
-export let leadRenamed = false
-function renameMaster(m: SessionMeta): SessionMeta {
-  if ((m.kind as string) !== 'master') return m
-  leadRenamed = true
-  const from = path.join(EVENTS, `${m.id}.jsonl`), to = path.join(EVENTS, 'lead.jsonl')
-  if (fs.existsSync(from) && !fs.existsSync(to)) fs.renameSync(from, to)
-  return { ...m, id: 'lead', kind: 'lead', title: 'Lead', cwd: LEAD_DIR, claudeSessionId: randomUUID(), started: false, context: { ...m.context, used: 0 } }
+  // The lead agent (and the master before it) is gone: its session is left out, and the next
+  // save drops it. Its folder (~/.codinger/lead) and its event log stay on disk. The drafts
+  // it left in workers (inbox) and the flag that held them (drafting) are left out too.
+  return all.filter((m) => (m.kind as string) === 'worker' || m.kind == null)
+    .map(({ inbox: _i, drafting: _d, ...m }: SessionMeta & { inbox?: unknown; drafting?: unknown }) => m)
+    .map((m) => m.cwd.startsWith(OLD_DATA + path.sep) ? { ...m, cwd: DATA + m.cwd.slice(OLD_DATA.length) } : m)
 }
 
 let saveTimer: NodeJS.Timeout | null = null
@@ -85,9 +64,10 @@ export function saveSessions(all: () => SessionMeta[]) {
 
 export function loadSettings(): Settings {
   try {
-    const { masterAutoSend, ...s } = JSON.parse(fs.readFileSync(SETTINGS, 'utf8'))
-    return { leadAutoSend: masterAutoSend ?? false, ...s }
-  } catch { return { leadAutoSend: false } }
+    // The lead agent's settings (auto-send, its folders' order) went with it.
+    const { masterAutoSend: _m, leadAutoSend: _l, groupOrder: _g, ...s } = JSON.parse(fs.readFileSync(SETTINGS, 'utf8'))
+    return s
+  } catch { return {} }
 }
 export function saveSettings(s: Settings) { fs.writeFileSync(SETTINGS, JSON.stringify(s, null, 1)) }
 

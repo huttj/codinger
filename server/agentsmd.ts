@@ -1,5 +1,5 @@
-// The user's global AGENTS.md: instructions for every Codinger session, workers
-// and lead alike. It is read each time a claude process starts, so an edit
+// The user's global AGENTS.md: instructions for every Codinger session.
+// It is read each time a claude process starts, so an edit
 // reaches a session the next time it wakes (sessions sleep when idle).
 
 import fs from 'node:fs'

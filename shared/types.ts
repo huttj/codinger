@@ -21,19 +21,9 @@ export type Status =
 
 export type PermissionMode = 'auto' | 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions'
 
-// What the lead drafted for a session, in the shape of your own replies: a
-// message, an answer to an <ask>, a reply to a <consider> item, or one marked
-// done or set aside. key: the item ("<msg>:<id>"); label: its question or title.
-// Drafts from before October 2026 have no kind: they are messages.
-export type InboxItem = {
-  id: string; text: string; from: string; ts: number
-  kind?: 'text' | 'answer' | 'reply' | 'done' | 'dismiss'
-  key?: string; label?: string; choices?: string[]; draft?: 'same' | 'edited'
-}
-
 export type SessionMeta = {
   id: string
-  kind: 'worker' | 'lead'
+  kind: 'worker'
   // Only for a caller through web.codinger.app that can read this session's workspace and not
   // use it (server/sharing.ts): the page shows no box for messages.
   readOnly?: boolean
@@ -59,8 +49,6 @@ export type SessionMeta = {
   error: string | null
   archived: boolean
   starred?: boolean       // you starred it: its critter has a yellow aura
-  inbox: InboxItem[]      // replies the lead agent drafted for this session
-  drafting?: boolean      // you have a reply in progress here (the browser says so), so the lead's wait
   look?: Look             // what its critter wears; Claude picks it (shared/looks.ts)
   titleByUser?: boolean   // you named it at some point
   // Claude renamed a session you had named: your name, to undo to; and a name of Claude's you undid.
@@ -208,12 +196,12 @@ export type RemoteStatus = { hub: string; name: string; label?: string; on: bool
 // overage: extra usage paid for the call that sent this report.
 // noFiveHour: the plan has no 5-hour limit (server/meter.ts), so nothing shows a share of it.
 export type Usage = { fiveHour?: number; sevenDay?: number; resetsAt?: number; status?: string; overage?: boolean; noFiveHour?: boolean; rate?: { fiveHour?: number; sevenDay?: number; pairs: number } }
-// trackedFiles: files whose history Codinger keeps, besides AGENTS.md, CLAUDE.md and LEAD_NOTES.md.
+// trackedFiles: files whose history Codinger keeps, besides AGENTS.md and CLAUDE.md.
 // selfRestart: offer to restart when Codinger's own code changes (for working on Codinger); off by default.
 // resumeCut: a turn the server's stop cut short (a crash, a forced stop; not a restart, which keeps it
 // running) goes on when the server starts again; off by default.
 // appearance: unset until you pick one, which the first load asks you to do.
-// groupOrder: the lead's folders, once you drag one. groups: the sidebar's groups you made, top first. cacheGuard: tokens; see shared/cache.ts.
+// groups: the sidebar's groups you made, top first. cacheGuard: tokens; see shared/cache.ts.
 // notes, keepWarmHours, keepWarmMax, keepWarmUsage: see server/notes.ts.
 // estimates: agents may estimate in agent time and dollars, and save each estimate with what the work took (server/estimates.ts); on by default.
 // plan: what you pay a month (yearly: you pay for a year, usd is that over 12), for the plan
@@ -221,8 +209,8 @@ export type Usage = { fiveHour?: number; sevenDay?: number; resetsAt?: number; s
 // A group is in one workspace (none: main).
 export type SessionGroup = { id: string; name: string; workspace?: string }
 export type Settings = {
-  leadAutoSend: boolean; autoModeMigrated?: boolean; trackedFiles?: string[]; selfRestart?: boolean; resumeCut?: boolean
-  appearance?: Appearance; groupOrder?: string[]; groups?: SessionGroup[]; cacheGuard?: number
+  autoModeMigrated?: boolean; trackedFiles?: string[]; selfRestart?: boolean; resumeCut?: boolean
+  appearance?: Appearance; groups?: SessionGroup[]; cacheGuard?: number
   // Your workspaces, in your order, and when you last changed the list (0: the first start made it). See shared/workspaces.ts.
   workspaces?: Workspace[]; workspacesAt?: number
   // For a caller through web.codinger.app that sees only some workspaces (server/sharing.ts): the

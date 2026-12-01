@@ -24,7 +24,7 @@ import './styles.css'
 function App() {
   const st = useStore()
   const [side, setSide] = useWidth('sidebar', 260)
-  // The lead agent is hidden for now: only workers show.
+  // Only workers show: a machine that runs an older Codinger can still list its lead agent.
   const sel = st.sessions.find((s) => s.id === st.selected && s.kind === 'worker')
   useEffect(() => { if (sel) opened(sel.id) }, [sel?.id])
   // The open session is always in the workspace on view: one that opens from elsewhere (an

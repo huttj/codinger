@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import type { Event, Part } from '../../shared/types.ts'
 import { itemsOf, type Item } from '../../shared/blocks.ts'
 import { fromUser } from '../../shared/inbox.ts'
-import { draftsOf, hasContent, inboxOf, useStore } from './store.ts'
+import { draftsOf, hasContent, useStore } from './store.ts'
 import { noChangesLeft, reviewDone } from './review.ts'
 
 export type ItemStatus =
@@ -62,9 +62,7 @@ export function draftStatus(sid: string, key: string, critical = false): ItemSta
     if (d.kind === 'answer' && d.askKey === key && hasContent(d)) return 'drafted'
     if (d.kind === 'note' && d.itemKey === key && hasContent(d) && (!critical || (!d.reaction && /[\p{L}\p{N}]/u.test(d.text)))) return 'drafted'
   }
-  // A draft of the lead's counts as one of yours.
-  const i = inboxOf(sid).find((x) => x.key === key)
-  return !i ? null : i.kind === 'dismiss' ? 'dismissing' : i.kind === 'done' ? 'completing' : 'drafted'
+  return null
 }
 
 export function trackItems(sid: string, events: Event[], fold: ItemFold): TrackedItem[] {

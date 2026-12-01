@@ -88,7 +88,7 @@ export class Session {
     meta.running = false
     meta.compacting = false
     if (meta.status === 'working' || meta.status === 'permission') meta.status = 'idle'
-    // A status saved by an older version can disagree with what it rests on (a lead reset once left 'asking' with no asks).
+    // A status saved by an older version can disagree with what it rests on (an old reset once left 'asking' with no asks).
     if (meta.status === 'asking' && !meta.pendingAsks) meta.status = meta.unread ? 'waiting' : 'idle'
     if (meta.status === 'waiting' && !meta.unread) meta.status = 'idle'
   }
@@ -308,7 +308,7 @@ export class Session {
   // ---- input ------------------------------------------------------------
 
   // `hidden` is appended to what Claude sees but left out of the transcript
-  // (the lead's board snapshot). `tasks`: the tasks whose end it tells of.
+  // (the tasks that ended). `tasks`: the tasks whose end it tells of.
   send(parts: Part[], opts: { from?: string; hidden?: string; tasks?: string[]; via?: string } = {}) {
     const { from, hidden, tasks, via } = opts
     const only = slashCommand(parts)
@@ -699,7 +699,7 @@ export class Session {
     return { pendingAsks: n, pendingCritical: critical, pendingReviews: reviews }
   }
 
-  // A plain-text rendering of the recent transcript, for the lead agent.
+  // A plain-text rendering of the recent transcript, for read_session.
   digest(maxChars: number, turns: number): string {
     const ev = this.getEvents()
     let start = ev.length

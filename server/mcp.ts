@@ -1,5 +1,5 @@
-// Just enough of MCP's streamable-HTTP transport to hand the lead agent a
-// few tools: JSON-RPC over POST, answered with plain JSON (no SSE needed).
+// Just enough of MCP's streamable-HTTP transport to hand the sessions
+// Codinger's tools: JSON-RPC over POST, answered with plain JSON (no SSE needed).
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 

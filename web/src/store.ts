@@ -2,10 +2,9 @@
 // Components re-render on any change; at this scale that's plenty.
 
 import { useSyncExternalStore } from 'react'
-import type { Anchor, ArtifactAnchor, AuthState, Event, ImageRef, InboxItem, Part, RemoteAccess, RemoteStatus, ServerMsg, SessionMeta, Settings, Task, Usage } from '../../shared/types.ts'
+import type { Anchor, ArtifactAnchor, AuthState, Event, ImageRef, Part, RemoteAccess, RemoteStatus, ServerMsg, SessionMeta, Settings, Task, Usage } from '../../shared/types.ts'
 import type { RemoteMachine } from '../../shared/remote.ts'
 import type { UpdateStatus } from '../../shared/update.ts'
-import { inboxParts } from '../../shared/inbox.ts'
 import { itemsOf } from '../../shared/blocks.ts'
 import { applyAppearance, holdingAppearance } from './appearance.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
@@ -126,6 +125,8 @@ type State = {
 }
 
 const saved = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) ?? '') ?? d } catch { return d } }
+// A browser that never chose a session opens the latest one; an empty choice (after a close) stays empty.
+const neverSelected = localStorage.getItem('codinger.selected') == null
 
 // On a phone the panel covers the conversation, so they all start closed there.
 const phone = matchMedia('(max-width: 720px)').matches
@@ -137,7 +138,7 @@ if (phone) panels = Object.fromEntries(Object.entries(panels).map(([k, p]) => [k
 export const state = {
   events: {},
   streaming: {},
-  selected: saved('codinger.selected', 'lead'),
+  selected: saved('codinger.selected', ''),
   drafts: saved('codinger.drafts', {}),
   composer: saved('codinger.composer', {}),
   focus: null,
@@ -206,7 +207,7 @@ export const remoteOn = (ws = currentWorkspace().id) => state.remoteIn[ws] ?? re
 export function setRemoteOn(on: boolean, ws = currentWorkspace().id) { state.remoteIn = { ...state.remoteIn, [ws]: on }; changed() }
 export const machineShown = (name: string, ws?: string) => name === LOCAL || state.web || !state.machines[LOCAL] || remoteOn(ws)
 
-const blank = (name: string): Machine => ({ name, connected: false, loaded: false, sessions: [], settings: { leadAutoSend: false }, usage: {}, tasks: [], platform: '', home: '', auth: { state: 'ok' }, stale: false })
+const blank = (name: string): Machine => ({ name, connected: false, loaded: false, sessions: [], settings: {}, usage: {}, tasks: [], platform: '', home: '', auth: { state: 'ok' }, stale: false })
 
 // The machines in sidebar order: this page's own first, then the others where you
 // dragged them, then any new ones by name.
@@ -216,7 +217,7 @@ export function machineList() {
 }
 
 // What to show when the selected session is gone: the latest active one, anywhere.
-// The lead is not shown (Codinger's own lead agent is hidden for now).
+// Workers only: a machine that runs an older Codinger can still list its lead agent.
 // In the workspace on view, if it has one.
 const fallback = () => latestIn(currentWorkspace().id) || (state.sessions.filter((s) => s.kind === 'worker' && !s.archived).sort((a, b) => b.lastActivity - a.lastActivity)[0]?.id ?? '')
 // The latest active session in a workspace.
@@ -292,7 +293,6 @@ export const onChanged = (l: () => void) => { listeners.add(l) }
 export function changed() {
   version++
   for (const l of listeners) l()
-  reportDrafting()
   clearTimeout(persistTimer)
   persistTimer = window.setTimeout(() => {
     localStorage.setItem('codinger.drafts', JSON.stringify(state.drafts))
@@ -315,26 +315,6 @@ export function changed() {
     localStorage.setItem('codinger.panels', JSON.stringify(state.panels))
   }, 300)
 }
-// Tell the server which sessions you are writing a reply in, so the lead's
-// drafts wait for yours instead of going ahead of them.
-const drafting = new Map<string, boolean>()
-let draftingTimer: number | undefined
-function reportDrafting() {
-  if (draftingTimer) return
-  draftingTimer = window.setTimeout(() => {
-    draftingTimer = undefined
-    if (!state.loaded) return
-    for (const m of state.sessions) {
-      if (m.kind !== 'worker') continue
-      const c = composerOf(m.id)
-      const on = draftsOf(m.id).some(hasContent) || !!c.text.trim() || c.images.length > 0
-      if (on === (drafting.get(m.id) ?? !!m.drafting)) continue
-      drafting.set(m.id, on)
-      void api(`/api/sessions/${m.id}/drafting`, 'POST', { on }).catch(() => drafting.delete(m.id))
-    }
-  }, 600)
-}
-
 export function useStore(): State {
   useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, () => version)
   return state
@@ -481,8 +461,8 @@ function onServer(m: ServerMsg, machine: string) {
       if (looks) applyAppearance(m.settings.appearance)
       if (state.restarting === machine) state.restarting = null
       if (!machine) onRemote(m.remote)
-      // A selected session that is gone, or a lead: the latest one instead. No session (after a close) stays so.
-      if (state.selected && !state.sessions.some((s) => s.id === state.selected && s.kind === 'worker')) state.selected = fallback()
+      // A selected session that is gone, or an old lead: the latest one instead. No session (after a close) stays so.
+      if ((state.selected || neverSelected) && !state.sessions.some((s) => s.id === state.selected && s.kind === 'worker')) state.selected = fallback()
       if (!state.selected) state.sideOpen = true  // nothing to show: on a phone, the sessions
       break
     case 'sessions': M.sessions = own(m.sessions); break
@@ -716,30 +696,16 @@ export function setDoneText(sid: string, key: string, text: string) {
 
 // Everything queued for a session, in reading order: notes and answers in the
 // order their passages appear, then whatever is in the composer.
-// The lead's drafts (shared/inbox.ts) go with yours: its replies in reading
-// order among your own, its message after yours.
-export const inboxOf = (sid: string): InboxItem[] => state.sessions.find((s) => s.id === sid)?.inbox ?? []
 
 // leftOpen: the items still open when you send anyway; they go as left open, not dismissed.
 export function queuedParts(sid: string, leftOpen: { key: string; label: string }[] = []): Part[] {
   const mine = draftsOf(sid)
-  // Your own reply to an item wins over the lead's.
-  const yours = new Set(mine.flatMap((d) => d.kind === 'note' && d.itemKey && hasContent(d) ? [d.itemKey] : d.kind === 'answer' && hasContent(d) ? [d.askKey] : d.kind === 'dismiss' || d.kind === 'done' ? [d.key] : []))
-  const lead = inboxOf(sid).filter((i) => !i.key || !yours.has(i.key))
-  const leadKeys = new Set(lead.flatMap((i) => i.key ? [i.key] : []))
-  const dismissed = [
-    ...mine.flatMap((d) => d.kind === 'dismiss' ? [{ key: d.key, label: d.label }] : []),
-    ...lead.flatMap((i) => i.kind === 'dismiss' && i.key ? [{ key: i.key, label: i.label ?? '' }] : []),
-  ]
-  const pending = leftOpen.filter((i) => !leadKeys.has(i.key))
-  const done = [
-    ...mine.flatMap((d) => d.kind === 'done' ? [{ key: d.key, label: d.label, ...(d.text.trim() ? { text: d.text.trim() } : {}), ...(d.result ? { result: d.result } : {}) }] : []),
-    ...lead.flatMap((i) => i.kind === 'done' && i.key ? [{ key: i.key, label: i.label ?? '', ...(i.text.trim() ? { text: i.text.trim() } : {}) }] : []),
-  ]
+  const dismissed = mine.flatMap((d) => d.kind === 'dismiss' ? [{ key: d.key, label: d.label }] : [])
+  const pending = leftOpen
+  const done = mine.flatMap((d) => d.kind === 'done' ? [{ key: d.key, label: d.label, ...(d.text.trim() ? { text: d.text.trim() } : {}), ...(d.result ? { result: d.result } : {}) }] : [])
   const keyed: { p: Part; k: number[]; t: number }[] = mine.filter((d): d is NoteDraft | AnswerDraft => (d.kind === 'note' || d.kind === 'answer') && hasContent(d)).map((d) => d.kind === 'note'
     ? { p: { kind: 'note', text: d.text, quote: d.quote, anchor: d.anchor, images: d.images, ...(d.itemKey ? { itemKey: d.itemKey } : {}), ...(d.whole ? { whole: true } : {}) }, k: [...order(d.anchor.msg), d.anchor.pieces.at(-1)?.block ?? 0], t: d.createdAt }
     : { p: { kind: 'answer', text: d.text, askKey: d.askKey, question: d.question, choices: d.choices, images: d.images, ...(d.original != null ? { draft: d.text.trim() === d.original.trim() ? 'same' as const : 'edited' as const } : {}) }, k: [...order(d.askKey.split(':')[0]), 9999], t: d.createdAt })
-  for (const i of lead) if ((i.kind === 'answer' || i.kind === 'reply') && i.key) keyed.push({ p: inboxParts([i])[0], k: [...order(i.key.split(':')[0]), 9999], t: i.ts })
   keyed.sort((a, b) => cmp(a.k, b.k) || a.t - b.t)
   const parts: Part[] = keyed.map((x) => x.p)
   // Comments on artifacts, in the order you wrote them.
@@ -756,14 +722,13 @@ export function queuedParts(sid: string, leftOpen: { key: string; label: string 
   if (pending.length) parts.push({ kind: 'pending', text: '', items: pending })
   const c = composerOf(sid)
   if (c.text.trim() || c.images.length) parts.push({ kind: 'text', text: c.text, images: c.images })
-  parts.push(...inboxParts(lead.filter((i) => !i.kind || i.kind === 'text')))
   return parts
 }
 
 export async function sendQueued(sid: string, leftOpen: { key: string; label: string }[] = []) {
   const parts = queuedParts(sid, leftOpen)
   if (!parts.length) return
-  await api(`/api/sessions/${sid}/send`, 'POST', { parts, inbox: inboxOf(sid).map((i) => i.id) })
+  await api(`/api/sessions/${sid}/send`, 'POST', { parts })
   state.drafts[sid] = []
   state.composer[sid] = { text: '', images: [] }
   changed()

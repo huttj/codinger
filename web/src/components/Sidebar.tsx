@@ -43,22 +43,6 @@ function NeedBadge({ list }: { list: SessionMeta[] }) {
   return n > 0 ? <span className="need-badge">{Math.min(n, 99)}</span> : null
 }
 
-// For the lead's overview: sessions grouped by directory; sessions spawned for another one nest under it.
-// Each tier keeps the order you dragged them into, then the newest on top; folders
-// go by the order you dragged them into, then by their most urgent session. Neither
-// goes by latest activity, so a busy session does not move the others about.
-export function groupSessions(sessions: SessionMeta[], archived: boolean, groupOrder: string[] = []) {
-  const workers = sessions.filter((s) => s.kind === 'worker' && s.archived === archived)
-  const groups = new Map<string, SessionMeta[]>()
-  const tier = tiers(workers)
-  const place = (s: SessionMeta) => s.order ?? -1
-  for (const s of workers.sort((a, b) => tier(a) - tier(b) || place(a) - place(b) || b.createdAt - a.createdAt)) groups.set(s.cwd, [...(groups.get(s.cwd) ?? []), s])
-  const rank = (cwd: string) => { const i = groupOrder.indexOf(cwd); return i < 0 ? -1 : i }
-  const top = (list: SessionMeta[]) => Math.min(...list.map(tier))
-  const newest = (list: SessionMeta[]) => Math.max(...list.map((s) => s.createdAt))
-  return [...groups.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || top(a[1]) - top(b[1]) || newest(b[1]) - newest(a[1]))
-}
-
 export function treeOf(list: SessionMeta[]): { s: SessionMeta; depth: number; parent: string | null }[] {
   const ids = new Set(list.map((s) => s.id))
   const out: { s: SessionMeta; depth: number; parent: string | null }[] = []
@@ -798,7 +782,6 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
       </span>
       {!!s.pendingCritical && <span className="count critical" data-tip="Critical items" data-tip-at="right">{s.pendingCritical}</span>}
       {asks > 0 && <span className="count held" data-tip="Asks to send a message: it waits for your OK" data-tip-at="right">{asks}</span>}
-      {s.inbox.length > 0 && <span className="count" title="Drafts from the lead">{s.inbox.length}</span>}
       {s.kind === 'worker' && !s.archived && (
         <span className="row-close" role="button" title="Archive session" onClick={(e) => { e.stopPropagation(); void closeSession(s.id) }}><XIcon size={12} /></span>
       )}

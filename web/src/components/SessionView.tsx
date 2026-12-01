@@ -13,7 +13,6 @@ import { hasPreview } from './Artifacts.tsx'
 import { SidePanel } from './SidePanel.tsx'
 import { revealItem, useItems } from '../items.ts'
 import { CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, MailIcon, MoreIcon, PanelIcon, SendIcon, StarIcon, StopIcon, UndoIcon, XIcon } from './Icons.tsx'
-import { inboxLabel } from '../../../shared/inbox.ts'
 import { renderInline } from '../util.ts'
 import { isReaction } from '../emoji.ts'
 import { Splitter, useWidth } from './Splitter.tsx'
@@ -294,7 +293,6 @@ function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Me
   )
 }
 
-// The lead's drafts, in the reply tray: edit or remove each; they go with your next message.
 // This session's tasks that still run (server/tasks.ts), at the bottom of the
 // chat whatever is in view; a click shows a task's log. An ended one moves into
 // the transcript (Transcript.tsx, TaskEnd).
@@ -322,42 +320,6 @@ function RunningTasks({ sid }: { sid: string }) {
         </button>
       ))}
       {open && <TasksDialog first={open} onClose={() => setOpen(null)} />}
-    </div>
-  )
-}
-
-function Inbox({ m }: { m: SessionMeta }) {
-  if (!m.inbox.length) return null
-  const remove = (id: string) => api(`/api/sessions/${m.id}/inbox/${id}/dismiss`)
-  const edit = (id: string, text: string) => api(`/api/sessions/${m.id}/inbox/${id}/edit`, 'POST', { text })
-  return (
-    <div className="inbox">
-      {m.inbox.map((i) => (
-        <div key={i.id} className="inbox-item">
-          <div className="inbox-head">
-            <span className="inbox-from">From the {i.from === 'master' ? 'lead' : i.from}</span>
-            {i.key
-              ? <button className="link inbox-on" title="Show in conversation" onClick={() => revealItem(i.key!)}>{inboxLabel(i)}</button>
-              : <span className="inbox-on">{inboxLabel(i)}</span>}
-            <button className="icon-btn" title="Remove draft" onClick={() => void remove(i.id)}><XIcon size={13} /></button>
-          </div>
-          {!!i.choices?.length && <div className="inbox-choices">{i.choices.map((c) => <span key={c} className="chip static">{c}</span>)}</div>}
-          {i.kind !== 'dismiss' && <InboxText text={i.text} placeholder={i.kind === 'done' ? 'Any problem?' : ''} onSave={(t) => void edit(i.id, t)} />}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-// The text of a draft in the inbox: saved when the field loses focus.
-function InboxText({ text, placeholder, onSave }: { text: string; placeholder: string; onSave(t: string): void }) {
-  const [v, setV] = useState(text)
-  const saved = useRef(text)
-  // A new text from the server replaces the field's text only when nothing is unsaved.
-  useEffect(() => { if (v === saved.current) setV(text); saved.current = text }, [text])
-  return (
-    <div className="inbox-text" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && v !== saved.current) { saved.current = v; onSave(v) } }}>
-      <RichInput value={v} onChange={setV} images={[]} onImages={() => {}} placeholder={placeholder} minRows={1} />
     </div>
   )
 }
@@ -512,7 +474,6 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
   return (
     <div className="composer">
       <RunningTasks sid={m.id} />
-      <Inbox m={m} />
       {(!!m.mail?.length || notes > 0 || verdicts > 0 || reactions > 0 || answers > 0 || dismissed > 0 || done > 0 || open.length > 0) && (
         <div className="queue">
           <Mailbox m={m} />
@@ -543,7 +504,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
           onChange={(text) => setComposer(m.id, { text })}
           images={c.images}
           onImages={(images) => setComposer(m.id, { images })}
-          placeholder={m.kind === 'lead' ? 'Message the lead' : 'Message Claude'}
+          placeholder="Message Claude"
           // A session you open is ready to type in; on a touch screen the keyboard would cover it.
           autoFocus={!matchMedia('(pointer: coarse)').matches}
           onSubmit={() => send()}

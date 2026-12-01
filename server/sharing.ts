@@ -54,7 +54,7 @@ export function levelIn(who: Who, ws: string | null | undefined): Level | null {
   if (!who.remote || who.access?.all) return 'write'
   return who.access?.ws[workspaceIn(ws, deps.workspaces())] ?? null
 }
-// A caller's level in a session. The lead can send to every session, so only "everything" sees it.
+// A caller's level in a session: the level of the session's workspace.
 function sessionLevel(a: Some, id: string): Level | null {
   const m = deps.session(id)
   return m && m.kind === 'worker' ? a.ws[wsOf(m)] ?? null : null
