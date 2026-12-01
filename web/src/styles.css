@@ -973,7 +973,8 @@ button.done-mark:hover { background: color-mix(in srgb, var(--ok) 12%, transpare
 .ask-answer { font-size: calc(13px * var(--fs, 1)); }
 .ask-card.can-fold { padding-left: 32px; } .ask-card.can-fold .ask-q { cursor: pointer; }
 .ask-card.answered.open { background: var(--card); }
-.chip.static.picked { display: inline-flex; align-items: center; gap: 4px; border-color: var(--accent); color: var(--text); }
+.chip.shown { border: 1px solid var(--line); background: var(--card); cursor: default; }
+.chip.shown.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .ask-answer .md, .ask-answer .md > p:first-child { display: inline; }
 .ask-answer .md > :last-child { margin-bottom: 0; }
 /* A <draft>: text to edit and send back (AssistantMessage.tsx DraftCard). */

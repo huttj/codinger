@@ -913,14 +913,19 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
           {replied && !state.share && <span className="item-aside item-replied">replied</span>}
           <Done status="answered" />
         </div>
+        {/* Opened, it looks as it did before you answered: your picks filled, the other options not. */}
         {can && open && ask.options.length > 0 && (
-          <div className="ask-options">{ask.options.map((o) => <span key={o} className={`chip static${picked.has(o) ? ' picked' : ''}`}>{picked.has(o) && <CheckIcon size={11} />}{o}</span>)}</div>
+          <div className="ask-options">{ask.options.map((o) => <span key={o} className={`chip shown${picked.has(o) ? ' on' : ''}`}>{o}</span>)}</div>
         )}
-        <div className="ask-answer">
-          <span className="muted ask-who">{state.share ? 'Answer:' : 'You:'}</span>{' '}
-          {answer.choices?.length ? <b>{answer.choices.join('; ')}</b> : null} <WithPastes text={answer.text} render={renderText} sid={c.sid} />
-          <Thumbs images={answer.images} />
-        </div>
+        {can && open && ask.options.length > 0 ? (
+          (answer.text.trim() || answer.images?.length) ? <div className="ask-answer"><WithPastes text={answer.text} render={renderText} sid={c.sid} /><Thumbs images={answer.images} /></div> : null
+        ) : (
+          <div className="ask-answer">
+            <span className="muted ask-who">{state.share ? 'Answer:' : 'You:'}</span>{' '}
+            {answer.choices?.length ? <b>{answer.choices.join('; ')}</b> : null} <WithPastes text={answer.text} render={renderText} sid={c.sid} />
+            <Thumbs images={answer.images} />
+          </div>
+        )}
         {can && open && !state.share && (
           <div className="consider-foot">
             <button className={`reply-btn item-reply${replied ? ' on' : ''}`} onMouseDown={(e) => e.preventDefault()}
