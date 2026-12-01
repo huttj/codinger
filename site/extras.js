@@ -26,7 +26,7 @@ function toast(where, text, ms = 2400) {
 
 const PAL_ITEMS = () => [
   ...[...document.querySelectorAll('section[id] h2, h3.sub[id]')].map((el) => ({ tab: 'Sections', title: el.firstChild.textContent.trim(), sub: 'Section of this page', go: `#${el.id || el.closest('section').id}` })),
-  ...[...document.querySelectorAll('.new-card[href^="#"]:not([href="#"])')].map((el) => ({ tab: 'Sections', title: el.querySelector('b').textContent, sub: el.querySelector('span').textContent, go: el.getAttribute('href') })),
+  ...[...document.querySelectorAll('.new-card[href^="#"]:not([href="#"])')].map((el) => ({ tab: 'Sections', title: el.querySelector('b').firstChild.textContent.trim(), sub: el.querySelector(':scope > span').textContent, go: el.getAttribute('href') })),
   { tab: 'Sessions', title: 'Pricing page', sub: 'Launch · shop · has questions', go: '.hero-demo', look: { color: 'teal', hat: 'beret', held: 'pencil', status: 'asking' } },
   { tab: 'Sessions', title: 'Fix the build', sub: 'Launch · shop · working', go: '#workspaces', look: { color: 'moss', hat: 'hard-hat', face: 'smile' } },
   { tab: 'Sessions', title: 'Migrate to Postgres', sub: 'Backend · api · needs permission', go: '#workspaces', look: { color: 'grape', hat: 'wizard', eyewear: 'round-glasses', status: 'permission' } },

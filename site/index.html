@@ -3,9 +3,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Codinger — reply to your coding agent the way you mark up a draft</title>
-<meta name="description" content="A web UI for Claude Code. Comment on the agent's answer in the margin, answer its questions in place, approve its changes file by file, see the pages it makes, and run many sessions side by side, also from your phone. Every session is your own Claude Code.">
+<meta name="description" content="A web UI for Claude Code. Comment on the agent's answer in the margin, answer its questions in place, approve its changes file by file, see the pages it makes, and run many sessions side by side. Every session is your own Claude Code.">
 <meta property="og:title" content="Codinger">
-<meta property="og:description" content="Reply to your coding agent the way you mark up a draft. Comments in the margin, a go or no go on each file, artifacts beside the chat, and your sessions on your phone.">
+<meta property="og:description" content="Reply to your coding agent the way you mark up a draft. Comments in the margin, a go or no go on each file, artifacts beside the chat, and many sessions side by side.">
 <meta property="og:image" content="https://codinger.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="demo.css">
@@ -132,7 +132,7 @@
   <div class="hero-row">
   <div class="hero">
     <h1>Reply to your coding agent the way you <mark>mark up a draft</mark>.</h1>
-    <p class="lede">Codinger is a web UI for Claude Code. Comment on any passage of the agent's answer in the margin. Answer its questions where it asks them. Give a go or no go on its changes, file by file. See the pages it makes beside the chat. Run many sessions side by side, from your desk or from your phone.</p>
+    <p class="lede">Codinger is a web UI for Claude Code. Comment on any passage of the agent's answer in the margin. Answer its questions where it asks them. Give a go or no go on its changes, file by file. See the pages it makes beside the chat. Run many sessions side by side, each with a small critter that shows what it is doing.</p>
     <div class="cta">
       <a class="btn" href="#install">Install</a>
       <a class="btn ghost" href="https://github.com/huttj/codinger">Source on GitHub</a>
@@ -155,7 +155,7 @@
     <div class="new-grid">
       <a class="new-card" href="#review" style="--c:#e08a3c"><b>Go or no go</b><span>The agent asks for a review of its changes. Approve or reject each file, and comment on lines.</span></a>
       <a class="new-card" href="#artifacts" style="--c:#4c8dff"><b>Artifacts</b><span>Charts, tables and small tools that agents make, beside the chat. Comment on any part of them.</span></a>
-      <a class="new-card" href="#phone" style="--c:#3fb950"><b>On your phone</b><span>web.codinger.app connects your machines. Push notifications tell you when an agent needs you.</span></a>
+      <a class="new-card" href="#phone" style="--c:#3fb950"><b>On your phone <span class="new-dot">preview</span></b><span>Your machines from any browser or your phone, with push notifications. Not open to everyone yet.</span></a>
       <a class="new-card" href="#workspaces" style="--c:#8a5cc7"><b>Workspaces and groups</b><span>Keep areas of work apart. Drag a critter onto a group. Star the sessions that matter.</span></a>
       <a class="new-card" href="#together" style="--c:#2b98c6"><b>Sessions work together</b><span>An agent can start helpers, send them work and read their replies. You approve what needs you.</span></a>
       <a class="new-card" href="#cost" style="--c:#d9a521"><b>Cost and estimates</b><span>See the cost of each session and each machine. Agents estimate their work and check the estimate.</span></a>
@@ -245,10 +245,10 @@
   </section>
 
   <section id="phone">
-    <h2>Your sessions, in your pocket</h2>
+    <h2>Your sessions, in your pocket <span class="new-dot">preview</span></h2>
     <div class="phone-row">
       <div class="phone-copy">
-        <p>Connect your machines to <b>web.codinger.app</b>, and open your sessions from any browser or from your phone. You approve each machine with a code. Each machine chooses what the others can see and do.</p>
+        <p>Connect your machines to a hub, and open your sessions from any browser or from your phone. You approve each machine with a code. Each machine chooses what the others can see and do.</p>
         <ul class="checks">
           <li><b>Push notifications.</b> When an agent needs you, your phone shows its critter and the start of its answer, or its question.</li>
           <li><b>Answer from the lock screen.</b> A tap opens the session at the question. Pick an answer and send.</li>
@@ -256,7 +256,7 @@
           <li><b>Made for a thumb.</b> Swipe from the left edge for your sessions. Press, drag and release to pick from a menu.</li>
           <li><b>Share a transcript.</b> Publish a session as a read-only page with its own link.</li>
         </ul>
-        <p class="note">Remote access is off until you connect a machine in Settings → Remote access.</p>
+        <p class="note"><b>Not open to everyone yet.</b> The hub is a Cloudflare Worker with one owner, and the one at web.codinger.app signs in only its maintainer. You can deploy your own copy of <code>remote/</code> from the repository, but there is no guide for it yet.</p>
       </div>
       <div class="phone-wrap"><div class="phone" id="phone-demo"></div></div>
     </div>
@@ -311,7 +311,7 @@
         <li><strong>Every command, file edit and tool call goes through Claude Code</strong>, with its permission prompts. Codinger shows the prompts, and you answer them.</li>
         <li>Your subscription, settings, hooks, <code>CLAUDE.md</code>, skills and MCP servers all apply, as in the terminal.</li>
         <li>Codinger removes API keys from the environment of the process, so a session cannot bill per token by accident.</li>
-        <li>The server listens on <code>127.0.0.1</code> only and rejects requests from other origins. A web page you visit cannot reach it. Remote access goes through web.codinger.app only after you connect a machine.</li>
+        <li>The server listens on <code>127.0.0.1</code> only and rejects requests from other origins. A web page you visit cannot reach it. Remote access (in preview) goes through a hub only after you connect a machine.</li>
       </ul>
       <p class="fine">Codinger is an independent open-source project. It is not affiliated with, endorsed by or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.</p>
     </div>
@@ -355,11 +355,11 @@ npm start</code></pre>
   <section class="faq">
     <h2>Questions</h2>
     <details><summary>Does it cost anything?</summary><p>Codinger is free and MIT licensed. Your sessions use your own Claude Code plan, the same as in the terminal. The cost figures show what the same work would cost at API prices, so you can compare.</p></details>
-    <details><summary>Is my code sent anywhere new?</summary><p>Not unless you turn on remote access. Codinger runs on your machine and talks only to the <code>claude</code> processes it starts. If you connect a machine to web.codinger.app, the pages you open there pass through it to your machine. Each machine chooses what it shares.</p></details>
+    <details><summary>Is my code sent anywhere new?</summary><p>No. Codinger runs on your machine and talks only to the <code>claude</code> processes it starts. Only if you connect a machine to a hub for remote access do the pages you open there pass through the hub to your machine. Each machine chooses what it shares.</p></details>
     <details><summary>Can I still use the terminal?</summary><p>Yes. Claude Code keeps its own transcripts, so <code>claude --resume</code> picks up any Codinger session, and Codinger can open any terminal session.</p></details>
     <details><summary>Can I tell every session how to write?</summary><p>Yes. <code>~/.codinger/AGENTS.md</code> goes into the system prompt of every session. Edit it in Settings. By default it asks the agent to write in Simplified Technical English.</p></details>
     <details><summary>Does it work on Windows or Linux?</summary><p>Yes on Windows, with <b>Run in Terminal</b>. The server is plain Node, so it should run on Linux, but <b>Run in Terminal</b> is for macOS and Windows only.</p></details>
-    <details><summary>How do I get the phone notifications?</summary><p>Connect your machine in Settings → Remote access, then open web.codinger.app on your phone. On an iPhone, add the page to your Home Screen first: Safari sends web push only to a web app there.</p></details>
+    <details><summary>Can I use it from my phone?</summary><p>Not yet, unless you run your own hub. Remote access and push notifications are in preview: the hub at web.codinger.app signs in only its maintainer. You can deploy your own copy of <code>remote/</code>, but there is no guide for it yet.</p></details>
     <details><summary>Is Codinger made by Anthropic?</summary><p>No. Codinger is an independent open-source project, and Anthropic does not endorse it. Claude and Claude Code are trademarks of Anthropic, PBC.</p></details>
   </section>
 

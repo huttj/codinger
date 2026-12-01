@@ -4,9 +4,12 @@
 
 A web UI over Claude Code where you reply the way you'd mark up a draft: select any
 passage of Claude's answer and comment on it in the margin, answer its questions
-where it asks them, and send everything you've queued in one go. Several sessions run
-side by side, each with a little critter showing what it's doing and how tired it is,
-and a lead agent watches over the lot.
+where it asks them, and send everything you've queued in one go. Approve or reject the
+agent's changes file by file, and see the pages it makes (artifacts) beside the chat.
+Several sessions run side by side, each with a little critter showing what it's doing and
+how tired it is, in workspaces and groups you make. Remote access (your machines from any
+browser or your phone, with push notifications) is in preview: see
+[Remote access](#remote-access-and-the-phone-preview).
 
 ```bash
 npm install
@@ -35,21 +38,27 @@ ever reports a key-based auth source. The sidebar footer shows your plan's 5-hou
   disappears when you click away; the X discards one. When the window is too narrow for a
   margin, cards sit under their passage instead. Selecting text just to copy it opens a
   card too, which vanishes as soon as you click elsewhere.
-- **Six kinds of content.** Claude is told (via `--append-system-prompt`) to mark its
+- **Seven kinds of content.** Claude is told (via `--append-system-prompt`) to mark its
   replies with XML tags on their own lines, and each kind looks different:
-  - `<answer>`: the direct answer, marked in the accent colour;
+  - `<answer>`: the direct answer, marked in the accent colour; its first 180 characters
+    are the text of the push notification;
   - `<details title="…">`: supporting detail, folded to its title;
   - `<consider title="…">`: an item that wants your attention, as an amber card with an X
-    (dismiss) at the top and a Reply button at the bottom;
+    (dismiss) at the top and a Reply button at the bottom. `<consider … critical>` is red
+    while it is open, and you must reply to it before you can send (at most one in a message);
   - `<ask id="…">`: a question with suggested answers to click, a text box, and an X;
   - `<run title="…">`: a command for you to run yourself (one that restarts Codinger, needs
     sudo, or is interactive), with **Run in Terminal** (macOS: a new Terminal window in the
     session's directory, via a self-deleting `.command` file, which closes itself when the
     command succeeds) and **Copy**;
   - `<draft id="…" title="…">`: text Claude wrote for you (a commit message, an email), in a
-    box you edit in place or **Approve** as it is; it goes back with your next message.
+    box you edit in place or **Approve** as it is; it goes back with your next message;
+  - `<review title="…">`: a request for your go or no go on the agent's changes, with the
+    files it changed (see [Reviews](#reviews)).
 
-  Sections render as the reply streams in. The older ` ```ask ` and `:::more` forms still
+  `<raise item="…"/>` shows an earlier item or question again, and "Raised again" on the old
+  copy links to the newest one. `==text==` is a highlight, yellow or in the colour of an emoji
+  right after the opening `==` (🔴 🟠 🟡 🟢 🔵 🟣). Sections render as the reply streams in. The older ` ```ask ` and `:::more` forms still
   parse. Parsing is in `shared/blocks.ts`.
 - **Tasks.** For a dev server, a watcher or a long build, an agent calls `start_task`.
   Codinger runs the command in its own process group, with no time limit, and logs it to
@@ -83,16 +92,25 @@ ever reports a key-based auth source. The sidebar footer shows your plan's 5-hou
 - **Steps fold away.** Once a turn ends, Claude's in-between messages fold into the activity
   row ("2 updates · 3 edits"), unless they hold questions, items or comments. Settings has a
   switch to keep them in view.
-- **Nothing slips past.** The panel on the right lists the open questions and items, to
-  answer or dismiss there. Completed ones (answered or dismissed) fold into a group below,
+- **Nothing slips past.** The Issues tab of the panel beside the session lists the open
+  questions, items and reviews, to answer or dismiss there. Completed ones (answered or dismissed) fold into a group below,
   with what you replied, and carry a check or an X in the transcript. Hide the panel with
   its X or the header button; drag its edge to resize it.
   Commenting on an item, or on any text inside it, counts as replying to it. If you send
   while some are still open, the first Send only warns ("2 open", and the button reads
-  **Send anyway**); the second dismisses the rest and sends. Claude gets one "Dismissed, no
-  reply" line for everything you set aside.
+  **Send anyway**); the second sends. Claude gets one "Dismissed, no reply" line for
+  everything you set aside, and one "Left open, no reply yet" line for the items you did not
+  answer, which stay open.
 - **In the sent message** each comment shows its quoted passage, each answer its question,
   and the dismissed items one line.
+- **Files.** Drop, paste or pick any file and it goes into the session's directory, shown in
+  the text as a pill (remove with ×, drag to move). Claude gets the path of each image too. A
+  paste over 40,000 characters goes into `.codinger/pastes` in the session's folder and shows
+  as a pill; a paste of 1,500 characters or more than 20 lines shows as one "Pasted text" pill.
+- **Media from the agent.** A markdown image of a local file in Claude's message (a
+  screenshot, a video, audio, a PDF, a page, any file) shows in place, from a copy in
+  `~/.codinger/media`, so it stays after the file changes. You can react to it and comment on
+  it as on a paragraph.
 - **Images anywhere.** Paste, drop or attach images into a comment, an answer, or the
   composer. Each one sits in the text where you put it, as a small thumbnail (click for full
   size), and Claude gets text and images in that order. Large ones are scaled down before
@@ -151,19 +169,25 @@ working on Codinger can turn it on with
 
 - **New session** picks a directory from a dropdown of recent ones (from Codinger *and* from
   every Claude Code session on this machine), an in-place folder browser, or the native
-  macOS folder dialog (**Finder…**).
-- **Resume…** lists every Claude Code conversation on this machine, terminal ones included,
-  searchable by title, folder and prompt. Opening one imports its transcript and continues
-  it with `--resume`. Only the first and last 256 KB of each file are read for the list.
+  macOS folder dialog (**Finder…**). Under Advanced: the model and its version (the list
+  also gets versions released after this build, from Anthropic's models page), the MCP
+  servers with the tokens each one adds, Claude Code flags (`--effort`, `--chrome`,
+  `--add-dir`, any flag you type), the workspace, and the session it is a sub-task of. A
+  link can open the dialog with its fields filled in (`?new&cwd=…&title=…&prompt=…`).
+- **⌘K** (Ctrl+K off a Mac) opens the command palette: the sessions (archived ones too), the
+  artifacts, the tasks, the folders and the files of the open session. It also lists every
+  Claude Code conversation on this machine that is not in Codinger, terminal ones included;
+  a pick imports its transcript and continues it with `--resume`.
 - **Slash commands:** type `/` in the composer for the session's commands with descriptions:
   built-ins, your skills, project commands. A message that is just a slash command runs it
   as if typed at the `claude` prompt (`/model sonnet`, `/clear`, `/context`, `/code-review`…).
   The few that only exist in the interactive terminal UI (`/doctor`, `/color`…) are left out.
 - **Close** (header, or × on a sidebar row) ends the process and moves the session to
   Archived. **Reopen** brings it back; **Delete** removes it from Codinger (Claude Code keeps
-  its own copy, so it's still under Resume).
+  its own copy, so the palette still finds it).
 - The sidebar and the lead view's board are resizable: drag the edge, double-click to reset.
-- Grouped by directory in the sidebar; a session started as a sub-task of another
+- The sidebar shows the sessions of the workspace on view, in groups you make (see
+  [Workspaces](#workspaces-groups-and-stars)); a session started as a sub-task of another
   nests under it.
 - `/clear` gives Claude a new conversation id; Codinger follows it, so a later resume picks up
   the cleared conversation, not the old one.
@@ -175,13 +199,24 @@ working on Codinger can turn it on with
   sees. Once answered, the card becomes a mark on its tool's line.
 - Every session, the lead included, starts in **auto mode**, Claude Code's
   classifier-based mode that runs most commands without asking.
-- The header has the permission mode (switchable mid-session), Stop (interrupt), Close,
-  and the context gauge with **Compact**.
+- The header has Stop (interrupt), the context gauge with **Compact**, a star, the button
+  of the panel, and the **…** menu (press, drag and release to pick): the permission mode,
+  **Autopilot…** (a goal and a budget in dollars or in a share of a limit; Codinger tells
+  Claude to go on after each turn until the budget is spent or Claude stops), **Publish
+  transcript…** (a read-only copy at `<hub>/s/<id>`; needs remote access), the session's notes, and
+  Close.
 - The process is started on the first message. Five minutes after a turn ends, an idle
   session's process exits on its own (`IDLE_SLEEP_MS` in `server/session.ts`), and the
   next message resumes it with `--resume`. A session never sleeps while it works, waits
   on a permission prompt, compacts, or has background commands or agents running. A
   server restart resumes the same way, so nothing is lost.
+
+- **Notes.** Each session keeps notes in `.codinger/notes/<id>.md` in its folder (git
+  ignores it): goal, decisions, state, open items, reminders. A new session can start from
+  them, and Codinger brings them up to date from the conversation when the session is quiet.
+- **Prompt cache.** A sidebar row shows a red snowflake when the session's prompt cache
+  expired, so its next message costs more. Keep-warm (Settings → General) can keep caches
+  warm for a set time.
 
 ### The critter
 
@@ -192,10 +227,131 @@ eyewear, a face, something at the neck, something to hold. The options are in
 `shared/looks.ts`, the pixel drawings in `web/src/components/looks.tsx`.
 
 Its pose is the status: walking while working, `!` when it needs a permission, `?` when it
-asked you something, a green dot when it's your turn, `×` on errors. Its face is the
+asked you something (orange when it asked for a review), a green dot when it's your turn,
+`×` on errors. A starred session's critter has a yellow aura, and a session that another
+session started wears red shoes. Drag a critter from the session's header onto a group in
+the sidebar to move the session there. A push notification shows the critter as its icon. Its face is the
 context: eyes droop and it sweats past ~55%, it falls asleep past ~85%, and it greys
 out as it fills. Tiredness is measured against at most 400k tokens even on 1M-window
 models, since quality slips well before the window is full.
+
+## Reviews
+
+When the agent wants your decision on its changes, it writes a `<review title="…">` tag: what
+it changed and why, its state (committed or not, deployed or not), what you must test, and
+the files. The card has Reject and Approve for each file and for the whole review, and a note
+box. Its line is orange until you decide, and the review counts as an open issue.
+
+- A click on a file opens it in the Files tab. **Changes** shows the session's changes with
+  the author of each line: this session, another session, or you. Codinger compares git's
+  diff with the edits in the transcripts, and with the files before and after each tool call
+  that can change them, so a change made with a shell command has its author too. An agent
+  can name its own changes with `claim_changes`.
+- Click a line number in the view of a file to comment on the line, with approve, reject or
+  unsure.
+- The agent gets one part of your message: "**Go** for the review …", the files you approved
+  and rejected, and your comments on lines (`shared/review.ts`).
+- A review closes by itself when git has no uncommitted changes in its files: the work was
+  committed or thrown away.
+
+## The panel beside a session
+
+One panel with three tabs (the button in the session's header opens it; each session keeps
+its own tab and width):
+
+- **Issues**: the open questions, items and reviews, with the completed ones folded below.
+- **Artifacts**: the pages the session made (see [Artifacts](#artifacts)).
+- **Files**: **For review** (the files each turn changed, newest first, with Approve and
+  Reject, and a note box for each turn), the files changed in this session with **Commit and
+  push** (it asks the agent to do it), the folder as a tree, and the file you pick: markdown
+  rendered, code highlighted, images and media shown, and its changes.
+
+## Artifacts
+
+An artifact is a page an agent makes in `~/.codinger/artifacts/<name>/`: `index.html`, its
+data in `data/`, `artifact.json` (title, slots, bindings, sources) and `instructions.md` for the
+next agent. Agents make one for a chart, a table to explore, a dashboard or a small tool, and
+call `show_artifact` to show it beside the session. A separate local host serves the pages,
+and the page reads its data with `prolifica.data('<slot>')`.
+
+- **Versions:** one for each turn that changes the page (a change to the data alone updates
+  the last one). A picker lists them with when and which session made each.
+- **Comments:** turn on comment mode with the button, or tap Option alone. A click on a word
+  comments on the word; a click elsewhere comments on the nearest mark (an element with
+  `data-pid`, `aria-label` or `data-label`, or a paragraph, heading, cell…). A selection
+  comments on the text. The agent gets `[artifact <name>, element <where>]` and what the
+  element says, then your note.
+- **Chat:** each artifact has a chat button; the first message starts a session in the
+  artifact's folder.
+- **In a message:** `![caption](artifact:<name>@<n>)` on a line of its own shows a card for
+  that version.
+- **Stars** mark the artifacts you want at hand, in the list and in the pane.
+- **Publish** sends the page, its data, its sources and its instructions to
+  [Prolifica](https://prolifica.app), where other people run the same page on their own data.
+  It can add a version or replace the last one, and shows its progress in a toast.
+
+## Workspaces, groups and stars
+
+A workspace is an area of work kept apart, one level above the groups: the selector at the
+top of the sidebar lists them, each with an icon and its count of sessions. In a workspace,
+you make the groups: drag a session (or its critter) onto a group, or right-click it to move
+it; **+ New group** makes one. Each workspace keeps its own order and sizes of the sidebar's
+panes. Star a session (right-click, or the star in its header) to put it first in its group.
+
+## Sessions that work together
+
+Every session has Codinger's tools for the others: `list_sessions`, `read_session`,
+`send_message` and `reply`, `spawn_session` (a child for a separate piece of work), and
+`archive_session`. A session's inbox is open unless it closes it with `set_inbox`. Some
+messages wait for your yes or no in the sender's session, with Send, Do not send and a
+note: a message to an archived session, to a session in another workspace, or to a session
+whose prompt cache expired with a context at or above the size in Settings. An agent can
+link to another session with `[title](session:<id>)`.
+
+## Remote access and the phone (preview)
+
+**Not open to everyone yet.** The hub is a Cloudflare Worker in `remote/` with one owner.
+The maintainer's copy runs at web.codinger.app, and it signs in only the addresses in its
+`ALLOWED_EMAILS`. To use remote access yourself, deploy your own copy of `remote/` (with your
+own domain, `ALLOWED_EMAILS` and mail sender in `remote/wrangler.jsonc`) and give its address
+in Settings → Remote access, or in `CODINGER_REMOTE_HUB`. There is no guide for that yet.
+
+Settings → Remote access connects a machine to the hub. You approve the machine with a code
+there, and sign in with a link sent by email. Then the hub shows the
+sessions of all your connected machines, each machine in its own pane of the sidebar, and
+`<hub>/m/<machine>/` serves one machine's own page. Each machine chooses what the
+other machines and the web can see and do on it (Sharing: nothing, everything, or for each
+caller). Artifacts open on a host of their own (`artifacts.codinger.app/m/<machine>/…` for the
+maintainer's hub).
+
+On a phone the page has its own layout: a swipe from the left edge shows the sessions, menus
+open with press, drag and release, and a fast circle drawn with one finger opens the palette.
+**Push notifications** come through the hub: when a turn ends with something for you, the
+push gives the start of the last `<answer>`, or the open questions, with the critter as its
+icon. Agents can also call `notify_user`, `ask_user`, and `schedule_ask` (a question at a time
+each day). On an iPhone, add the page to the Home Screen first: Safari has web push only for
+a web app there.
+
+## Cost, limits and estimates
+
+Codinger keeps a usage ledger: the cost of each session at API prices, its subagents
+included, for each day and each machine (the machines sync their ledgers through the hub).
+Settings → Plan and cost shows it as line graphs or tables, with where the work went. The
+sidebar shows your plan's 5-hour and weekly limits from Claude Code's reports.
+
+Agents give estimates in agent time and dollars. `save_estimate` saves one before the work
+and `save_actual` after it; Codinger measures the active time (only the session's turns) and
+the cost between the two. Settings → Estimates lists them with the ratio, and every session
+prompt gives the medians, so the next estimate takes them into account. `read_spend` shows a
+session what it spent.
+
+## Updates
+
+Every 10 minutes, and at start, the server fetches `origin/main`. When this checkout is
+behind, the page asks first (Settings → General → Updates from GitHub: ask first, always or
+never). On yes, when the checkout is on `main` with no commits or changes of its own, it
+fast-forwards once no session is working, runs `npm install` when the packages changed, and
+restarts.
 
 ## The lead agent
 
@@ -236,8 +392,9 @@ wakes from sleep.
 ## Where things live
 
 `~/.codinger/` (override with `CODINGER_HOME`): `AGENTS.md`, `sessions.json`, one append-only
-`events/<id>.jsonl` per session, pasted `images/`, and `lead/` (the lead's working
-directory). Claude Code keeps its own transcripts as usual, so any session can also
+`events/<id>.jsonl` per session, pasted `images/`, `media/` (copies of what agents show),
+`artifacts/`, `tasks/` (task logs), `archive/` (a slim copy of every Claude Code transcript
+and the usage ledger), and `lead/` (the lead's working directory). Claude Code keeps its own transcripts as usual, so any session can also
 be picked up with `claude --resume`.
 
 ## Safety
@@ -247,6 +404,11 @@ itself, so a web page you visit can't open the WebSocket or call the API and run
 Claude in your directories. The MCP endpoint's path includes a random token that changes
 on every server start.
 
+Remote access is off until you connect a machine. A connected machine opens a connection to
+the hub; it does not listen on the network. The hub passes the requests of your signed-in
+browsers and of your other machines to it, and the machine's Sharing setting decides what
+each of them can see and do.
+
 ## Layout
 
 ```
@@ -255,10 +417,17 @@ server/session.ts   one claude process: stream-JSON in/out, permissions, status,
 server/mcp.ts       minimal MCP-over-HTTP (JSON-RPC, no SSE)
 server/history.ts   Claude Code's own history: list, import a transcript, browse folders
 server/prompts.ts   what workers and the lead are told
+server/artifacts.ts artifacts: the host, versions, publish to Prolifica (prolifica.ts)
+server/changes.ts   who changed each line of a file (reviews, the Changes view)
+server/remote.ts    the connection to the hub; sharing.ts decides what each caller may do
+server/costs.ts     the usage ledger and costs; estimates.ts, spend.ts, meter.ts (limits)
+server/tasks.ts     long-running commands that agents start
+server/update.ts    updates from origin/main
 server/agentsmd.ts  the global AGENTS.md: defaults, reading, editing
 shared/             types and ask-block parsing used by both sides
 web/src/            React UI: store.ts (state + socket), anchoring.ts (Marginer), components/
-site/               the codinger.app landing page (static; `npx wrangler deploy` from site/)
+remote/             the hub for remote access (a Cloudflare Worker with one owner): sign-in, machines, push
+site/               the codinger.app landing page with live demos (static; `npx wrangler deploy` from site/)
 tools/demo-home.mjs made-up sessions in a throwaway CODINGER_HOME, for screenshots of the real app
 tools/og-image.sh   renders site/og.png (the link preview) from the page with headless Chrome
 ```
