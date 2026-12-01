@@ -6,7 +6,7 @@ import type { Event, Part } from '../../shared/types.ts'
 import { itemsOf, type Item } from '../../shared/blocks.ts'
 import { fromUser } from '../../shared/inbox.ts'
 import { draftsOf, hasContent, inboxOf, useStore } from './store.ts'
-import { reviewDone } from './review.ts'
+import { noChangesLeft, reviewDone } from './review.ts'
 
 export type ItemStatus =
   | 'open'        // in Claude's latest turn, nothing done yet
@@ -19,6 +19,7 @@ export type ItemStatus =
   | 'pending'     // left open when you sent anyway: you can still reply
   | 'raised'      // the agent raised it again in a later message
   | 'skipped'     // an earlier turn moved on without it
+  | 'settled'     // a review you moved on from, whose files have no changes left (review.ts noChangesLeft)
 
 // raisedTo: the newest copy of a raised item (or of the item it sits in).
 export type TrackedItem = Item & { key: string; msg: string; status: ItemStatus; reply?: Part; raisedTo?: string }
@@ -85,7 +86,7 @@ export function trackItems(sid: string, events: Event[], fold: ItemFold): Tracke
         const key = `${msg}:${it.id}`
         const reply = fold.replies.get(key)
         const critical = it.kind === 'consider' && it.critical
-        const status: ItemStatus = fold.done.has(key) ? 'completed'
+        const was: ItemStatus = fold.done.has(key) ? 'completed'
           : reply ? 'answered'
           // A reply drafted after the dismissal went shows as one.
           : raised.has(key) || (it.parent && raised.has(`${msg}:${it.parent}`)) ? 'raised'
@@ -93,6 +94,8 @@ export function trackItems(sid: string, events: Event[], fold: ItemFold): Tracke
           : fold.pending.has(key) ? draftStatus(sid, key, critical) ?? 'pending'
           : idx < lastUser ? 'skipped'
           : draftStatus(sid, key, critical) ?? 'open'
+        // A review left behind closes once its work was committed or thrown away.
+        const status: ItemStatus = it.kind === 'review' && (was === 'pending' || was === 'skipped') && noChangesLeft(sid, key) ? 'settled' : was
         const from = raised.has(key) ? key : it.parent && raised.has(`${msg}:${it.parent}`) ? `${msg}:${it.parent}` : ''
         out.push({ ...it, key, msg, status, reply, ...(status === 'raised' && from ? { raisedTo: newest(from) } : {}) })
       }

@@ -178,6 +178,17 @@ export function reviewStatus(sid: string, g: { key: string; files: string[] }): 
   return { done: true, mixed, sent: vs.every((v) => v.sent), verdict, word: mixed ? 'partly rejected' : verdict === 'approve' ? 'approved' : 'rejected' }
 }
 
+// A review the agent asked for whose files have no changes left that git has not committed: the work
+// was committed or thrown away, so nothing is left to decide. Only for files in the session's folder,
+// whose state git knows; false while that is not known yet.
+export function noChangesLeft(sid: string, key: string): boolean {
+  const cwd = state.sessions.find((s) => s.id === sid)?.cwd ?? ''
+  const g = groupsOf(sid, cwd, false).find((x) => x.key === key)
+  const git = uncommittedOf(sid)
+  if (!g || !git || !cwd || !g.files.length) return false
+  return g.files.every((f) => f.startsWith(cwd + '/') && !git.has(f.slice(cwd.length + 1)))
+}
+
 // The same for an item of the Issues tab (items.ts), by its key: its group of the session's reviews.
 export function reviewDone(sid: string, key: string): boolean {
   const cwd = state.sessions.find((s) => s.id === sid)?.cwd ?? ''

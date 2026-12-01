@@ -535,6 +535,8 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .rv-ask { margin: .7em 0; padding: 6px 12px 6px; border-left: 3px solid var(--hot); background: var(--card); border-radius: 0 10px 10px 0; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); }
 .rv-ask.st-drafted { border-left-color: var(--ok); }
 .rv-ask.st-answered { border-left-color: var(--ok); box-shadow: none; background: transparent; }
+/* Set aside: dismissed, or its work committed or thrown away (Review.tsx asideWord). */
+.rv-ask.st-aside { border-left-color: var(--line); box-shadow: none; background: transparent; opacity: .6; }
 .rv-ask-head { display: flex; align-items: baseline; gap: 8px; padding: 0 0 2px; }
 .rv-ask-head .rv-label { font-weight: 600; }
 .rv-ask .rv-say { font-size: inherit; padding: 0 0 6px; }

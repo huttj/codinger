@@ -33,9 +33,12 @@ const LEGACY_KIND: Record<string, SectionKind> = { summary: 'answer', more: 'det
 
 function attrsOf(s: string): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const m of s.matchAll(/([\w-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) out[m[1]] = m[2] ?? m[3] ?? m[4] ?? ''
+  for (const m of s.matchAll(/([\w-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) out[m[1]] = unquote(m[2] ?? m[3] ?? m[4] ?? '')
   return out
 }
+// A quote mark in a value, written as in HTML (title="&quot;replied&quot; label"): the page shows
+// the title as text in some places, so the value keeps the mark itself.
+const unquote = (v: string) => v.replace(/&(quot|apos|#39|#34);/g, (_, e) => e === 'quot' || e === '#34' ? '"' : "'").replace(/&amp;/g, '&')
 
 export function segmentsOf(text: string): Segment[] {
   const root: Segment[] = []

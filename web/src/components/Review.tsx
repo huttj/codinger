@@ -10,9 +10,10 @@
 import { useState } from 'react'
 import type { SessionMeta } from '../../../shared/types.ts'
 import type { LineVerdict, Verdict } from '../../../shared/review.ts'
-import { changed, removeDraft, state, useStore, type LineDraft } from '../store.ts'
+import { changed, dismissItem, removeDraft, state, undismissItem, useStore, type LineDraft } from '../store.ts'
+import { useItems, type ItemStatus } from '../items.ts'
 import { decide, decisionOf, groupsOf, resolve, reviewStatus, setDecisionText, setFileVerdict, uncommittedOf, updateLine, verdictsOf, type Group } from '../review.ts'
-import { CheckIcon, ChevronIcon, TrashIcon, XIcon } from './Icons.tsx'
+import { CheckIcon, ChevronIcon, TrashIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { renderInline, renderMd } from '../util.ts'
 import { baseName, dirName, ltr } from './FileView.tsx'
 import { FileTypeIcon, openFile } from './FileBrowser.tsx'
@@ -24,8 +25,14 @@ const RECENT = 5   // outside a git repository, the files of the newest turns sh
 // group that has it: its changes show as one diff, whichever turn made them. Each review the agent
 // asked for counts as one decision, and each file of a turn as one. n: your verdicts not sent yet, and
 // what is left; asked: the reviews the agent asked for that wait for your decision.
+// A review the agent asked for that is set aside: you dismissed it, or its work was committed or
+// thrown away (items.ts 'settled'). It goes with what you decided.
+const ASIDE = new Set<ItemStatus>(['dismissing', 'dismissed', 'settled'])
+export const asideWord = (s?: ItemStatus) => s === 'settled' ? 'no changes left' : s === 'dismissing' || s === 'dismissed' ? 'dismissed' : null
+
 export function useReview(m: SessionMeta, decided = false) {
   const st = useStore()
+  const items = new Map(useItems(m.id).map((i) => [i.key, i.status]))
   const groups = groupsOf(m.id, m.cwd, m.status === 'working' || m.status === 'permission')
   const of = verdictsOf(m.id)
   const git = uncommittedOf(m.id)
@@ -39,7 +46,7 @@ export function useReview(m: SessionMeta, decided = false) {
     if (g.asked) {
       const v = reviewStatus(m.id, g)
       for (const f of g.files) seen.add(f)
-      if (v.done && v.sent) { sent++; if (!decided) continue }
+      if ((v.done && v.sent) || ASIDE.has(items.get(g.key)!)) { sent++; if (!decided) continue }
       count(v.done ? v : { sent: false })
       if (!v.done) asked++
       shown.push(g)
@@ -187,12 +194,17 @@ export function ReviewCard({ sid, group, title, block, files, live, children }: 
   // Like an item to consider (AssistantMessage.tsx): orange until you decided on it or on each of its
   // files, green after; then the words say how you decided.
   const status = reviewStatus(sid, review)
-  const st8 = status.done ? (status.sent ? 'answered' : 'drafted') : live ? 'live' : 'open'
+  // Set aside: dismissed by you, or its work committed or thrown away.
+  const item = useItems(sid).find((i) => i.key === group)?.status
+  const aside = !status.done ? asideWord(item) : null
+  const st8 = status.done ? (status.sent ? 'answered' : 'drafted') : aside ? 'aside' : live ? 'live' : 'open'
   return (
     <div className={`rv-ask st-${st8}`} data-pid="review-card" data-item={group}>
       <div className="rv-ask-head">
         <div data-block={block} className="md-block rv-label" dangerouslySetInnerHTML={{ __html: renderInline(title || 'Review') }} />
-        <span className={`rv-meta ${status.done ? (status.verdict === 'approve' ? 'rv-ok' : 'rv-bad') : 'muted'}`}>{status.word}</span>
+        <span className={`rv-meta ${status.done ? (status.verdict === 'approve' ? 'rv-ok' : 'rv-bad') : 'muted'}`}>{aside ?? status.word}</span>
+        {!ro && !status.done && (item === 'open' || item === 'pending' || item === 'skipped') && <button className="icon-btn" title="Dismiss" onClick={() => dismissItem(sid, group, title || 'Review')}><XIcon size={13} /></button>}
+        {!ro && item === 'dismissing' && <button className="icon-btn pop-in" title="Undo" onClick={() => undismissItem(sid, group)}><UndoIcon size={14} /></button>}
       </div>
       <div className="rv-say">{children}</div>
       {paths.map((p) => {

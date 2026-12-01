@@ -57,6 +57,10 @@ function PanelReview({ sid, item }: { sid: string; item: TrackedItem }) {
     <div className={`panel-item consider rv-item st-${item.status}`}>
       <div className="consider-head">
         <button className="link panel-title" onClick={() => revealItem(item.key)} dangerouslySetInnerHTML={{ __html: renderInline(item.label) }} />
+        <span className="item-actions">
+          {(item.status === 'open' || item.status === 'pending') && <button className="icon-btn" title="Dismiss" onClick={() => dismissItem(sid, item.key, item.label)}><XIcon size={13} /></button>}
+          {item.status === 'dismissing' && <button className="icon-btn pop-in" title="Undo" onClick={() => undismissItem(sid, item.key)}><UndoIcon size={14} /></button>}
+        </span>
       </div>
       <div className="consider-foot"><button className="reply-btn" onClick={() => { setPanel(sid, { tab: 'files' }); changed() }}>Open in Files</button></div>
     </div>
