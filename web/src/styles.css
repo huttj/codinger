@@ -867,7 +867,8 @@ button.done-mark:hover { background: color-mix(in srgb, var(--ok) 12%, transpare
 .user-part.artifact:hover .sent-quote { color: var(--text); }
 .art-where { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); font-size: calc(12px * var(--fs, 1)); }
 .art-where code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); white-space: nowrap; }
+/* Same top as .item-aside ("replied"), so the two words line up. */
+button.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); white-space: nowrap; padding: 0 4px; margin-top: 3px; }
 .sent-dismiss { color: var(--muted); font-size: calc(12.5px * var(--fs, 1)); display: flex; gap: 5px; align-items: baseline; }
 .sent-quote { color: var(--muted); font-size: calc(12.5px * var(--fs, 1)); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 2px; }
 .user-part.note:hover .sent-quote { color: var(--text); }

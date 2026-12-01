@@ -1322,7 +1322,10 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       .filter((h) => !h.continuedIn && !h.cwd.startsWith(DATA))
       .filter((h) => !q || `${h.title} ${h.cwd} ${h.firstPrompt} ${h.lastPrompt}`.toLowerCase().includes(q))
       .slice(0, 300)
-      .map((h) => ({ ...h, codingerId: byClaude.get(h.id) ?? null }))
+      // Codinger names each Claude Code run it starts after its session (claudeName). A session
+      // can have older conversations, and a deleted session leaves its conversations: they all
+      // come from Codinger, not from a terminal.
+      .map((h) => ({ ...h, codingerId: byClaude.get(h.id) ?? /^codinger-([0-9a-f]{8})$/.exec(h.title)?.[1] ?? null }))
     return send(res, 200, items)
   }
   if (a === 'history' && id && b === 'resume' && method === 'POST') return send(res, 200, resumeHistory(id).meta)
