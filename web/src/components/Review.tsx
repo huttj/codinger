@@ -119,7 +119,8 @@ function Decision({ sid, g, rel, ro }: { sid: string; g: Review; rel(p: string):
   return <>
     {!ro && (
       <div className="rv-decide">
-        <div className="rv-text" onClick={(e) => e.stopPropagation()}>
+        {/* A click on an image goes on to the page, which shows it full size (main.tsx). */}
+        <div className="rv-text" onClick={(e) => { if (!(e.target as Element).closest('img.ri-img')) e.stopPropagation() }}>
           <RichInput value={d?.text ?? ''} onChange={(t) => setDecisionText(sid, g.key, g.label, t)} images={[]} onImages={() => {}}
             placeholder={v.verdict === 'reject' ? 'What is wrong (optional)' : 'A note for the agent (optional)'} minRows={1} />
         </div>
