@@ -725,6 +725,8 @@ function ConsiderCard({ c, p }: { c: Ctx; p: SectionPiece }) {
         {fold.chevron}
         <div data-block={p.block} className="md-block consider-title" onClick={fold.onTitle} dangerouslySetInnerHTML={{ __html: renderInline(title) }} />
         {item?.again && !ro && <button className="link item-again" onClick={() => revealItem(item.again!)}>Earlier</button>}
+        {/* Your reply waits to go with your next message. */}
+        {replied && !ro && <span className="item-aside item-replied">replied</span>}
         {status === 'open' && !ro && !p.critical && <span className="item-actions"><button className="icon-btn" title="Dismiss" onClick={() => dismissItem(c.sid, key, title)}><XIcon size={13} /></button></span>}
         {(status === 'dismissing' || status === 'completing') && <span className="item-actions"><button className="icon-btn pop-in" title="Undo" onClick={() => undismissItem(c.sid, key)}><UndoIcon size={14} /></button></span>}
         <Done status={status} to={item?.raisedTo} />
