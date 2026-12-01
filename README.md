@@ -144,7 +144,7 @@ within a minute of a sign-in that worked); the banner's Sign in button starts it
 ## Where your notes came from
 
 Settings keeps the history of the notes files you and Claude keep: `~/.codinger/AGENTS.md`,
-your global `~/.claude/CLAUDE.md`, the lead's `LEAD_NOTES.md`, and any file you add there. Every
+your global `~/.claude/CLAUDE.md`, and any file you add there. Every
 version is kept with who made it: you in Settings, a Codinger session (linked to the message
 where Claude edited the file, with Edit/Write or a shell command naming it), a Claude Code
 session elsewhere (found in its transcript), or someone outside. **Read** shows the file
@@ -185,7 +185,7 @@ working on Codinger can turn it on with
 - **Close** (header, or × on a sidebar row) ends the process and moves the session to
   Archived. **Reopen** brings it back; **Delete** removes it from Codinger (Claude Code keeps
   its own copy, so the palette still finds it).
-- The sidebar and the lead view's board are resizable: drag the edge, double-click to reset.
+- The sidebar is resizable: drag the edge, double-click to reset.
 - The sidebar shows the sessions of the workspace on view, in groups you make (see
   [Workspaces](#workspaces-groups-and-stars)); a session started as a sub-task of another
   nests under it.
@@ -197,7 +197,7 @@ working on Codinger can turn it on with
   call in progress shows under that line.
 - Permission requests arrive as cards: Allow, Always allow, or Deny with a reason Claude
   sees. Once answered, the card becomes a mark on its tool's line.
-- Every session, the lead included, starts in **auto mode**, Claude Code's
+- Every session starts in **auto mode**, Claude Code's
   classifier-based mode that runs most commands without asking.
 - The header has Stop (interrupt), the context gauge with **Compact**, a star, the button
   of the panel, and the **…** menu (press, drag and release to pick): the permission mode,
@@ -353,48 +353,27 @@ never). On yes, when the checkout is on `main` with no commits or changes of its
 fast-forwards once no session is working, runs `npm install` when the packages changed, and
 restarts.
 
-## The lead agent
-
-The **Lead** view shows every session as a card beside a chat with a separate
-Claude Code session whose only tools are its notes and a small MCP server Codinger hosts:
-
-| Tool | |
-|---|---|
-| `list_sessions` | status, context use, open questions, tail of the last message |
-| `read_session` | condensed recent transcript, capped by `max_chars` |
-| `send_to_session` | message a worker. Lands in its **inbox** for you to Send / Edit / Dismiss, unless **Auto-send** is on |
-| `spawn_session` | start a worker in a directory, optionally with a first prompt |
-| `compact_session` | `/compact` a worker that's getting heavy |
-| `interrupt_session` / `close_session` | stop a turn / archive a finished worker |
-| `find_past_sessions` / `resume_past_session` | search all Claude Code history and bring a session into Codinger |
-
-Because workers are full Claude Code sessions, `send_to_session` with just a slash command
-runs it there. The lead can't change permission modes; that stays with you.
-
-Each message you send it carries a one-line-per-session `<board>` snapshot, so it rarely
-needs to call anything just to know what's going on.
-
-**Keeping its context small:** it runs with `--strict-mcp-config` (none of your other MCP
-servers), only Read/Write/Edit/Glob/Grep, and `--autocompact 200k`. It keeps durable notes
-in `LEAD_NOTES.md` in its working directory, so **Fresh start** (a new conversation) costs
-nothing it meant to remember.
-
 ## AGENTS.md: instructions for every session
 
-`~/.codinger/AGENTS.md` is added to the system prompt of every session, workers and the lead
-alike. Edit it in **Settings** (the gear at the bottom of the sidebar). The first run
-creates it with the rules of ASD-STE100 Simplified Technical English for the text Claude
-writes to you. (How to mark the four kinds of content is Codinger's own prompt, in
-`server/prompts.ts`.) It is read
-when a session's process starts, so an edit reaches a running session the next time it
-wakes from sleep.
+`~/.codinger/AGENTS.md` is added to the system prompt of every session. Edit it in
+**Settings** (the gear at the bottom of the sidebar). The first run creates it with the rules
+of ASD-STE100 Simplified Technical English for the text Claude writes to you. (How to mark
+the kinds of content is Codinger's own prompt, in `server/prompts.ts`.) It is read when a
+session's process starts, so an edit reaches a running session the next time it wakes from
+sleep.
+
+That next start costs more: the system prompt comes before the conversation in the prompt
+cache, so a changed system prompt makes Claude write the whole conversation to the cache
+again, at the price of a cache write. The same happens when anything else in the system
+prompt changes between two starts of a session's process (see `server/index.ts`, where the
+worker prompt is built).
 
 ## Where things live
 
 `~/.codinger/` (override with `CODINGER_HOME`): `AGENTS.md`, `sessions.json`, one append-only
 `events/<id>.jsonl` per session, pasted `images/`, `media/` (copies of what agents show),
 `artifacts/`, `tasks/` (task logs), `archive/` (a slim copy of every Claude Code transcript
-and the usage ledger), and `lead/` (the lead's working directory). Claude Code keeps its own transcripts as usual, so any session can also
+and the usage ledger). Claude Code keeps its own transcripts as usual, so any session can also
 be picked up with `claude --resume`.
 
 ## Safety
@@ -412,11 +391,11 @@ each of them can see and do.
 ## Layout
 
 ```
-server/index.ts     HTTP + WebSocket, session registry, lead tools, Vite in dev
+server/index.ts     HTTP + WebSocket, session registry, Codinger's MCP tools, Vite in dev
 server/session.ts   one claude process: stream-JSON in/out, permissions, status, context
 server/mcp.ts       minimal MCP-over-HTTP (JSON-RPC, no SSE)
 server/history.ts   Claude Code's own history: list, import a transcript, browse folders
-server/prompts.ts   what workers and the lead are told
+server/prompts.ts   what sessions are told
 server/artifacts.ts artifacts: the host, versions, publish to Prolifica (prolifica.ts)
 server/changes.ts   who changed each line of a file (reviews, the Changes view)
 server/remote.ts    the connection to the hub; sharing.ts decides what each caller may do
