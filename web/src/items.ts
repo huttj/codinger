@@ -32,7 +32,8 @@ export function foldItems(events: Event[]): ItemFold {
     if (e.t !== 'user') continue
     for (const p of e.parts) {
       if (p.kind === 'answer') f.replies.set(p.askKey, p)
-      else if (p.kind === 'note' && p.itemKey) f.replies.set(p.itemKey, p)
+      // A comment on a question you answered keeps the answer as its reply.
+      else if (p.kind === 'note' && p.itemKey && f.replies.get(p.itemKey)?.kind !== 'answer') f.replies.set(p.itemKey, p)
       else if (p.kind === 'dismiss') for (const i of p.items) f.dismissed.add(i.key)
       else if (p.kind === 'pending') for (const i of p.items) f.pending.add(i.key)
       else if (p.kind === 'done') for (const i of p.items) f.done.add(i.key)

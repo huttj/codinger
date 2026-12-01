@@ -690,6 +690,20 @@ function Pieces({ c, pieces }: { c: Ctx; pieces: Piece[] }) {
   })}</>
 }
 
+// Comment on an item: a margin card on its title (head), tied to the item.
+function replyTo(sid: string, key: string, head: HTMLElement, label: string) {
+  holdKeyboard()
+  // A reaction in the item has no card to go to.
+  const existing = draftsOf(sid).find((d): d is NoteDraft => d.kind === 'note' && d.itemKey === key && !d.reaction)
+  if (existing) { focusField(document.querySelector<HTMLElement>(`.note-card[data-id="${existing.id}"] .ri-edit`)); return }
+  const r = document.createRange()
+  r.selectNodeContents(head)
+  const anchor = anchorFromRange(r, head.closest<HTMLElement>('[data-msg]')!)
+  if (!anchor) return
+  for (const d of draftsOf(sid)) if (d.kind === 'note' && !d.text.trim() && !d.images.length) removeDraft(sid, d.id)
+  addDraft(sid, { id: uid(), kind: 'note', anchor, quote: head.textContent ?? label, text: '', images: [], createdAt: Date.now(), itemKey: key })
+}
+
 function ConsiderCard({ c, p }: { c: Ctx; p: SectionPiece }) {
   const key = `${c.msg}:${p.id}`
   const item = c.items.get(key)
@@ -700,23 +714,10 @@ function ConsiderCard({ c, p }: { c: Ctx; p: SectionPiece }) {
   // A comment of yours on the item is waiting to go: the Reply button shows it, as Done does.
   const replied = draftsOf(c.sid).some((d) => d.kind === 'note' && d.itemKey === key && hasContent(d))
 
-  // Comment on the item: a margin card on its title, tied to the item.
   const comment = (e: React.MouseEvent) => {
     // A reply takes back a dismissal that has not gone yet.
     if (status === 'dismissing') undismissItem(c.sid, key)
-    holdKeyboard()
-    // A reaction in the item has no card to go to.
-    const existing = draftsOf(c.sid).find((d): d is NoteDraft => d.kind === 'note' && d.itemKey === key && !d.reaction)
-    if (existing) { focusField(document.querySelector<HTMLElement>(`.note-card[data-id="${existing.id}"] .ri-edit`)); return }
-    const card = (e.currentTarget as HTMLElement).closest('.consider')!
-    const head = card.querySelector<HTMLElement>('.consider-title')!
-    const msgEl = card.closest<HTMLElement>('[data-msg]')!
-    const r = document.createRange()
-    r.selectNodeContents(head)
-    const anchor = anchorFromRange(r, msgEl)
-    if (!anchor) return
-    for (const d of draftsOf(c.sid)) if (d.kind === 'note' && !d.text.trim() && !d.images.length) removeDraft(c.sid, d.id)
-    addDraft(c.sid, { id: uid(), kind: 'note', anchor, quote: head.textContent ?? title, text: '', images: [], createdAt: Date.now(), itemKey: key })
+    replyTo(c.sid, key, (e.currentTarget as HTMLElement).closest('.consider')!.querySelector<HTMLElement>('.consider-title')!, title)
   }
 
   return (
@@ -895,19 +896,37 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
   const fold = useFold(status, compact)
   // Its own block, so a passage in it takes comments and reactions.
   const title = compact ? {} : { 'data-block': block, onClick: fold.onTitle }
+  const [open, setOpen] = useState(() => opened.has(askKey))
 
   if (answer) {
+    // Opened (the chevron, or a click on the question), it shows the other options and a Reply button.
+    const can = !compact && (ask.options.length > 0 || !state.share)
+    const toggle = () => { if (opened.has(askKey)) opened.delete(askKey); else opened.add(askKey); setOpen(!open) }
+    const picked = new Set(answer.choices ?? [])
+    const replied = draftsOf(c.sid).some((d) => d.kind === 'note' && d.itemKey === askKey && hasContent(d))
     return (
-      <div className="ask-card answered" {...attrs}>
+      <div className={`ask-card answered${can ? ` can-fold${open ? ' open' : ''}` : ''}`} {...attrs}>
         <div className="ask-row">
-          <div className="ask-q" {...title} dangerouslySetInnerHTML={{ __html: question }} />
+          {can && <button className={`icon-btn fold-btn${open ? ' on' : ''}`} title={open ? 'Hide' : 'Show the options'} onClick={toggle}><ChevronIcon size={12} className="chevron" /></button>}
+          {/* Not at the end of a selection, which opens a comment. */}
+          <div className="ask-q" {...title} onClick={can ? () => { if (getSelection()?.isCollapsed !== false) toggle() } : undefined} dangerouslySetInnerHTML={{ __html: question }} />
+          {replied && !state.share && <span className="item-aside item-replied">replied</span>}
           <Done status="answered" />
         </div>
+        {can && open && ask.options.length > 0 && (
+          <div className="ask-options">{ask.options.map((o) => <span key={o} className={`chip static${picked.has(o) ? ' picked' : ''}`}>{picked.has(o) && <CheckIcon size={11} />}{o}</span>)}</div>
+        )}
         <div className="ask-answer">
           <span className="muted ask-who">{state.share ? 'Answer:' : 'You:'}</span>{' '}
           {answer.choices?.length ? <b>{answer.choices.join('; ')}</b> : null} <WithPastes text={answer.text} render={renderText} sid={c.sid} />
           <Thumbs images={answer.images} />
         </div>
+        {can && open && !state.share && (
+          <div className="consider-foot">
+            <button className={`reply-btn item-reply${replied ? ' on' : ''}`} onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => replyTo(c.sid, askKey, (e.currentTarget as HTMLElement).closest('.ask-card')!.querySelector<HTMLElement>('.ask-q')!, label)}><CommentIcon size={13} /> Reply</button>
+          </div>
+        )}
       </div>
     )
   }
