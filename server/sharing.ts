@@ -12,7 +12,8 @@ import { accessFor, callerKey, type Access, type Level } from '../shared/sharing
 import type { RemoteAccess, ServerMsg, SessionMeta, Settings, Task } from '../shared/types.ts'
 import type { Artifact } from '../shared/artifacts.ts'
 import { MAIN, workspaceIn, type Workspace } from '../shared/workspaces.ts'
-import { callerOf, remoteName, sharing } from './remote.ts'
+import { callerOf, remoteName, remoteStatus, sharing } from './remote.ts'
+import { hubName } from '../shared/hub.ts'
 
 // name: for messages that say what it may not do; via: for the transcript, under each message it sends.
 // machine: one of your machines (not a browser), as the hub says.
@@ -26,8 +27,9 @@ export function whoIs(headers: http.IncomingHttpHeaders): Who {
   const caller = callerOf(headers)
   // A hub from before December 2026 does not say who asks: only "everything, with everyone" lets it in.
   const access = accessFor(sharing(), caller ? callerKey(caller) : null)
-  const name = !caller ? 'a caller that the hub does not name (update web.codinger.app)' : caller.kind === 'web' ? 'browsers at web.codinger.app' : caller.name
-  return { remote: true, access, name, via: caller?.kind === 'machine' ? caller.name : 'web.codinger.app', machine: caller?.kind === 'machine' }
+  const hub = hubName(remoteStatus().hub)
+  const name = !caller ? `a caller that the hub does not name (update ${hub})` : caller.kind === 'web' ? `browsers at ${hub}` : caller.name
+  return { remote: true, access, name, via: caller?.kind === 'machine' ? caller.name : hub, machine: caller?.kind === 'machine' }
 }
 
 // What the page of a caller hears of its access, in its hello. Nothing for "everything".

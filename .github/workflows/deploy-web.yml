@@ -1,6 +1,7 @@
 # A push to main is a release: this deploys web.codinger.app (remote/, with the page
 # built into dist/), and each Codinger updates itself from origin/main (server/update.ts).
 # Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers edit) and CLOUDFLARE_ACCOUNT_ID.
+# It runs only in huttj/codinger: a fork deploys a hub of its own by hand (remote/README.md).
 name: Deploy web.codinger.app
 
 on:
@@ -15,6 +16,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.repository == 'huttj/codinger'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

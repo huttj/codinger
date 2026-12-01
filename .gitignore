@@ -8,3 +8,6 @@ HANDOFF-*.md
 
 # Secrets (API tokens) for local tools
 .env
+
+# The config of a hub of your own (remote/README.md)
+remote/wrangler.local.jsonc

@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import type { SessionMeta } from '../../../shared/types.ts'
 import { DEFAULT_OPTS, type SharePreview, type ShareOpts } from '../../../shared/share.ts'
-import { api, baseOf, localId, machineOf, useStore } from '../store.ts'
+import { api, baseOf, hubLabel, localId, machineOf, useStore } from '../store.ts'
 import { useEscape } from '../escape.ts'
 import { XIcon } from './Icons.tsx'
 
@@ -25,7 +25,7 @@ export function PublishDialog({ m, onClose }: { m: SessionMeta; onClose(): void 
     void api<SharePreview>(`/api/sessions/${m.id}/share?${q}`, 'GET').then(setInfo).catch(() => {})
   }, [q.toString()])
   const machine = machineOf(m.id)
-  // On web.codinger.app every machine is connected; on a machine, it must be.
+  // On the hub every machine is connected; on a machine, it must be.
   const linked = st.web || !!st.machines[machine]?.remote?.linked
   const frame = `/share.html?${new URLSearchParams({ preview: localId(m.id), base: baseOf(machine), ...Object.fromEntries(q) })}`
   const set = (p: Partial<ShareOpts>) => setOpts({ ...opts, ...p })
@@ -76,7 +76,7 @@ export function PublishDialog({ m, onClose }: { m: SessionMeta; onClose(): void 
         <iframe key={frame} className="publish-frame" src={frame} title="Preview" />
         <div className="modal-actions publish-actions">
           {info && <span className="muted">About {size(info.bytes)}</span>}
-          {!linked && <span className="publish-need">Connect this machine to web.codinger.app first, in Settings.</span>}
+          {!linked && <span className="publish-need">Connect this machine to {hubLabel()} first, in Settings.</span>}
           {m.share && <button className="danger" disabled={busy} onClick={takeDown} onMouseLeave={() => setDown(false)}>{down ? 'Take it down?' : 'Take down'}</button>}
           <button className="primary" disabled={busy || !linked || !info} onClick={publish}>{busy ? 'Publishing…' : m.share ? 'Publish again' : 'Publish'}</button>
         </div>

@@ -12,7 +12,8 @@ import type { Block, Event, SessionMeta, Settings } from '../shared/types.ts'
 import { SHARE_FILE, SHARE_FILE_MAX, type Found, type Published, type Share, type ShareOpts, type SharePreview } from '../shared/share.ts'
 import { mediaType } from '../shared/media.ts'
 import { IMAGES, MEDIA } from './store.ts'
-import { hubAuth } from './remote.ts'
+import { hubAuth, remoteStatus } from './remote.ts'
+import { hubName } from '../shared/hub.ts'
 
 const MAIL = new Set(['mcp__codinger__send_message', 'mcp__codinger__reply', 'mcp__codinger__spawn_session', 'mcp__codinger__stop_session'])
 const SHOW_FILE = 'mcp__codinger__show_file'
@@ -169,7 +170,7 @@ const newId = () => Array.from(randomBytes(16), (b) => ID_CHARS[b % 62]).join(''
 
 function hub() {
   const auth = hubAuth()
-  if (!auth) throw new Error('Connect this machine to web.codinger.app first (Settings, Remote access).')
+  if (!auth) throw new Error(`Connect this machine to ${hubName(remoteStatus().hub)} first (Settings, Remote access).`)
   return auth
 }
 

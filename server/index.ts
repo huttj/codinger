@@ -62,6 +62,7 @@ import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged,
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import type { ShareOpts } from '../shared/share.ts'
+import { hubOrigins } from '../shared/hub.ts'
 
 const ROOT =path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PORT = Number(process.env.PORT ?? 4545)
@@ -955,8 +956,8 @@ function lookTool(id: string): Tool {
 
 // The second server that runs artifacts: its own port, so never Codinger's origin.
 const UI_ORIGINS = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]
-// The hub's page (web.codinger.app, whichever address this machine reaches it at) frames artifacts too, from artifacts.codinger.app.
-const artifactsPort = await startHost(Number(process.env.ARTIFACTS_PORT ?? PORT + 1), () => [...UI_ORIGINS, 'https://web.codinger.app', remoteStatus().hub],
+// The hub's page (shared/hub.ts: hubOrigins) frames artifacts too, from its artifacts host (artifacts.codinger.app for web.codinger.app).
+const artifactsPort = await startHost(Number(process.env.ARTIFACTS_PORT ?? PORT + 1), () => [...UI_ORIGINS, ...hubOrigins(remoteStatus().hub)],
   (headers, name) => artifactAllowed(headers, listArtifacts().find((x) => x.name === name)?.workspaces))
 const artifactsMsg = (): ServerMsg => ({ type: 'artifacts', artifacts: listArtifacts(), port: artifactsPort, prolifica: prolificaState(), dir: ARTIFACTS })
 watchArtifacts(() => broadcast(artifactsMsg()))

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import type { SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
 import { artifactIn } from '../store.ts'
-import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf, hasRemotes, remoteOn, setRemoteOn } from '../store.ts'
+import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, hubLabel, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf, hasRemotes, remoteOn, setRemoteOn } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { WorkspaceSelect, sendGroupItems, sendItems, workspaceAt, workspaceDragEnd, workspaceDragOpen } from './Workspaces.tsx'
 import { fatigue, timeAgo } from '../util.ts'
@@ -513,7 +513,7 @@ function ArchiveFilter({ machines }: { machines: string[] }) {
 const OS: Record<string, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }
 function DeviceIcon({ m, tip = true }: { m: Machine; tip?: boolean }) {
   // The only tooltip on a machine's head: on its icon, not on the head you click and drag.
-  const title = `${labelOf(m.name)}${labelOf(m.name) !== m.name ? ` (${m.name})` : ''}: ${m.device === 'laptop' ? 'laptop' : m.device === 'desktop' ? 'desktop' : 'computer'}${OS[m.platform] ? `, ${OS[m.platform]}` : ''}, ${m.connected ? 'connected through web.codinger.app' : 'reconnecting…'}`
+  const title = `${labelOf(m.name)}${labelOf(m.name) !== m.name ? ` (${m.name})` : ''}: ${m.device === 'laptop' ? 'laptop' : m.device === 'desktop' ? 'desktop' : 'computer'}${OS[m.platform] ? `, ${OS[m.platform]}` : ''}, ${m.connected ? `connected through ${hubLabel()}` : 'reconnecting…'}`
   const Icon = m.device === 'desktop' ? DesktopIcon : LaptopIcon
   return <span className="device" data-tip={tip ? title : undefined}><Icon os={m.platform} size={tip ? 18 : 15} /></span>
 }
@@ -679,7 +679,7 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
       ...(send.length ? ['line', { head: 'Move to' }, { label: 'Workspace', sub: send }] as MenuItem[] : []),
     ])
   }
-  if (m?.access?.level === 'none') return <div className="muted pad">{labelOf(machine)} shares nothing with {state.web ? 'web.codinger.app' : 'this machine'}.</div>
+  if (m?.access?.level === 'none') return <div className="muted pad">{labelOf(machine)} shares nothing with {state.web ? hubLabel() : 'this machine'}.</div>
   if (!sections.length) return q && (m?.sessions ?? []).some((s) => s.kind === 'worker' && s.archived && wsOf(s) === ws) ? <div className="muted pad">No folder or session matches “{st.archiveQuery.trim()}”.</div> : null
   const dropOn = (g: string) => over === g || (headOver?.machine === machine && headOver.group === g)
   return <div className="groups" data-machine={machine}>{sections.map(({ g, list }) => {

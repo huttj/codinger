@@ -1,23 +1,21 @@
-// Settings → Remote access. On a machine: connect it to web.codinger.app (you
-// approve its code there), turn remote access off and on, or disconnect it.
-// On web.codinger.app: who is signed in, and signing out.
+// Settings → Remote access. On a machine: connect it to the hub (web.codinger.app, or a hub of
+// your own: remote/README.md; you approve its code there), turn remote access off and on, or
+// disconnect it. On the hub: who is signed in, and signing out.
 // Both list your machines, each with a Remove (a machine can rename or remove only itself; the
 // web, any machine). On a machine: what it shares with your other machines and with the web (Sharing).
 
 import { useEffect, useState } from 'react'
 import { DEFAULT_SHARING, WEB, type Grant, type Level, type Sharing } from '../../../shared/sharing.ts'
-import { api, knownMachines, LOCAL, refreshMachines, useStore, workspaces } from '../store.ts'
+import { DEFAULT_HUB, DEFAULT_HUB_ALT, hubHost, isDefaultHub } from '../../../shared/hub.ts'
+import { api, hubLabel, knownMachines, LOCAL, refreshMachines, useStore, workspaces } from '../store.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
-
-// The hub's second address, for networks where web.codinger.app does not resolve.
-const WORKERS_DEV = 'https://codinger-web.huttj.workers.dev'
 
 export function RemotePanel() {
   const st = useStore()
   if (st.web) return (
     <div className="remote-panel">
-      <p>Signed in to web.codinger.app as <b>{st.email}</b>.</p>
+      <p>Signed in to {hubLabel()} as <b>{st.email}</b>.</p>
       {knownMachines().map((m) => (
         <div key={m.name} className="remote-machine">
           <Names name={m.name} label={m.label} connected={m.connected} removable />
@@ -54,7 +52,7 @@ function MachinePanel() {
 
   if (r.linking) return (
     <div className="remote-panel">
-      <p>Approve this machine on web.codinger.app. Check that the page shows this code:</p>
+      <p>Approve this machine on {hubLabel()}. Check that the page shows this code:</p>
       <p className="remote-code">{r.linking.code}</p>
       <p><a href={r.linking.url} target="_blank" rel="noreferrer">Open the approval page</a> · <button className="link" onClick={() => void call('cancel')}>Cancel</button></p>
     </div>
@@ -62,10 +60,11 @@ function MachinePanel() {
 
   if (!r.linked) return (
     <div className="remote-panel">
-      <p>Connect this machine to <b>web.codinger.app</b>. Then you can use its sessions from any browser where you are signed in, and from your other machines.</p>
+      <p>Connect this machine to <b>{hubLabel()}</b>. Then you can use its sessions from any browser where you are signed in, and from your other machines.</p>
       <label>Name of this machine <input value={name} onChange={(e) => setName(e.target.value)} placeholder={r.name} /></label>
       <label>Address of the hub <input value={hub} onChange={(e) => setHub(e.target.value)} placeholder={r.hub} /></label>
-      <p className="muted">Use <code>{WORKERS_DEV}</code> if <code>web.codinger.app</code> does not work on this network.</p>
+      {isDefaultHub(r.hub) && <p className="muted">Use <code>{DEFAULT_HUB_ALT}</code> if <code>{hubHost(DEFAULT_HUB)}</code> does not work on this network.</p>}
+      {isDefaultHub(r.hub) && <p className="muted">To use a hub of your own, give its address here. <a href="https://github.com/huttj/codinger/blob/main/remote/README.md" target="_blank" rel="noreferrer">How to deploy a hub</a></p>}
       <p><button className="primary" disabled={busy} onClick={() => void link()}>{busy ? 'Starting…' : 'Connect this machine'}</button></p>
       <p className="muted">The machine makes the connection itself. It opens no port.</p>
     </div>
@@ -82,7 +81,7 @@ function MachinePanel() {
       </p>
       <Names name={r.name} label={r.label} connected={r.connected} />
       <HubAddress hub={r.hub} onSave={(h) => void call('hub', { hub: h })} />
-      <p><button onClick={() => { if (confirm(`Disconnect ${r.label ?? r.name} from web.codinger.app? To connect it again, you approve it again.`)) void call('forget') }}>Disconnect this machine</button></p>
+      <p><button onClick={() => { if (confirm(`Disconnect ${r.label ?? r.name} from ${hubLabel()}? To connect it again, you approve it again.`)) void call('forget') }}>Disconnect this machine</button></p>
       {others.length > 0 && <>
         <p className="remote-others">Your other machines</p>
         {others.map((m) => (
@@ -96,16 +95,17 @@ function MachinePanel() {
   )
 }
 
-// Where a connected machine reaches the hub. Both addresses are the same hub, so a change needs no new approval.
+// Where a connected machine reaches the hub. A change to another address of the same hub needs no new
+// approval; the maintainer's hub has two (shared/hub.ts), and the links give them.
 function HubAddress({ hub, onSave }: { hub: string; onSave(h: string): void }) {
   const [edit, setEdit] = useState<string | null>(null)
   if (edit == null) return <p className="muted">Through <code>{hub.replace(/^https:\/\//, '')}</code> · <button className="link" onClick={() => setEdit(hub)}>Change</button></p>
   return (
     <form className="remote-hub" onSubmit={(e) => { e.preventDefault(); onSave(edit); setEdit(null) }}>
       <label>Address of the hub <input value={edit} autoFocus onChange={(e) => setEdit(e.target.value)} /></label>
-      <p className="muted">
-        <button type="button" className="link" onClick={() => setEdit('https://web.codinger.app')}>web.codinger.app</button> · <button type="button" className="link" onClick={() => setEdit(WORKERS_DEV)}>{WORKERS_DEV.replace(/^https:\/\//, '')}</button>
-      </p>
+      {isDefaultHub(hub) && <p className="muted">
+        <button type="button" className="link" onClick={() => setEdit(DEFAULT_HUB)}>{hubHost(DEFAULT_HUB)}</button> · <button type="button" className="link" onClick={() => setEdit(DEFAULT_HUB_ALT)}>{hubHost(DEFAULT_HUB_ALT)}</button>
+      </p>}
       <p><button type="submit" className="primary">Save</button> <button type="button" onClick={() => setEdit(null)}>Cancel</button></p>
     </form>
   )
@@ -133,7 +133,7 @@ function Names({ name, label, connected, removable, fixed }: { name: string; lab
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
   }
   const remove = async () => {
-    if (!confirm(`Remove ${label ?? name} from web.codinger.app? It disconnects at once. To connect it again, open Settings → Remote access on that machine and approve it again.`)) return
+    if (!confirm(`Remove ${label ?? name} from ${hubLabel()}? It disconnects at once. To connect it again, open Settings → Remote access on that machine and approve it again.`)) return
     setErr(null)
     try {
       const path = `/machines/${name}`
@@ -155,14 +155,14 @@ function Names({ name, label, connected, removable, fixed }: { name: string; lab
   return (<>
     <p className="remote-names">
       <b>{label ?? name}</b>{!connected && <span className="muted"> · not connected</span>}
-      <br />{fixed ? <span className="muted">Name <code>{name}</code> · rename or remove it at web.codinger.app or on that machine</span> : <span className="muted">Name <code>{name}</code> · <button className="link" onClick={() => open('label')}>Change display name</button> · <button className="link" onClick={() => open('rename')}>Rename</button>{removable && <> · <button className="link" onClick={() => void remove()}>Remove</button></>}</span>}
+      <br />{fixed ? <span className="muted">Name <code>{name}</code> · rename or remove it at {hubLabel()} or on that machine</span> : <span className="muted">Name <code>{name}</code> · <button className="link" onClick={() => open('label')}>Change display name</button> · <button className="link" onClick={() => open('rename')}>Rename</button>{removable && <> · <button className="link" onClick={() => void remove()}>Remove</button></>}</span>}
     </p>
     {err && <p className="notice error">{err}</p>}
   </>)
 }
 
 // What this machine shares, and with whom (shared/sharing.ts). Only this machine's own page can
-// change it: the server refuses the change from a caller through web.codinger.app.
+// change it: the server refuses the change from a caller through the hub.
 function SharingPanel({ self, name }: { self: string; name: string }) {
   useStore()
   const [s, setS] = useState<Sharing | null>(null)
@@ -178,7 +178,7 @@ function SharingPanel({ self, name }: { self: string; name: string }) {
   const others = knownMachines().filter((m) => m.name !== name)
   // The callers, each with its key: the web first, then your other machines. A hub from before
   // December 2026 gives machines no id, so they cannot have a line of their own yet.
-  const callers = [{ key: WEB, label: 'Browsers at web.codinger.app' }, ...others.flatMap((m) => m.id ? [{ key: m.id, label: m.label ?? m.name }] : [])]
+  const callers = [{ key: WEB, label: `Browsers at ${hubLabel()}` }, ...others.flatMap((m) => m.id ? [{ key: m.id, label: m.label ?? m.name }] : [])]
   // From "everything" to a choice for each caller: each starts with everything, so nothing changes until you lower it.
   const custom = () => save({ mode: 'custom', callers: s.mode === 'all' ? Object.fromEntries(callers.map((c) => [c.key, { ws: Object.fromEntries(list.map((w) => [w.id, 'write' as Level])), manage: true }])) : s.callers ?? {} })
   const grant = (key: string): Grant => s.callers?.[key] ?? {}
@@ -191,7 +191,7 @@ function SharingPanel({ self, name }: { self: string; name: string }) {
   return (
     <div className="sharing">
       <p className="remote-others">Sharing</p>
-      <p className="muted">What your other machines and your browsers at web.codinger.app can see and do on {self}. Only {self} can change this.</p>
+      <p className="muted">What your other machines and your browsers at {hubLabel()} can see and do on {self}. Only {self} can change this.</p>
       <label className="toggle"><input type="radio" name="sharing" checked={s.mode === 'none'} onChange={() => save({ mode: 'none' })} /> Share nothing</label>
       <label className="toggle"><input type="radio" name="sharing" checked={s.mode === 'all'} onChange={() => save(DEFAULT_SHARING)} /> Share everything with everyone, and let them manage {self}</label>
       <label className="toggle"><input type="radio" name="sharing" checked={s.mode === 'custom'} onChange={custom} /> Choose for each machine</label>

@@ -26,6 +26,7 @@ import { Readable, type Duplex } from 'node:stream'
 import WebSocket, { WebSocketServer } from 'ws'
 import { FROM_HEADER, machineName, PART_BYTES, PARTS_AHEAD, PING, PONG, REQ_HEADERS, RES_HEADERS, type Caller, type HubMsg, type MachineMsg } from '../shared/remote.ts'
 import { cleanSharing, DEFAULT_SHARING, type Sharing } from '../shared/sharing.ts'
+import { DEFAULT_HUB, hubName } from '../shared/hub.ts'
 import type { RemoteStatus } from '../shared/types.ts'
 import { DATA } from './store.ts'
 import { iconOf } from './icons.ts'
@@ -33,16 +34,16 @@ import { iconOf } from './icons.ts'
 const BATCH_MS = Number(process.env.CODINGER_REMOTE_BATCH_MS) || 1000
 // A ping to the hub this often; no answer by the next one ends the socket, and it connects again.
 const PING_MS = 30_000
-// The hub's address: web.codinger.app, or the Worker's own workers.dev address where that
-// domain does not resolve. Chosen in Settings (saved), else CODINGER_REMOTE_HUB.
-const DEFAULT_HUB = (process.env.CODINGER_REMOTE_HUB ?? 'https://web.codinger.app').replace(/\/$/, '')
+// The hub's address: chosen in Settings (saved), else CODINGER_REMOTE_HUB, else the maintainer's
+// hub (shared/hub.ts). Anyone can run a hub of their own: remote/README.md.
+const ENV_HUB = (process.env.CODINGER_REMOTE_HUB ?? DEFAULT_HUB).replace(/\/$/, '')
 const FILE = path.join(DATA, 'remote.json')
 
 // sharing: what each caller can see and do here (shared/sharing.ts); none kept: everything, with everyone.
 type Saved = { on: boolean; name: string; token?: string; hub?: string; label?: string; sharing?: Sharing }
 let saved: Saved = { on: false, name: machineName(os.hostname().replace(/\.local$/, '')) }
 try { saved = { ...saved, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) } } catch { /* not set up */ }
-const hubUrl = () => saved.hub ?? DEFAULT_HUB
+const hubUrl = () => saved.hub ?? ENV_HUB
 // Forget the token; keep the name and the hub's address.
 const unlink = () => { saved = { on: false, name: saved.name, ...(saved.hub ? { hub: saved.hub } : {}), ...(saved.sharing ? { sharing: saved.sharing } : {}) } }
 const save = () => fs.writeFileSync(FILE, JSON.stringify(saved, null, 1), { mode: 0o600 })
@@ -287,7 +288,7 @@ function request(local: string, m: Extract<HubMsg, { t: 'req' }>, send: (m: Mach
       if (!inParts && size > MAX_BODY) {
         done = true
         res.destroy()
-        fail(413, `Too big to send through web.codinger.app (the limit is ${MAX_BODY / 1048576} MB). Open it on the machine.`)
+        fail(413, `Too big to send through ${hubName(hubUrl())} (the limit is ${MAX_BODY / 1048576} MB). Open it on the machine.`)
       }
     })
     res.on('end', () => {
@@ -358,7 +359,7 @@ class Chan {
 // /api/remote/machines[/<name>[/label|rename]], /api/remote/push/(key|subscribe|unsubscribe), and
 // /api/remote/m/<name>/…: on to the hub, with this machine's token.
 export async function remoteProxy(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
-  if (!saved.token) { res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'This machine is not connected to web.codinger.app' })); return }
+  if (!saved.token) { res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `This machine is not connected to ${hubName(hubUrl())}` })); return }
   const own = url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/')
   const target = own ? url.pathname.replace(/^\/api\/remote/, '/_remote') : url.pathname.replace(/^\/api\/remote/, '')
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await new Promise<Buffer>((resolve) => { const b: Buffer[] = []; req.on('data', (d) => b.push(d)); req.on('end', () => resolve(Buffer.concat(b))) })

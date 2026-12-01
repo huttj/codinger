@@ -6,7 +6,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event } from '../../../shared/types.ts'
-import { api, artifactIn, artifactsBase, changed, setPanel, state, useStore, workspaces } from '../store.ts'
+import { api, artifactIn, artifactsBase, changed, hubLabel, setPanel, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { timeAgo } from '../util.ts'
 import { BackIcon, ChevronIcon, CommentIcon, GlobeIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
@@ -62,7 +62,7 @@ export function ArtifactFrame({ target, at = 0, hidden, inline, frameRef }: { ta
   if ('artifact' in target && !st.artifactsPort) return null
   if ('artifact' in target && !a) return <div className="artifact-missing muted">There is no artifact “{target.artifact}” now.</div>
   const src = srcOf(target, a, st.artifactsPort, at)
-  if (!src) return hidden ? null : <div className="artifact-missing muted">Artifacts show through web.codinger.app only. Open this page there.</div>
+  if (!src) return hidden ? null : <div className="artifact-missing muted">{hubLabel().startsWith('web.') ? `Artifacts show through ${hubLabel()} only. Open this page there.` : 'Artifacts show only at the address of the hub that starts with “web.”. Open this page there.'}</div>
   return <iframe ref={frameRef} className={hidden ? 'artifact-check' : inline ? 'media-frame' : 'artifact-frame'} aria-label={a?.title ?? 'Preview'} sandbox={SANDBOX} src={src} aria-hidden={hidden} tabIndex={hidden ? -1 : undefined} />
 }
 

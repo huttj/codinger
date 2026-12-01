@@ -10,6 +10,7 @@ import { itemsOf } from '../../shared/blocks.ts'
 import { applyAppearance, holdingAppearance } from './appearance.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
 import type { LineComment, Verdict } from '../../shared/review.ts'
+import { DEFAULT_HUB, hubName } from '../../shared/hub.ts'
 import { MAIN, changesOf, cleanWorkspaces, latestWs, listOf, mergeWs, sameWs, workspaceIn, type Workspace, type WsState } from '../../shared/workspaces.ts'
 
 // reaction: an emoji alone, shown at the left of its passage, not as a card;
@@ -268,6 +269,10 @@ export function artifactsBase(port: number): string | null {
   const m = looksFrom()
   return m && location.hostname.startsWith('web.') ? `${location.origin.replace('//web.', '//artifacts.')}/m/${m}` : null
 }
+
+// The hub's name in text ("web.codinger.app"): on the hub, this page's own; on a machine, the hub it
+// reaches (shared/hub.ts).
+export const hubLabel = () => hubName(state.web ? location.origin : state.machines[LOCAL]?.remote?.hub ?? DEFAULT_HUB)
 
 export const panelOf = (sid: string): Panel => state.panels[sid] ?? panelNew
 // Changes a session's panel (then call changed()). A tab it opens on is the one it opens on again.

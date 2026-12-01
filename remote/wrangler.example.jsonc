@@ -1,0 +1,26 @@
+// A hub of your own (README.md here). Copy this file to wrangler.local.jsonc (git ignores it),
+// put your own values in place of each example.com value, and deploy with:
+//   npm run build            (at the top of the repository: the page, into dist/)
+//   cd remote && npx wrangler deploy -c wrangler.local.jsonc
+// wrangler.jsonc is the maintainer's hub at web.codinger.app; do not deploy it.
+{
+  "name": "codinger-web",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/_remote/*", "/m/*", "/s/*"] },
+  // Two hosts on a domain in your Cloudflare account. The names must start with "web." and
+  // "artifacts.": the hub and the page find one host from the other by that start.
+  "routes": [{ "pattern": "web.example.com", "custom_domain": true }, { "pattern": "artifacts.example.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  // ALLOWED_EMAILS: the addresses that can sign in, comma-separated. MAIL_FROM: the sender of the
+  // sign-in mail, an address on a domain with Email Routing on.
+  "vars": { "ALLOWED_EMAILS": "you@example.com", "MAIL_FROM": "login@example.com" },
+  // The same addresses as ALLOWED_EMAILS. Each one must be a verified destination address in
+  // Email Routing.
+  "send_email": [{ "name": "EMAIL", "allowed_destination_addresses": ["you@example.com"] }],
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
+  // Published transcripts (/s/<id>). Create the bucket once: npx wrangler r2 bucket create <name>
+  "r2_buckets": [{ "binding": "SHARES", "bucket_name": "codinger-shares" }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }]
+}

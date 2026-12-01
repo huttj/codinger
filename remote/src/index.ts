@@ -1,5 +1,5 @@
-// The hub for remote access: one Worker and one Durable Object for the owner,
-// at web.codinger.app.
+// The hub for remote access: one Worker and one Durable Object for the owner, at
+// web.codinger.app for the maintainer. To deploy a hub of your own: README.md here.
 //
 // - The Codinger UI itself (the built dist/, Workers static assets).
 // - Sign-in by an email link, to the addresses in ALLOWED_EMAILS only.
@@ -190,7 +190,7 @@ export class Hub extends DurableObject<Env> {
         await this.ctx.storage.put(login, { email, exp, ...(next ? { next } : {}) } satisfies Login)
         await this.ctx.storage.put(`code:${email}`, { code: await hash(code), exp, tries: 0, login, ...(next ? { next } : {}) } satisfies Code)
         await this.ctx.storage.put(key, [...sent, Date.now()])
-        await this.mail(email, `Codinger sign-in code: ${code}`, `Your Codinger sign-in code is ${code}\n\nType it on the sign-in page. Or open this link to sign in to web.codinger.app in your browser:\n\n${url.origin}/_remote/verify?t=${t}\n\nThe code and the link work once, for 15 minutes. If you did not ask for them, do nothing.`)
+        await this.mail(email, `Codinger sign-in code: ${code}`, `Your Codinger sign-in code is ${code}\n\nType it on the sign-in page. Or open this link to sign in to ${url.host} in your browser:\n\n${url.origin}/_remote/verify?t=${t}\n\nThe code and the link work once, for 15 minutes. If you did not ask for them, do nothing.`)
       }
     }
     return codePage(email, next ?? '')
@@ -289,7 +289,7 @@ export class Hub extends DurableObject<Env> {
   // itself, so that one machine cannot cut another off. An error, or null when it may.
   private async mayChange(req: Request, url: URL, name: string): Promise<Response | null> {
     const m = await this.machineOf(req)
-    if (m) return m.name === name ? null : json({ error: 'A machine can rename or remove only itself. Do it at web.codinger.app, or on that machine.' }, 403)
+    if (m) return m.name === name ? null : json({ error: `A machine can rename or remove only itself. Do it at ${url.host}, or on that machine.` }, 403)
     return await this.session(req) && sameOrigin(req, url) ? null : json({ error: 'Not signed in' }, 401)
   }
 
@@ -356,7 +356,7 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
   private async forget(name: string) {
     const m = await this.ctx.storage.get<Machine>(`machine:${name}`)
     if (m) await this.ctx.storage.delete([`machine:${name}`, `token:${m.tokenHash}`])
-    for (const ws of this.ctx.getWebSockets(`m:${name}`)) { send(ws, { t: 'bye', why: 'forgotten' }); ws.close(4001, 'Disconnected from web.codinger.app') }
+    for (const ws of this.ctx.getWebSockets(`m:${name}`)) { send(ws, { t: 'bye', why: 'forgotten' }); ws.close(4001, 'Disconnected from the hub') }
     this.dropMachine(name)
   }
 
@@ -559,7 +559,7 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
     const to = url.searchParams.get('to') ?? ''
     if (!url.hostname.startsWith('web.') || !ART_PATH.test(to)) return new Response('Not found', { status: 404 })
     const s = (await this.signedIn(req))?.s
-    if (!s) return page('Not signed in', '<p>Sign in on <a href="/" target="_top">web.codinger.app</a> to see this artifact.</p>', 401)
+    if (!s) return page('Not signed in', `<p>Sign in on <a href="/" target="_top">${esc(url.host)}</a> to see this artifact.</p>`, 401)
     const t = token()
     await this.ctx.storage.put(`ticket:${await hash(t)}`, { of: await hash(s), exp: Date.now() + TICKET_MS } satisfies Ticket)
     return new Response(null, { status: 302, headers: { location: `${url.origin.replace('//web.', '//artifacts.')}/_remote/enter?t=${t}&to=${encodeURIComponent(to)}` } })

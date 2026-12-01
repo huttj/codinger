@@ -155,7 +155,7 @@
     <div class="new-grid">
       <a class="new-card" href="#review" style="--c:#e08a3c"><b>Go or no go</b><span>The agent asks for a review of its changes. Approve or reject each file, and comment on lines.</span></a>
       <a class="new-card" href="#artifacts" style="--c:#4c8dff"><b>Artifacts</b><span>Charts, tables and small tools that agents make, beside the chat. Comment on any part of them.</span></a>
-      <a class="new-card" href="#phone" style="--c:#3fb950"><b>On your phone <span class="new-dot">preview</span></b><span>Your machines from any browser or your phone, with push notifications. Not open to everyone yet.</span></a>
+      <a class="new-card" href="#phone" style="--c:#3fb950"><b>On your phone <span class="new-dot">preview</span></b><span>Your machines from any browser or your phone, with push notifications, through a hub that you deploy.</span></a>
       <a class="new-card" href="#workspaces" style="--c:#8a5cc7"><b>Workspaces and groups</b><span>Keep areas of work apart. Drag a critter onto a group. Star the sessions that matter.</span></a>
       <a class="new-card" href="#together" style="--c:#2b98c6"><b>Sessions work together</b><span>An agent can start helpers, send them work and read their replies. You approve what needs you.</span></a>
       <a class="new-card" href="#cost" style="--c:#d9a521"><b>Cost and estimates</b><span>See the cost of each session and each machine. Agents estimate their work and check the estimate.</span></a>
@@ -256,7 +256,7 @@
           <li><b>Made for a thumb.</b> Swipe from the left edge for your sessions. Press, drag and release to pick from a menu.</li>
           <li><b>Share a transcript.</b> Publish a session as a read-only page with its own link.</li>
         </ul>
-        <p class="note"><b>Not open to everyone yet.</b> The hub is a Cloudflare Worker with one owner, and the one at web.codinger.app signs in only its maintainer. You can deploy your own copy of <code>remote/</code> from the repository, but there is no guide for it yet.</p>
+        <p class="note"><b>Run a hub of your own.</b> The hub is a Cloudflare Worker with one owner, and the one at web.codinger.app signs in only its maintainer. Deploy your own hub on your own domain with <a href="https://github.com/huttj/codinger/blob/main/remote/README.md">the guide</a>.</p>
       </div>
       <div class="phone-wrap"><div class="phone" id="phone-demo"></div></div>
     </div>
@@ -359,7 +359,7 @@ npm start</code></pre>
     <details><summary>Can I still use the terminal?</summary><p>Yes. Claude Code keeps its own transcripts, so <code>claude --resume</code> picks up any Codinger session, and Codinger can open any terminal session.</p></details>
     <details><summary>Can I tell every session how to write?</summary><p>Yes. <code>~/.codinger/AGENTS.md</code> goes into the system prompt of every session. Edit it in Settings. By default it asks the agent to write in Simplified Technical English.</p></details>
     <details><summary>Does it work on Windows or Linux?</summary><p>Yes on Windows, with <b>Run in Terminal</b>. The server is plain Node, so it should run on Linux, but <b>Run in Terminal</b> is for macOS and Windows only.</p></details>
-    <details><summary>Can I use it from my phone?</summary><p>Not yet, unless you run your own hub. Remote access and push notifications are in preview: the hub at web.codinger.app signs in only its maintainer. You can deploy your own copy of <code>remote/</code>, but there is no guide for it yet.</p></details>
+    <details><summary>Can I use it from my phone?</summary><p>Yes, through a hub of your own. Remote access and push notifications are in preview, and the hub at web.codinger.app signs in only its maintainer. Deploy your own hub (a Cloudflare Worker, on a domain in your Cloudflare account) with <a href="https://github.com/huttj/codinger/blob/main/remote/README.md">the guide</a>.</p></details>
     <details><summary>Is Codinger made by Anthropic?</summary><p>No. Codinger is an independent open-source project, and Anthropic does not endorse it. Claude and Claude Code are trademarks of Anthropic, PBC.</p></details>
   </section>
 

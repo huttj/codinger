@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
 import type { Token, Tokens } from 'marked'
 import DOMPurify from 'dompurify'
-import { api, changed, revealEvent, select, state, useStore } from '../store.ts'
+import { api, changed, hubLabel, revealEvent, select, state, useStore } from '../store.ts'
 import { marked, timeAgo } from '../util.ts'
 import { shortPath } from './DirPicker.tsx'
 import { XIcon } from './Icons.tsx'
@@ -236,7 +236,7 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
 }
 
 // Push notifications, for this browser only: the hub sends them, so a machine's own page
-// needs the machine connected to web.codinger.app.
+// needs the machine connected to the hub.
 function PushSetting() {
   const st = useStore()
   const [on, setOn] = useState<boolean | null>(null)
@@ -254,7 +254,7 @@ function PushSetting() {
       <input type="checkbox" checked={!!on} disabled={busy || on === null || (!on && !reachable)} onChange={(e) => void toggle(e.target.checked)} />
       Notify me in this browser when a session finishes, asks something, or needs a permission
     </label>
-    {!reachable && !on && <div className="muted">Connect this machine to web.codinger.app in Remote access first: it sends the notifications.</div>}
+    {!reachable && !on && <div className="muted">Connect this machine to {hubLabel()} in Remote access first: it sends the notifications.</div>}
     {err && <div className="notice error">{err}</div>}
   </>
 }

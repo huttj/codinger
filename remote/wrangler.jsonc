@@ -1,4 +1,5 @@
-// The hub for remote access at web.codinger.app (src/index.ts), and the Codinger UI.
+// The maintainer's hub for remote access at web.codinger.app (src/index.ts), and the Codinger UI.
+// For a hub of your own, use wrangler.example.jsonc (README.md here).
 // Build the UI first (npm run build, at the top). Types for tsc: npx wrangler types. Local: npx wrangler dev --env dev. Deploy: npx wrangler deploy.
 {
   "name": "codinger-web",

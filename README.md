@@ -310,19 +310,19 @@ link to another session with `[title](session:<id>)`.
 
 ## Remote access and the phone (preview)
 
-**Not open to everyone yet.** The hub is a Cloudflare Worker in `remote/` with one owner.
-The maintainer's copy runs at web.codinger.app, and it signs in only the addresses in its
-`ALLOWED_EMAILS`. To use remote access yourself, deploy your own copy of `remote/` (with your
-own domain, `ALLOWED_EMAILS` and mail sender in `remote/wrangler.jsonc`) and give its address
-in Settings → Remote access, or in `CODINGER_REMOTE_HUB`. There is no guide for that yet.
+**Run a hub of your own.** The hub is a Cloudflare Worker in `remote/` with one owner. The
+maintainer's hub runs at web.codinger.app, and it signs in only the maintainer. To use remote
+access, deploy your own hub on your own domain with the guide in
+[`remote/README.md`](remote/README.md). Then give its address in Settings → Remote access, or
+in `CODINGER_REMOTE_HUB`.
 
 Settings → Remote access connects a machine to the hub. You approve the machine with a code
 there, and sign in with a link sent by email. Then the hub shows the
 sessions of all your connected machines, each machine in its own pane of the sidebar, and
 `<hub>/m/<machine>/` serves one machine's own page. Each machine chooses what the
 other machines and the web can see and do on it (Sharing: nothing, everything, or for each
-caller). Artifacts open on a host of their own (`artifacts.codinger.app/m/<machine>/…` for the
-maintainer's hub).
+caller). Artifacts open on a host of their own: `artifacts.<domain>/m/<machine>/…` for a hub
+at `web.<domain>`.
 
 On a phone the page has its own layout: a swipe from the left edge shows the sessions, menus
 open with press, drag and release, and a fast circle drawn with one finger opens the palette.
