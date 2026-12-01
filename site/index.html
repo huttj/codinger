@@ -3,12 +3,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Codinger — reply to your coding agent the way you mark up a draft</title>
-<meta name="description" content="A web UI for Claude Code. Select any passage of the agent's answer and comment on it in the margin, answer its questions where it asks them, and run many sessions side by side. Every session is your own Claude Code.">
+<meta name="description" content="A web UI for Claude Code. Comment on the agent's answer in the margin, answer its questions in place, approve its changes file by file, see the pages it makes, and run many sessions side by side, also from your phone. Every session is your own Claude Code.">
 <meta property="og:title" content="Codinger">
-<meta property="og:description" content="Reply to your coding agent the way you mark up a draft. Comments in the margin, questions answered in place, many sessions side by side.">
+<meta property="og:description" content="Reply to your coding agent the way you mark up a draft. Comments in the margin, a go or no go on each file, artifacts beside the chat, and your sessions on your phone.">
 <meta property="og:image" content="https://codinger.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="demo.css">
+<link rel="stylesheet" href="extras.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -1 16 14' shape-rendering='crispEdges'><rect x='3' y='3' width='10' height='1' fill='%232b98c6'/><rect x='2' y='4' width='12' height='5' fill='%232b98c6'/><rect x='3' y='9' width='10' height='1' fill='%232b98c6'/><rect x='0' y='6' width='2' height='2' fill='%232b98c6'/><rect x='14' y='6' width='2' height='2' fill='%232b98c6'/><rect x='5' y='4' width='1' height='2' fill='%23222'/><rect x='10' y='4' width='1' height='2' fill='%23222'/><rect x='4' y='10' width='2' height='2' fill='%232b98c6'/><rect x='10' y='10' width='2' height='2' fill='%232b98c6'/></svg>">
 <style>
   :root {
@@ -36,7 +37,7 @@
 
   .hero-row { display: grid; grid-template-columns: minmax(0, 44rem) 1fr; gap: 2.5rem; }
   .hero { padding: 3rem 0 1rem; }
-  .margin-note { align-self: start; margin-top: 6.9rem; max-width: 17rem; background: var(--card); border: 1px solid var(--line); border-left: 3px solid #f5b400; border-radius: 10px; padding: .6rem .8rem; font-size: .92rem; line-height: 1.5; box-shadow: 0 8px 24px rgba(0,0,0,.08); transform: rotate(.6deg); }
+  .margin-note { align-self: start; margin-top: 6.9rem; max-width: 17rem; background: var(--card); border: 1px solid var(--line); border-left: 3px solid #f5b400; border-radius: 0 10px 10px 0; padding: .6rem .8rem; font-size: .92rem; line-height: 1.5; box-shadow: 0 8px 24px rgba(0,0,0,.08); transform: rotate(.6deg); }
   .margin-note .q { color: var(--muted); border-left: 2px solid var(--hl); padding-left: .5rem; margin-bottom: .35rem; font-size: .84rem; }
   .margin-note .rx { margin-top: .4rem; font-size: .95rem; }
   .hero-row:has(.margin-note:hover) h1 mark { background: rgba(255, 170, 0, .62); }
@@ -117,7 +118,7 @@
   .tip::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); white-space: nowrap; background: var(--fg); color: var(--bg); font-size: .82rem; font-weight: 600; padding: .25rem .6rem; border-radius: 6px; opacity: 0; pointer-events: none; transition: opacity .15s; }
   .tip:hover::after, .tip:focus::after { opacity: 1; }
   /* #og: the layout tools/og-image.sh renders into og.png */
-  .og header, .og .hero .lede, .og .hero .cta, .og .try { display: none; }
+  .og .wrap > header, .og .hero .lede, .og .hero .cta, .og .try { display: none; }
   .og .hero { padding-top: 2.2rem; } .og .hero-demo { margin-top: 1rem; }
   footer { padding: 2.5rem 0 3rem; color: var(--muted); font-size: .92rem; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; }
 </style>
@@ -125,13 +126,13 @@
 <div class="wrap">
   <header>
     <a class="brand" href="/"><span data-critter='{"size":26}'></span> Codinger</a>
-    <nav><a href="#replying">Replying</a><a href="#sessions">Sessions</a><a href="#install">Install</a><a href="https://github.com/huttj/codinger">GitHub</a></nav>
+    <nav><a href="#replying">Replying</a><a href="#review">Reviews</a><a href="#artifacts">Artifacts</a><a href="#phone">Phone</a><a href="#sessions">Sessions</a><a href="#install">Install</a><a href="https://github.com/huttj/codinger">GitHub</a><button class="kbd-btn" data-pal aria-label="Search this page"><kbd>⌘K</kbd></button></nav>
   </header>
 
   <div class="hero-row">
   <div class="hero">
     <h1>Reply to your coding agent the way you <mark>mark up a draft</mark>.</h1>
-    <p class="lede">Codinger is a web UI for Claude Code. Select any passage of the agent's answer and comment on it in the margin. Answer its questions where it asks them. Send everything in one go. Run many sessions side by side, each with a small critter that shows what it is doing.</p>
+    <p class="lede">Codinger is a web UI for Claude Code. Comment on any passage of the agent's answer in the margin. Answer its questions where it asks them. Give a go or no go on its changes, file by file. See the pages it makes beside the chat. Run many sessions side by side, from your desk or from your phone.</p>
     <div class="cta">
       <a class="btn" href="#install">Install</a>
       <a class="btn ghost" href="https://github.com/huttj/codinger">Source on GitHub</a>
@@ -145,8 +146,23 @@
   </aside>
   </div>
 
-  <div class="hero-demo" data-demo data-full></div>
-  <p class="try">This is a live copy, not a picture. Select text to comment on it. React, answer, dismiss, open the steps, or press <b>Run in Terminal</b>. It starts over a few seconds after you stop.</p>
+  <div class="hero-demo" data-demo="user activity answer para consider ask review run" data-full></div>
+  <p class="try">This is a live copy, not a picture. Scroll the conversation inside the window. Select text to comment on it. Answer the question, approve the files of the review, star the session, open the panel at the top right, or press <b>Run in Terminal</b>. Then press <b>Send</b> to see what the agent gets.</p>
+
+  <section id="new" class="new">
+    <h2>New since October <span class="tag">287 changes</span></h2>
+    <p>Codinger changes every day. These are the largest changes since the first version of this page. Each card goes to a part of the page that you can try.</p>
+    <div class="new-grid">
+      <a class="new-card" href="#review" style="--c:#e08a3c"><b>Go or no go</b><span>The agent asks for a review of its changes. Approve or reject each file, and comment on lines.</span></a>
+      <a class="new-card" href="#artifacts" style="--c:#4c8dff"><b>Artifacts</b><span>Charts, tables and small tools that agents make, beside the chat. Comment on any part of them.</span></a>
+      <a class="new-card" href="#phone" style="--c:#3fb950"><b>On your phone</b><span>web.codinger.app connects your machines. Push notifications tell you when an agent needs you.</span></a>
+      <a class="new-card" href="#workspaces" style="--c:#8a5cc7"><b>Workspaces and groups</b><span>Keep areas of work apart. Drag a critter onto a group. Star the sessions that matter.</span></a>
+      <a class="new-card" href="#together" style="--c:#2b98c6"><b>Sessions work together</b><span>An agent can start helpers, send them work and read their replies. You approve what needs you.</span></a>
+      <a class="new-card" href="#cost" style="--c:#d9a521"><b>Cost and estimates</b><span>See the cost of each session and each machine. Agents estimate their work and check the estimate.</span></a>
+      <a class="new-card" href="#" data-pal style="--c:#7d8a99"><b>⌘K palette</b><span>Find any session, artifact, task or file. Try it on this page: press ⌘K.</span></a>
+      <a class="new-card" href="#kinds" style="--c:#e5534b"><b>Seven kinds of content</b><span>Reviews, drafts, critical items, highlights, images, videos and PDFs in the reply.</span></a>
+    </div>
+  </section>
 
   <section id="replying">
     <h2>Reply in the margin</h2>
@@ -163,40 +179,127 @@
     </div>
     <div class="grid">
       <div class="tile"><span class="tag">Comments</span><h3>Select, then type</h3><p>A comment card opens in the right margin, level with the passage. Cards stack so they never overlap. Sent comments stay as read-only cards.</p></div>
-      <div class="tile"><span class="tag">Reactions</span><h3>An emoji on any paragraph</h3><p>Move the pointer to a paragraph and click the faint emoji at its left. Press and hold for your most used ones. A reaction on an item counts as a reply to it.</p></div>
-      <div class="tile"><span class="tag">One send</span><h3>Nothing slips past</h3><p>A panel lists the open questions and items. If you send while some are still open, Codinger tells you first. The agent gets one line for the items you set aside.</p></div>
+      <div class="tile"><span class="tag">Reactions</span><h3>An emoji on any paragraph</h3><p>Click the faint emoji at the left of a paragraph. Press and hold for more. The emoji that you use most in a session move to the front.</p></div>
+      <div class="tile"><span class="tag">One send</span><h3>Nothing slips past</h3><p>The Issues tab lists the open questions, items and reviews. The agent gets one line for the items you set aside, and one for the items you left open.</p></div>
+      <div class="tile"><span class="tag">Files and pastes</span><h3>Drop it in the message</h3><p>Drop, paste or pick a file, and it shows as a pill in the text. A long paste becomes a file in the session's folder, so the message stays short.</p></div>
     </div>
   </section>
 
-  <section>
-    <h2>Five kinds of content</h2>
+  <section id="kinds">
+    <h2>Seven kinds of content</h2>
     <p>Codinger tells the agent to mark each part of its reply. Each kind looks different, so you can see at a glance what needs you.</p>
     <div class="kinds">
-      <div class="kind"><div><h3>Answer</h3><p>The direct answer, first, in the accent colour.</p></div><div data-demo="answer"></div></div>
-      <div class="kind"><div><h3>Consider</h3><p>A problem, risk or trade-off that wants your attention. Reply, dismiss it, or mark it done.</p></div><div data-demo="consider"></div></div>
+      <div class="kind"><div><h3>Answer</h3><p>The direct answer, first, in the accent colour. Its first words go into the push notification on your phone.</p></div><div data-demo="answer"></div></div>
+      <div class="kind"><div><h3>Consider</h3><p>A problem, risk or trade-off. Reply, dismiss it, or mark it done. A <b>critical</b> item is red, and you must reply to it before you send.</p></div><div data-demo="consider critical"></div></div>
       <div class="kind"><div><h3>Ask</h3><p>A question in place, with suggested answers to click and a box for your own.</p></div><div data-demo="ask"></div></div>
+      <div class="kind"><div><h3>Review <span class="new-dot">new</span></h3><p>A request for your go or no go on the agent's changes. Approve or reject each file, or all of them.</p></div><div data-demo="review"></div></div>
+      <div class="kind"><div><h3>Draft <span class="new-dot">new</span></h3><p>Text the agent wrote for you to use: a commit message, an email. Edit it in place, or approve it as it is.</p></div><div data-demo="draft"></div></div>
       <div class="kind"><div><h3>Details</h3><p>Supporting detail, folded until you open it. The steps fold too: thinking, commands and edits, each with its input and output.</p></div><div data-demo="activity details"></div></div>
       <div class="kind"><div><h3>Run</h3><p>A command you must run yourself. <b>Run in Terminal</b> opens it in a new window, and the exit code and output go back to the agent.</p></div><div data-demo="run"></div></div>
+    </div>
+    <div class="grid">
+      <div class="tile"><span class="tag">Media</span><h3>Screenshots in the reply</h3><p>An agent puts an image, a video, audio or a PDF in its message, and it shows in place. You can react to it and comment on it like any paragraph.</p></div>
+      <div class="tile"><span class="tag">Highlights</span><h3><mark class="d-hl">Like this</mark></h3><p>An agent can highlight a phrase with <code>==text==</code>, in yellow or in one of five other colours.</p></div>
+      <div class="tile"><span class="tag">Raised again</span><h3>Nothing gets lost</h3><p>An agent can show an earlier item again when the work depends on it. A link takes you to the newest copy.</p></div>
+    </div>
+  </section>
+
+  <section id="review">
+    <h2>Go or no go, file by file</h2>
+    <p>When an agent wants your decision on its changes, it asks for a review. It says what it changed, whether it committed or deployed, and what you must test. You approve or reject each file, comment on single lines, and add a note. The agent does not commit or push until you say go.</p>
+    <div class="pair">
+      <div>
+        <span class="tag side-label">What you see (try it)</span>
+        <div data-demo="review" data-live="review-live" data-open-diff="src/data/plans.ts" data-empty="Nothing yet. Approve or reject a file, click a line number to comment on a line, or write a note."></div>
+      </div>
+      <div>
+        <span class="tag side-label">What the agent sees</span>
+        <pre class="agent-live"><code id="review-live"></code></pre>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="tile"><span class="tag">Who changed what</span><h3>Each line has an author</h3><p>The Changes view shows which session wrote each changed line. It knows your own edits and changes made with a shell command too.</p></div>
+      <div class="tile"><span class="tag">Files tab</span><h3>For review</h3><p>The files each turn changed, newest first, with Approve and Reject. A <b>Commit and push</b> button asks the agent to finish the work.</p></div>
+      <div class="tile"><span class="tag">Tidy</span><h3>It closes by itself</h3><p>When git has no changes left in a review's files, because they were committed or thrown away, the review closes.</p></div>
+    </div>
+  </section>
+
+  <section id="artifacts">
+    <h2>Pages, not walls of text</h2>
+    <p>Ask for a chart, a table to explore, a dashboard or a small tool, and the agent makes an <b>artifact</b>: a page that shows beside the session. Each turn that changes it makes a new version. Comment on any part of the page, as you comment on a reply.</p>
+    <div class="pair">
+      <div>
+        <span class="tag side-label">What you see (try it)</span>
+        <div class="art" id="art-demo"></div>
+      </div>
+      <div>
+        <span class="tag side-label">What the agent sees</span>
+        <pre class="agent-live"><code id="art-live"></code></pre>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="tile"><span class="tag">Chat</span><h3>Talk to the page</h3><p>Each artifact has a chat button. A session starts in the artifact's folder, with your comments on the page as its first message.</p></div>
+      <div class="tile"><span class="tag">In the reply</span><h3>A card in the message</h3><p>An agent can put a card for a version of an artifact in its message. A click opens that version beside the session.</p></div>
+      <div class="tile"><span class="tag">Share</span><h3>Publish to Prolifica</h3><p>Publish an artifact to <a href="https://prolifica.app">Prolifica</a>, where other people can run the same page on their own data. The page keeps its data apart, so it works for anyone.</p></div>
+    </div>
+  </section>
+
+  <section id="phone">
+    <h2>Your sessions, in your pocket</h2>
+    <div class="phone-row">
+      <div class="phone-copy">
+        <p>Connect your machines to <b>web.codinger.app</b>, and open your sessions from any browser or from your phone. You approve each machine with a code. Each machine chooses what the others can see and do.</p>
+        <ul class="checks">
+          <li><b>Push notifications.</b> When an agent needs you, your phone shows its critter and the start of its answer, or its question.</li>
+          <li><b>Answer from the lock screen.</b> A tap opens the session at the question. Pick an answer and send.</li>
+          <li><b>All machines in one sidebar.</b> Each machine has its own pane, and you start a session on any of them.</li>
+          <li><b>Made for a thumb.</b> Swipe from the left edge for your sessions. Press, drag and release to pick from a menu.</li>
+          <li><b>Share a transcript.</b> Publish a session as a read-only page with its own link.</li>
+        </ul>
+        <p class="note">Remote access is off until you connect a machine in Settings → Remote access.</p>
+      </div>
+      <div class="phone-wrap"><div class="phone" id="phone-demo"></div></div>
     </div>
   </section>
 
   <section id="sessions">
     <h2>Many sessions, one critter each</h2>
-    <p>Run sessions side by side, grouped by folder. Each agent dresses its own critter, so you can tell them apart. The pose shows the status. The face shows how full the context is: the eyes droop, it sweats, then it falls asleep.</p>
+    <p>Each agent dresses its own critter, so you can tell them apart. The pose shows the status. The face shows how full the context is: the eyes droop, it sweats, then it falls asleep. <b>Click a critter</b> to see another look an agent could pick.</p>
     <div class="crowd" id="crowd"></div>
     <div class="badge-row">
       <div><span data-critter='{"walk":true,"size":30}'></span> Working</div>
       <div><span data-critter='{"status":"permission","size":30}'></span> Needs permission</div>
       <div><span data-critter='{"status":"asking","size":30}'></span> Has a question</div>
+      <div><span data-critter='{"status":"review","size":30}'></span> Wants a review</div>
       <div><span data-critter='{"status":"waiting","size":30}'></span> Your turn</div>
       <div><span data-critter='{"tired":true,"size":30}'></span> Context filling</div>
       <div><span data-critter='{"spent":true,"size":30}'></span> Time to compact</div>
+      <div><span data-critter='{"starred":true,"size":30}'></span> Starred</div>
+      <div><span data-critter='{"child":true,"size":30,"color":"bubblegum"}'></span> Helper of another session</div>
     </div>
+
+    <h3 class="sub" id="workspaces">Workspaces and groups</h3>
+    <p>A workspace keeps an area of work apart: a client, a product, your own projects. In a workspace, you make the groups. <b>Drag a critter onto a group</b> to move its session. Click a star to put a session first. A red snowflake shows a session whose prompt cache went cold, so its next message costs more.</p>
+    <div class="ws-demo" id="ws-demo"></div>
+
+    <h3 class="sub" id="together">Sessions work together</h3>
+    <p>An agent can start a helper session for a separate piece of work, send it messages and read its replies. Helpers wear red shoes. A message that costs a lot, or that goes to an archived session or to another workspace, waits for your yes.</p>
+    <div class="together" id="together-demo"></div>
+
     <div class="grid">
-      <div class="tile"><span class="tag">Lead agent</span><h3>One agent to watch the rest</h3><p>The Lead view shows every session as a card, beside a chat with one more agent. It can read, message, start and compact the other sessions. Its messages wait in an inbox for you to send, unless you turn on Auto-send.</p></div>
-      <div class="tile"><span class="tag">History</span><h3>Pick up any conversation</h3><p><b>Resume…</b> lists every Claude Code conversation on your machine, including the ones you started in a terminal. Edit or delete a sent message, and the agent forgets everything after it.</p></div>
-      <div class="tile"><span class="tag">Slash commands</span><h3>Your skills, your commands</h3><p>Type <code>/</code> for the commands of the session, with descriptions. A message that is only a slash command runs as if you typed it in the terminal.</p></div>
+      <div class="tile"><span class="tag">⌘K</span><h3>Find anything</h3><p>The palette searches sessions (archived ones too), artifacts, tasks, folders and the files of the open session. <a href="#" data-pal>Try it here.</a></p></div>
+      <div class="tile"><span class="tag">Tasks</span><h3>Servers that keep running</h3><p>An agent starts a dev server or a long build as a task. It runs with no time limit, and the agent hears when it ends.</p></div>
+      <div class="tile"><span class="tag">Notes</span><h3>Each session keeps notes</h3><p>Decisions, open items and reminders, in a file that a new session can start from.</p></div>
+      <div class="tile"><span class="tag">Lead agent</span><h3>One agent to watch the rest</h3><p>The Lead view shows every session as a card, beside a chat with one more agent that can read, message and start the others.</p></div>
+      <div class="tile"><span class="tag">History</span><h3>Pick up any conversation</h3><p>Open any Claude Code conversation on your machine, also ones you started in a terminal. Edit a sent message, and the agent forgets everything after it.</p></div>
+      <div class="tile"><span class="tag">New session</span><h3>Your model, your servers</h3><p>Pick the model and its version, the MCP servers (with their size in tokens), and Claude Code flags such as <code>--effort</code>.</p></div>
     </div>
+  </section>
+
+  <section id="cost">
+    <h2>See what the work costs</h2>
+    <p>Codinger counts the cost of each session at API prices, subagents included, for all your machines. It shows your plan's 5-hour and weekly limits in the sidebar. When an agent gives an estimate, it saves it, and Codinger measures the actual time and cost.</p>
+    <div class="cost" id="cost-demo"></div>
   </section>
 
   <section id="harness">
@@ -208,7 +311,7 @@
         <li><strong>Every command, file edit and tool call goes through Claude Code</strong>, with its permission prompts. Codinger shows the prompts, and you answer them.</li>
         <li>Your subscription, settings, hooks, <code>CLAUDE.md</code>, skills and MCP servers all apply, as in the terminal.</li>
         <li>Codinger removes API keys from the environment of the process, so a session cannot bill per token by accident.</li>
-        <li>The server listens on <code>127.0.0.1</code> only and rejects requests from other origins. A web page you visit cannot reach it.</li>
+        <li>The server listens on <code>127.0.0.1</code> only and rejects requests from other origins. A web page you visit cannot reach it. Remote access goes through web.codinger.app only after you connect a machine.</li>
       </ul>
       <p class="fine">Codinger is an independent open-source project. It is not affiliated with, endorsed by or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.</p>
     </div>
@@ -216,7 +319,7 @@
 
   <section id="install">
     <h2>Install</h2>
-    <p>You need <a href="https://code.claude.com/docs/en/overview">Claude Code</a>, logged in, and Node 23.6 or later.</p>
+    <p>You need <a href="https://code.claude.com/docs/en/overview">Claude Code</a>, logged in, and Node 23.6 or later. Codinger runs on macOS and Windows, and the server should run on Linux too.</p>
     <div class="install">
       <div class="tile">
         <span class="tag">Let your agent do it</span>
@@ -237,7 +340,7 @@ npm install
 npm start</code></pre>
           <button class="btn small" data-copy="hand-cmd">Copy</button>
         </div>
-        <p class="note">Then open <code>http://localhost:4545</code>. Use <code>npm run dev</code> to work on Codinger itself.</p>
+        <p class="note">Then open <a href="http://localhost:4545">http://localhost:4545</a>. Codinger looks for updates on GitHub and asks before it installs one.</p>
       </div>
     </div>
   </section>
@@ -251,11 +354,12 @@ npm start</code></pre>
 
   <section class="faq">
     <h2>Questions</h2>
-    <details><summary>Does it cost anything?</summary><p>Codinger is free and MIT licensed. Your sessions use your own Claude Code plan, the same as in the terminal.</p></details>
-    <details><summary>Is my code sent anywhere new?</summary><p>No. Codinger runs on your machine and talks only to the <code>claude</code> processes it starts. Claude Code talks to Anthropic as it always does.</p></details>
+    <details><summary>Does it cost anything?</summary><p>Codinger is free and MIT licensed. Your sessions use your own Claude Code plan, the same as in the terminal. The cost figures show what the same work would cost at API prices, so you can compare.</p></details>
+    <details><summary>Is my code sent anywhere new?</summary><p>Not unless you turn on remote access. Codinger runs on your machine and talks only to the <code>claude</code> processes it starts. If you connect a machine to web.codinger.app, the pages you open there pass through it to your machine. Each machine chooses what it shares.</p></details>
     <details><summary>Can I still use the terminal?</summary><p>Yes. Claude Code keeps its own transcripts, so <code>claude --resume</code> picks up any Codinger session, and Codinger can open any terminal session.</p></details>
     <details><summary>Can I tell every session how to write?</summary><p>Yes. <code>~/.codinger/AGENTS.md</code> goes into the system prompt of every session. Edit it in Settings. By default it asks the agent to write in Simplified Technical English.</p></details>
-    <details><summary>Does it work on Windows or Linux?</summary><p>The server is plain Node, so it should. <b>Run in Terminal</b> and the native folder dialog are macOS only.</p></details>
+    <details><summary>Does it work on Windows or Linux?</summary><p>Yes on Windows, with <b>Run in Terminal</b>. The server is plain Node, so it should run on Linux, but <b>Run in Terminal</b> is for macOS and Windows only.</p></details>
+    <details><summary>How do I get the phone notifications?</summary><p>Connect your machine in Settings → Remote access, then open web.codinger.app on your phone. On an iPhone, add the page to your Home Screen first: Safari sends web push only to a web app there.</p></details>
     <details><summary>Is Codinger made by Anthropic?</summary><p>No. Codinger is an independent open-source project, and Anthropic does not endorse it. Claude and Claude Code are trademarks of Anthropic, PBC.</p></details>
   </section>
 
@@ -267,92 +371,10 @@ npm start</code></pre>
 </div>
 
 <script>if (location.hash === '#og') document.documentElement.classList.add('og')</script>
+<script src="critter.js"></script>
 <script src="demo.js"></script>
+<script src="extras.js"></script>
 <script>
-// The critter, as in web/src/components/Mascot.tsx and looks.tsx (a subset of the looks).
-const BODY = { teal: '#2b98c6', tangerine: '#ff8c1a', ocean: '#3f8fd6', moss: '#5e9e4f', grape: '#8a5cc7', bubblegum: '#e57aa8', slate: '#7d8a99', gold: '#d9a521', midnight: '#3b4a7a' }
-const K = '#222', BROWN = '#3a2a1f', RED = '#e5534b', BLUE = '#4c8dff', YELLOW = '#ffd54a', GREEN = '#3fb950', PINK = '#ff6fae', WHITE = '#ffffff', GOLD = '#f2c230'
-const D = {
-  hat: {
-    'top-hat': [[1, 2, 14, 1, K], [4, -3, 8, 5, K], [4, 0, 8, 1, '#c0392b']],
-    beret: [[2, 1, 12, 2, '#c0392b'], [4, 0, 9, 1, '#c0392b'], [8, -1, 1, 1, '#c0392b']],
-    wizard: [[7, -6, 2, 1, '#6c4bd1'], [6, -5, 4, 2, '#6c4bd1'], [5, -3, 6, 2, '#6c4bd1'], [4, -1, 8, 3, '#6c4bd1'], [2, 2, 12, 1, '#5a3cb8'], [6, -2, 1, 1, YELLOW], [9, 0, 1, 1, YELLOW]],
-    crown: [[3, 1, 10, 2, GOLD], [3, -1, 2, 2, GOLD], [7, -2, 2, 3, GOLD], [11, -1, 2, 2, GOLD], [5, 1, 1, 1, RED], [7, 1, 2, 1, BLUE], [10, 1, 1, 1, GREEN]],
-    party: [[7, -5, 2, 1, YELLOW], [7, -4, 2, 1, PINK], [6, -3, 4, 2, PINK], [5, -1, 6, 2, PINK], [4, 1, 8, 2, PINK], [6, -2, 4, 1, YELLOW], [4, 1, 8, 1, YELLOW]],
-    'hard-hat': [[5, -1, 6, 1, '#f5b400'], [4, 0, 8, 2, '#f5b400'], [2, 2, 12, 1, '#d99a00'], [7, -1, 2, 1, '#d99a00']],
-    headphones: [[2, -1, 12, 1, '#333'], [1, 0, 1, 2, '#333'], [14, 0, 1, 2, '#333'], [1, 2, 2, 3, RED], [13, 2, 2, 3, RED]],
-    viking: [[5, -1, 6, 1, '#9aa3ad'], [4, 0, 8, 2, '#9aa3ad'], [3, 2, 10, 1, '#6b737c'], [2, 0, 1, 2, '#f1e6c8'], [1, -2, 1, 2, '#f1e6c8'], [13, 0, 1, 2, '#f1e6c8'], [14, -2, 1, 2, '#f1e6c8']],
-    flower: [[7, -1, 1, 1, PINK], [6, 0, 1, 1, PINK], [8, 0, 1, 1, PINK], [7, 1, 1, 1, PINK], [7, 0, 1, 1, YELLOW], [7, 2, 1, 1, GREEN]],
-  },
-  hair: {
-    mohawk: [[7, -2, 2, 5, RED]],
-    afro: [[3, -2, 10, 1, '#2b1d14'], [2, -1, 12, 1, '#2b1d14'], [1, 0, 14, 3, '#2b1d14']],
-    pigtails: [[3, 2, 10, 1, '#e5a050'], [4, 1, 8, 1, '#e5a050'], [0, 2, 2, 2, '#e5a050'], [14, 2, 2, 2, '#e5a050'], [2, 2, 1, 1, PINK], [13, 2, 1, 1, PINK]],
-  },
-  eyewear: {
-    'round-glasses': [[4, 3, 3, 1, K], [4, 6, 3, 1, K], [3, 4, 1, 2, K], [7, 4, 1, 2, K], [9, 3, 3, 1, K], [9, 6, 3, 1, K], [8, 4, 1, 2, K], [12, 4, 1, 2, K]],
-    shades: [[3, 4, 10, 2, '#111'], [2, 4, 1, 1, '#111'], [13, 4, 1, 1, '#111'], [4, 4, 1, 1, '#555'], [9, 4, 1, 1, '#555']],
-    monocle: [[9, 3, 3, 1, '#c9a227'], [9, 6, 3, 1, '#c9a227'], [8, 4, 1, 2, '#c9a227'], [12, 4, 1, 2, '#c9a227'], [12, 7, 1, 2, '#c9a227']],
-  },
-  face: {
-    moustache: [[5, 7, 6, 1, BROWN]],
-    blush: [[3, 6, 2, 1, '#ff9a9a'], [11, 6, 2, 1, '#ff9a9a']],
-    smile: [[6, 7, 1, 1, '#2a1f1a'], [7, 8, 2, 1, '#2a1f1a'], [9, 7, 1, 1, '#2a1f1a']],
-  },
-  neck: {
-    bowtie: [[5, 8, 2, 2, RED], [7, 8, 2, 2, '#b83b34'], [9, 8, 2, 2, RED]],
-    scarf: [[2, 8, 12, 2, GREEN], [4, 8, 1, 2, WHITE], [8, 8, 1, 2, WHITE], [11, 10, 2, 2, GREEN]],
-    cape: { back: [[1, 3, 14, 9, '#c0392b']] },
-  },
-  held: {
-    coffee: [[16, 5, 2, 3, BLUE], [16, 3, 1, 1, '#c8c8c8'], [17, 2, 1, 1, '#c8c8c8']],
-    wand: [[16, 6, 1, 1, '#5c3317'], [17, 5, 1, 1, '#5c3317'], [17, 3, 1, 1, YELLOW], [16, 2, 1, 1, YELLOW]],
-    balloon: [[15, -2, 3, 3, RED], [16, 1, 1, 5, '#999']],
-    pencil: [[16, 2, 1, 1, '#ff9a9a'], [16, 3, 1, 4, '#f5b400'], [16, 7, 1, 1, '#333']],
-    lightsaber: [[16, -1, 1, 6, '#7fe3ff'], [16, 5, 1, 2, '#555']],
-    flag: [[16, 0, 1, 8, '#666'], [17, 0, 1, 2, RED]],
-  },
-}
-const BADGES = { permission: ['!', '#f5b400', '#2a1f1a'], asking: ['?', '#4c8dff', '#fff'], waiting: ['•', '#3fb950', '#fff'] }
-const r = ([x, y, w, h, f], cls = '') => `<rect${cls ? ` class="${cls}"` : ''} x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"/>`
-
-function critter(o) {
-  const body = BODY[o.color || 'teal'], ink = o.color === 'midnight' ? '#e8ecff' : '#2a1f1a', size = o.size || 48
-  const layers = ['face', 'hair', 'neck', 'eyewear', 'hat', 'held'].map((s) => o[s] && D[s][o[s]]).filter(Boolean)
-  const back = layers.flatMap((l) => Array.isArray(l) ? [] : l.back || [])
-  const front = layers.flatMap((l) => Array.isArray(l) ? l : l.front || [])
-  const eyes = o.spent ? [[4, 6, 3, 1, ink], [9, 6, 3, 1, ink]]
-    : o.tired ? [[4, 5, 3, 1, ink], [5, 6, 1, 1, ink], [9, 5, 3, 1, ink], [10, 6, 1, 1, ink]]
-    : [[5, 4, 1, 2, ink], [10, 4, 1, 2, ink]]
-  const b = BADGES[o.status]
-  return `<svg width="${size}" height="${size * 20 / 18}" viewBox="0 -6 18 20" shape-rendering="crispEdges" class="${o.walk ? 'walk' : ''}" style="filter:saturate(${o.spent ? .5 : o.tired ? .7 : 1})" aria-hidden="true">`
-    + back.map((p) => r(p)).join('')
-    + r([3, 3, 10, 1, body]) + r([2, 4, 12, 5, body]) + r([3, 9, 10, 1, body]) + r([0, 6, 2, 2, body]) + r([14, 6, 2, 2, body])
-    + eyes.map((p) => r(p)).join('') + front.map((p) => r(p)).join('')
-    + r([4, 10, 2, 2, body], 'leg-a') + r([10, 10, 2, 2, body], 'leg-b')
-    + (o.tired && !o.spent ? r([14, 2, 1, 2, '#7cc4ff']) : '')
-    + (o.spent ? '<text x="14" y="3" font-size="4" fill="#9aa">z</text>' : '')
-    + (b ? `<rect x="13" y="0" width="5" height="5" rx="1" fill="${b[1]}" shape-rendering="auto"/><text x="15.5" y="4" font-size="4.2" font-weight="700" text-anchor="middle" fill="${b[2]}" font-family="system-ui">${b[0]}</text>` : '')
-    + '</svg>'
-}
-
-const CROWD = [
-  { color: 'teal', hat: 'top-hat', neck: 'bowtie', held: 'wand' },
-  { color: 'ocean', hat: 'beret', held: 'pencil' },
-  { color: 'moss', hat: 'hard-hat', face: 'smile', walk: true },
-  { color: 'grape', hat: 'wizard', eyewear: 'round-glasses' },
-  { color: 'bubblegum', hair: 'pigtails', face: 'blush', held: 'balloon' },
-  { color: 'gold', hat: 'crown', neck: 'cape', held: 'flag' },
-  { color: 'slate', hat: 'headphones', eyewear: 'shades', held: 'coffee' },
-  { color: 'midnight', hat: 'viking', face: 'moustache', held: 'lightsaber' },
-  { color: 'tangerine', hair: 'afro', eyewear: 'monocle', neck: 'scarf' },
-  { color: 'moss', hat: 'party', face: 'smile', walk: true },
-  { color: 'ocean', hair: 'mohawk', eyewear: 'shades' },
-  { color: 'grape', hat: 'flower', face: 'blush' },
-]
-document.getElementById('crowd').innerHTML = CROWD.map((o) => critter({ ...o, size: 54 })).join('')
-window.paintCritters = (root = document) => { for (const el of root.querySelectorAll('[data-critter]')) el.innerHTML = critter(JSON.parse(el.dataset.critter)) }
-paintCritters()
 for (const btn of document.querySelectorAll('[data-copy]')) btn.addEventListener('click', async () => {
   await navigator.clipboard.writeText(document.getElementById(btn.dataset.copy).textContent)
   btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy' }, 1500)
