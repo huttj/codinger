@@ -1659,6 +1659,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-detail-head p { margin: 0; font-size: calc(13px * var(--fs, 1)); }
 .artifact-detail-head h2 .artifact-info-btn { flex: none; padding: 2px; color: var(--muted); }
 .artifact-detail-head h2 .artifact-info-btn.on { color: var(--text); }
+.artifact-detail-head > .artifact-comment { flex: none; display: inline-flex; padding: 6px; color: var(--muted); }
+.artifact-detail-head > .artifact-comment.on { color: var(--text); background: rgba(127, 127, 127, .15); }
 /* The description and the folder, after a click on the info button beside the title. */
 .artifact-info { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 16px 12px; border-bottom: 1px solid var(--line); font-size: calc(13px * var(--fs, 1)); }
 .artifact-info p { margin: 0; color: var(--muted); max-width: 80ch; }

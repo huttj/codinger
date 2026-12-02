@@ -42,8 +42,9 @@ export function relatedSessions(a: Artifact, sessions: SessionMeta[]): { s: Sess
 // v: the version on view, which a new session's first message names.
 // sid, pick: the session on view (ChatButton.tsx: useChatSession).
 // commenting: comment mode in the page, whose comments go to that session (before it starts, with the first message).
-type Props = { a: Artifact; v?: number; sid: string; pick(id: string): void; commenting: boolean; setCommenting(on: boolean): void; onClose(): void }
-export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, onClose }: Props) {
+// commentButton: false where the page around has its own Comment button.
+type Props = { a: Artifact; v?: number; sid: string; pick(id: string): void; commenting: boolean; setCommenting(on: boolean): void; commentButton?: boolean; onClose(): void }
+export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, commentButton = true, onClose }: Props) {
   const st = useStore()
   const related = relatedSessions(a, st.sessions)
   // A session of another workspace names its workspace.
@@ -90,7 +91,7 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, onClo
       <div className="artifact-chat-head">
         <Picker label="Session" className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />
         <span className="grow" />
-        <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>
+        {commentButton && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
         {m && <button className="icon-btn" data-tip="New session" aria-label="New session" onClick={() => pick('')}><PlusIcon size={14} /></button>}
         {m && <button className="icon-btn" data-tip="Open the session" aria-label="Open the session" onClick={() => artifactWindow ? window.open(`${location.pathname}?s=${encodeURIComponent(m.id)}`, '_blank') : select(m.id)}><OpenIcon size={14} /></button>}
         <button className="icon-btn artifact-chat-side" data-tip={left ? 'Move the chat to the right' : 'Move the chat to the left'} aria-label={left ? 'Move the chat to the right' : 'Move the chat to the left'} onClick={() => setChatLeft(!left)}>{left ? <PanelIcon size={14} /> : <SideListIcon size={14} />}</button>

@@ -387,6 +387,9 @@ export function ArtifactsView() {
   const [picked, setPicked] = useState(false)
   useEffect(() => { if (pickNext) { pickNext = false; setPicked(true) } })
   const [more, setMore] = useState(false)
+  // Comment mode, from the Comment button in the head: it opens the chat, whose session gets the comments.
+  const [commenting, setCommenting] = useState(false)
+  const comment = () => { if (!commenting) setChatOpen(true); setCommenting(!commenting) }
   const choose = (name: string) => { state.artifact = name; state.artifactV = undefined; setPicked(true); setMore(false); changed() }
   // As the preview pane has: a new tab, and the full width (no list).
   const [full, setFullState] = useState(() => localStorage.getItem('codinger.artifactsList') === 'hidden')
@@ -449,6 +452,7 @@ export function ArtifactsView() {
                 <button className={`icon-btn artifact-info-btn${info ? ' on' : ''}`} aria-expanded={info} aria-label="About this artifact" onClick={() => setInfo(!info)}><InfoIcon size={14} /></button>
               </h2>
             </div>
+            {!st.share && <button className={`icon-btn artifact-comment${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={comment}><CommentIcon size={16} /></button>}
             <button className="icon-btn artifact-more" aria-label="Version and publishing" aria-expanded={more} onClick={() => setMore(!more)}><MoreIcon size={18} /></button>
             <h2 className="artifact-more-title">{a.title}</h2>
             {a.description && <p className="muted artifact-more-desc">{a.description}</p>}
@@ -467,7 +471,7 @@ export function ArtifactsView() {
             </div>
           )}
           {v != null && <VersionBar a={a} v={v} onLatest={() => setV(undefined)} />}
-          <ChatBody a={a} name={a.name} v={v} />
+          <ChatBody a={a} name={a.name} v={v} comment={[commenting, setCommenting]} />
         </div>
       )}
     </div>
@@ -491,13 +495,16 @@ export function ArtifactWindow({ name, v }: { name: string; v?: number }) {
 // preview pane has no chat: the session beside it is the chat. While the chat shows a session,
 // comments on the page go to that session, as in the preview pane (ArtifactNotes.tsx); before
 // it has one, they wait for the first message (newChatKey).
-function ChatBody({ a, name, v }: { a?: Artifact; name: string; v?: number }) {
+// comment: comment mode, when the page around keeps it and has its own Comment button (the
+// Artifacts page); else the button is in the chat's head.
+function ChatBody({ a, name, v, comment }: { a?: Artifact; name: string; v?: number; comment?: [boolean, (on: boolean) => void] }) {
   const st = useStore()
   const chat = !!a && chatOpen() && !st.share
   const [sid, pick] = useChatSession(name)
   const m = chat && sid ? st.sessions.find((s) => s.id === sid) : undefined
   const frame = useRef<HTMLIFrameElement>(null)
-  const [commenting, setCommenting] = useState(false)
+  const own = useState(false)
+  const [commenting, setCommenting] = comment ?? own
   const notesSid = !chat ? undefined : m ? m.id : newChatKey(name)
   // With the chat closed, comments stop.
   useEffect(() => { if (!chat) setCommenting(false) }, [chat])
@@ -512,7 +519,7 @@ function ChatBody({ a, name, v }: { a?: Artifact; name: string; v?: number }) {
         {a && !chat && !st.share && <ChatButton onClick={() => setChatOpen(true)} />}
         {chat && commenting && <ChatButton className="back-to-chat" onClick={() => setCommenting(false)} />}
       </div>
-      {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} sid={sid} pick={pick} commenting={commenting} setCommenting={setCommenting} onClose={() => setChatOpen(false)} /></Suspense>}
+      {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} sid={sid} pick={pick} commenting={commenting} setCommenting={setCommenting} commentButton={!comment} onClose={() => setChatOpen(false)} /></Suspense>}
     </div>
   )
 }
