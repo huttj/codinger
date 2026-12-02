@@ -162,7 +162,7 @@ export function ArtifactNotes({ sid, artifact, v, mtime, frame, mode, setMode }:
       if (!b || !shown || (!writing && (b.out || b.bottom < 0 || b.top > h))) { c.style.display = 'none'; continue }
       c.style.display = ''
       if (c.classList.contains('react-badge')) {
-        c.style.left = `${Math.min(b.right + 2, w - c.offsetWidth - 2)}px`
+        c.style.left = `${Math.max(2, Math.min(b.left - c.offsetWidth - 2, w - c.offsetWidth - 2))}px`
         c.style.top = `${Math.max(2, b.top - c.offsetHeight / 2)}px`
         continue
       }
@@ -174,7 +174,7 @@ export function ArtifactNotes({ sid, artifact, v, mtime, frame, mode, setMode }:
     }
   })
 
-  // Reactions show as one badge for each place, at the right of its highlight; a click takes one off.
+  // Reactions show as one badge for each place, at the left of its highlight, as in the transcript; a click takes one off.
   // Sent reactions show too, in a badge of their own.
   const group = <T extends { id: string; anchor: ArtifactAnchor; text: string }>(list: T[]) => {
     const m = new Map<string, T[]>()
