@@ -1776,6 +1776,14 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   /* A solid strip behind the status bar of an iPhone. With no element fixed at the top, iOS 26
      blurs the page under the status bar and a little below it, over the first line of a banner. */
   body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; z-index: 24; height: env(safe-area-inset-top); background: var(--bg); pointer-events: none; }
+  /* The strip is not enough in a web app on the Home Screen: iOS 26 still blurs the page down to
+     about 40px below the status bar, over the title and the buttons of the head. It blurs only the
+     page's main layer: an element in a layer of its own (the fixed button that shows the sidebar,
+     the critter with its filter) stays sharp. will-change: opacity gives each of these elements its
+     own layer. It does not make a containing block for fixed elements, so the menus and dialogs
+     in the head still open over the whole page. */
+  .session-head h1, .session-head .title-edit, .session-head .head-sub, .session-head .head-actions button,
+  .artifacts-head > *, .artifact-detail-head h2, .artifact-detail-head > .icon-btn, .signin { will-change: opacity; }
 
   /* Banners and the head leave room for the button that shows the sidebar. */
   /* At least 48px high (and the 1px border): a banner with no buttons, "Restarting Codinger…",
