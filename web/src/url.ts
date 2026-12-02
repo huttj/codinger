@@ -8,7 +8,7 @@
 // So does any change the server makes (a session that is gone, an artifact an agent shows),
 // and on a phone every change does: there the back swipe opens the sessions (main.tsx).
 
-import { changed, onChanged, opened, panelOf, quiet, setPanel, state } from './store.ts'
+import { changed, onChanged, opened, panelOf, quiet, setPanel, sideHidden, state } from './store.ts'
 
 // A link can open the New session dialog with its fields filled in, for another app to hand work
 // over (Prolifica's Ask): ?new&cwd=…&title=…&prompt=…. It never starts a session by itself, since
@@ -40,7 +40,7 @@ function encode(): { nav: URLSearchParams; look: URLSearchParams } {
   if (panel.wide) nav.set('wide', '1')
   if (state.settingsPage) nav.set('settings', state.settingsPage)
   look.set('pane', panel.tab ?? 'off')
-  if (state.sideHidden) look.set('side', 'hidden')
+  if (sideHidden()) look.set('side', 'hidden')
   if (state.sideAll) look.set('rows', 'all')
   return { nav, look }
 }
@@ -62,7 +62,7 @@ function apply(q: URLSearchParams, look: boolean) {
   if (!look) return
   const pane = q.get('pane')
   if (!phone.matches && pane && s) setPanel(s, { tab: pane === 'off' ? null : (['preview', 'files', 'items'] as const).find((t) => t === pane) ?? panelOf(s).tab })
-  state.sideHidden = q.get('side') === 'hidden'
+  state.sideHiddenIn = { ...state.sideHiddenIn, [state.workspace]: q.get('side') === 'hidden' }
   state.sideAll = q.get('rows') === 'all'
 }
 

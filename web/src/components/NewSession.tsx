@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
 import type { ImageRef, PermissionMode, SessionMeta } from '../../../shared/types.ts'
-import { api, currentMachine, currentWorkspace, globalId, localId, LOCAL, machineList, machineOf, select, setComposer, state, workspaces } from '../store.ts'
+import { api, currentMachine, currentWorkspace, folderWorkspace, globalId, localId, LOCAL, machineList, machineOf, select, setComposer, state, workspaces } from '../store.ts'
 import { DirPicker } from './DirPicker.tsx'
 import { FlagPicker } from './FlagPicker.tsx'
 import { McpPicker } from './McpDialog.tsx'
@@ -18,9 +18,12 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   const [machine, setMachine] = useState(start)
   const [cwd, setCwd] = useState(initial)
   const [title, setTitle] = useState(initialTitle)
-  // The workspace on view, unless you pick another.
+  // The folder's workspace (the one with most of its sessions), else the workspace on view, until you
+  // pick one. The + on a group starts in the group's workspace, the one on view.
   const start0 = currentWorkspace().id
-  const [workspace, setWorkspace] = useState(start0)
+  const [workspace, setWorkspace] = useState(() => (!group && folderWorkspace(start, initial)) || start0)
+  const [wsPicked, setWsPicked] = useState(!!group)
+  useEffect(() => { if (!wsPicked) setWorkspace(folderWorkspace(machine, cwd) || start0) }, [cwd, machine, wsPicked])
   // family: '' for the default, else an alias; version: '' for the version Claude Code picks, else a model ID.
   const [family, setFamily] = useState('')
   const [version, setVersion] = useState('')
@@ -110,7 +113,7 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
         <label>Title <input value={title} placeholder="Defaults to the folder name" onChange={(e) => setTitle(e.target.value)} /></label>
         {workspaces().length > 1 && (
           <div className="field">Workspace
-            <WorkspaceField value={workspace} onChange={setWorkspace} />
+            <WorkspaceField value={workspace} onChange={(w) => { setWorkspace(w); setWsPicked(true) }} />
           </div>
         )}
         <button type="button" className="adv-toggle" aria-expanded={advanced} onClick={() => showAdvanced(!advanced)}>
