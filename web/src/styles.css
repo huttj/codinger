@@ -62,6 +62,8 @@
 .hljs-meta, .hljs-link, .hljs-selector-id, .hljs-selector-class { color: var(--sx-meta); }
 .hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: 600; }
 html, body, #root { height: 100%; margin: 0; }
+/* Only a phone shows it (the phone section). */
+.edge-strip { display: none; }
 body { background: var(--bg); color: var(--text); font: 14px/1.55 var(--font); }
 /* Text size (appearance.ts) scales the conversation and the composer: their sizes are times --fs. */
 .transcript-wrap, .composer { --fs: var(--read-scale, 1); font-size: calc(14px * var(--fs)); }
@@ -1794,8 +1796,10 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
      element 4px below the top centre of the page is fixed, at least 90% of the page wide, and has a
      background colour. When the element is more than 10px high, WebKit reads that colour from the
      CSS and does not read pixels. This strip is 11px high, and background-clip: text keeps it from
-     painting over the head. See https://github.com/rexdotsh/ios-pwa-top-blur. */
-  body::after { content: ''; position: fixed; top: 0; left: 0; right: 0; z-index: 24; height: 11px; background-color: var(--bg); background-clip: text; pointer-events: none; }
+     painting over the head. It is an element in index.html, not body::after: WebKit's test finds
+     the element that owns a ::after, here body, which is not fixed.
+     See https://github.com/rexdotsh/ios-pwa-top-blur. */
+  .edge-strip { display: block; position: fixed; top: 0; left: 0; right: 0; z-index: 24; height: 11px; background-color: var(--bg); background-clip: text; pointer-events: none; }
 
   /* Banners and the head leave room for the button that shows the sidebar. */
   /* At least 48px high (and the 1px border): a banner with no buttons, "Restarting Codinger…",
