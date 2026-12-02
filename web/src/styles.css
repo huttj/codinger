@@ -1689,6 +1689,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-body .artifact-frame { flex: 1; }
 .artifact-chat-btn { position: absolute; right: clamp(4px, var(--chat-btn-right, 14px), calc(100% - 40px)); bottom: clamp(4px, var(--chat-btn-bottom, 14px), calc(100% - 40px)); touch-action: none; cursor: grab; z-index: 6; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--text); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); opacity: .85; }
 .artifact-chat-btn:hover { opacity: 1; background: var(--card); }
+.artifact-chat-btn.back-to-chat { display: none; }
 .artifact-chat-btn.moving { opacity: 1; cursor: grabbing; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); }
 .artifact-chat { flex: none; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-left: 1px solid var(--line); }
 .artifact-chat.left { border-left: none; border-right: 1px solid var(--line); }
@@ -1721,6 +1722,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
   .artifact-body > .splitter { display: none; }
   .artifact-chat, .artifact-chat.left { position: absolute; inset: 0; z-index: 7; width: auto !important; border-left: none; border-right: none; }
   .artifact-chat-side { display: none !important; }
+  .artifact-body.commenting > .artifact-chat { display: none; }
+  .artifact-body.commenting .artifact-chat-btn.back-to-chat { display: inline-flex; }
 }
 
 /* ---- phone ---- */

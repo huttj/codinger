@@ -45,12 +45,12 @@ const readPos = (): Pos | null => {
 }
 
 // The button at the bottom right of the page that opens the chat. A drag moves it; a click opens the chat.
-export function ChatButton({ onClick }: { onClick(): void }) {
+export function ChatButton({ onClick, className = '' }: { onClick(): void; className?: string }) {
   const [pos, setPos] = useState<Pos | null>(readPos)
   const [moving, setMoving] = useState(false)
   return (
     <button
-      className={`artifact-chat-btn${moving ? ' moving' : ''}`}
+      className={`artifact-chat-btn${moving ? ' moving' : ''} ${className}`}
       style={pos ? ({ '--chat-btn-right': `${pos.right}px`, '--chat-btn-bottom': `${pos.bottom}px` } as React.CSSProperties) : undefined}
       data-tip={moving ? undefined : 'Chat about this artifact · drag to move'}
       aria-label="Chat about this artifact"

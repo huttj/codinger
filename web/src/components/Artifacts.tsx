@@ -503,11 +503,14 @@ function ChatBody({ a, name, v }: { a?: Artifact; name: string; v?: number }) {
   useEffect(() => { if (!chat) setCommenting(false) }, [chat])
   const key = `${name}@${v ?? ''}`
   return (
-    <div className={`artifact-body${chat && chatLeft() ? ' chat-left' : ''}`}>
+    // Where the chat covers the page (a phone), comment mode hides the chat, and the chat button
+    // shows it again and stops comment mode (styles.css).
+    <div className={`artifact-body${chat && chatLeft() ? ' chat-left' : ''}${chat && commenting ? ' commenting' : ''}`}>
       <div className="artifact-stage">
         <ArtifactFrame key={key} target={{ artifact: name, v }} frameRef={frame} />
         {a && notesSid && <ArtifactNotes key={`notes:${key}:${notesSid}`} sid={notesSid} artifact={a.name} v={v != null && v !== a.latest ? v : undefined} mtime={a.mtime} frame={frame} mode={commenting} setMode={setCommenting} />}
         {a && !chat && !st.share && <ChatButton onClick={() => setChatOpen(true)} />}
+        {chat && commenting && <ChatButton className="back-to-chat" onClick={() => setCommenting(false)} />}
       </div>
       {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} sid={sid} pick={pick} commenting={commenting} setCommenting={setCommenting} onClose={() => setChatOpen(false)} /></Suspense>}
     </div>
