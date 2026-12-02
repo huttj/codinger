@@ -150,22 +150,24 @@ function mtimeOf(dir: string): number {
   return Math.round(t)
 }
 
-// The workspace a session is in now (index.ts sets it): for the touches from before
-// Codinger kept the workspace in each touch.
-let workspaceOf: (sid: string) => string = () => 'main'
-export function artifactWorkspaces(f: (sid: string) => string) { workspaceOf = f }
-// A workspace you removed: the changes made in it count for the workspace its things went to.
+// The workspace a session is in now (index.ts sets it), or undefined if Codinger does not know
+// the session. An artifact follows its sessions: a session that moves takes it along.
+let workspaceOf: (sid: string) => string | undefined = () => undefined
+export function artifactWorkspaces(f: (sid: string) => string | undefined) { workspaceOf = f }
+// A workspace you removed: the changes made in it count for the workspace its things went to
+// (for the touches of sessions that Codinger does not know any more).
 export function moveArtifactWorkspace(from: string, to: string) {
   let n = 0
   for (const r of Object.values(record)) for (const t of [...(r.created ? [r.created] : []), ...r.edits]) if (t.ws === from) { t.ws = to; n++ }
   if (n) { saveRecord(); artifactsChanged() }
 }
-// The workspaces an artifact shows in: those of the sessions that changed it, or, if none
-// did (a script wrote it), those of the sessions that showed it.
+// The workspaces an artifact shows in: those that the sessions that changed it are in now, or,
+// if none changed it (a script wrote it), those of the sessions that showed it. A session that
+// Codinger does not know any more counts for the workspace it was in at the time of the touch.
 function workspacesOf(r: Rec): string[] {
   const all = [...(r.created ? [r.created] : []), ...r.edits]
   const changed = all.filter((t) => !t.show)
-  const out = [...new Set((changed.length ? changed : all).map((t) => t.ws ?? workspaceOf(t.sid)))]
+  const out = [...new Set((changed.length ? changed : all).map((t) => workspaceOf(t.sid) ?? t.ws ?? 'main'))]
   return out.length ? out : ['main']
 }
 

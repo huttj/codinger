@@ -12,6 +12,7 @@ import { timeAgo } from '../util.ts'
 import { BackIcon, ChevronIcon, CommentIcon, GlobeIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes } from './ArtifactNotes.tsx'
+import { useArtifactMove } from './ArtifactMove.tsx'
 import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
 // The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
 const ArtifactChat = lazy(() => import('./ArtifactChat.tsx').then((m) => ({ default: m.ArtifactChat })))
@@ -404,6 +405,8 @@ export function ArtifactsView() {
   const filter = (on: boolean) => { setOnlyStars(on); localStorage.setItem('codinger.artifactsFilter', on ? 'starred' : 'all') }
   const stars = inWs.filter((x) => x.starred).length
   const list = onlyStars && stars ? inWs.filter((x) => x.starred) : byStar(inWs)
+  // A right click on an artifact (a long press on a phone): move it to another workspace (ArtifactMove.tsx).
+  const mover = useArtifactMove()
   return (
     <div className={`artifacts-view${picked ? ' picked' : ''}${full ? ' full' : ''}`}>
       <div className="artifacts-list" style={{ width: listW }}>
@@ -427,7 +430,7 @@ export function ArtifactsView() {
         {list.map((x) => {
           const sids = new Set(x.edits.map((e) => e.sid))
           return (
-            <div key={x.name} className={`artifact-row${x === a ? ' active' : ''}${x.starred ? ' starred' : ''}`}>
+            <div key={x.name} className={`artifact-row${x === a ? ' active' : ''}${x.starred ? ' starred' : ''}`} {...mover.rowProps(x)}>
               <button className="artifact-row-main" onClick={() => choose(x.name)}>
                 <span className="artifact-title">{x.title}</span>
                 <span className="muted small">
@@ -441,6 +444,7 @@ export function ArtifactsView() {
           )
         })}
       </div>
+      {mover.ui}
       {!full && <Splitter width={listW} setWidth={setListW} min={200} max={640} initial={300} />}
       {a && (
         <div className={`artifact-detail${more ? ' more-open' : ''}`}>

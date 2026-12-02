@@ -385,7 +385,7 @@ if (!settings.wsState) {
 }
 // The workspace a session is in: its own, or main if it has none or you removed it.
 const wsOf = (m: SessionMeta | undefined) => workspaceIn(m?.workspace, settings.workspaces ?? [])
-artifactWorkspaces((sid) => wsOf(sessions.get(sid)?.meta))
+artifactWorkspaces((sid) => { const m = sessions.get(sid)?.meta; return m && wsOf(m) })
 // After the list changed: the sessions, groups and artifacts of a workspace that is gone go to
 // the one moveTo names for it, else to main. The caller saves and broadcasts the settings.
 function workspacesRemoved(moveTo: Record<string, unknown>) {
@@ -402,7 +402,7 @@ function workspacesRemoved(moveTo: Record<string, unknown>) {
     return { ...g, ...(to ? { workspace: to } : {}) }
   }) }
   for (const [from, to] of Object.entries(moveTo)) if (!known.has(from) && known.has(String(to))) moveArtifactWorkspace(from, String(to))
-  if (n) metaChanged()
+  if (n) { metaChanged(); artifactsChanged() }
 }
 // A session into another workspace, with the sessions it started that were in its old one.
 // They go in with no group there.
@@ -413,7 +413,7 @@ function toWorkspace(m: SessionMeta, ws: string) {
     x.group = undefined
     for (const c of sessions.values()) if (c.meta.parentId === x.id && wsOf(c.meta) === from) move(c.meta)
   }
-  if (to !== from) move(m)
+  if (to !== from) { move(m); artifactsChanged() }
 }
 // A whole group into another workspace: it keeps its name and the order of its sessions, and
 // goes last among the groups there. Its sessions (archived ones too) go with it and stay in it;
@@ -434,6 +434,7 @@ function groupToWorkspace(id: string, ws: string) {
   saveSettings(settings)
   broadcast({ type: 'settings', settings })
   metaChanged()
+  artifactsChanged()
 }
 // Changes to the workspaces, merged with what this machine has (shared/workspaces.ts). The list
 // follows, and the sessions, groups and artifacts of a workspace now removed go where its removal

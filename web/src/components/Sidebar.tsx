@@ -790,8 +790,8 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
 }
 
 // sub: a submenu, which opens at the right of its item.
-type MenuItem = { label: string; icon?: React.ReactNode; run(): unknown } | 'line' | { head: string } | { label: string; sub: MenuItem[] }
-type MenuAt = { x: number; y: number; items: MenuItem[] }
+export type MenuItem = { label: string; icon?: React.ReactNode; run(): unknown } | 'line' | { head: string } | { label: string; sub: MenuItem[] }
+export type MenuAt = { x: number; y: number; items: MenuItem[] }
 
 // What a right click on a session offers: read or unread, and a group to move it to.
 function rowItems(s: SessionMeta): MenuItem[] {
@@ -817,7 +817,7 @@ function rowItems(s: SessionMeta): MenuItem[] {
 }
 
 // The menu a right click in the sidebar opens, where the pointer is.
-function CtxMenu({ at, onClose }: { at: MenuAt; onClose(): void }) {
+export function CtxMenu({ at, onClose }: { at: MenuAt; onClose(): void }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) onClose() }
