@@ -6,7 +6,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event } from '../../../shared/types.ts'
-import { api, artifactIn, artifactsBase, changed, hubLabel, setPanel, state, useStore, workspaces } from '../store.ts'
+import { api, artifactIn, artifactsBase, changed, here, hubLabel, setPanel, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { timeAgo } from '../util.ts'
 import { BackIcon, ChevronIcon, CommentIcon, GlobeIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
@@ -277,7 +277,7 @@ function VersionPicker({ a, v, onPick }: { a: Artifact; v?: number; onPick(v?: n
   const st = useStore()
   if (!a.versions?.length) return null
   const on = (n: number) => { const h = a.published?.history?.find((x) => x.local === n); return h && `Prolifica v${h.version}` }
-  const who = (n: number) => { const t = a.edits.find((e) => e.v === n); return t && st.sessions.find((x) => x.id === t.sid)?.title }
+  const who = (n: number) => { const t = a.edits.find((e) => e.v === n); return t && st.sessions.find((x) => x.id === here(t.sid))?.title }
   const choices = [...a.versions].reverse().map((x) => ({
     value: x.n === a.latest ? 0 : x.n,
     label: x.n === a.latest ? `Latest · v${x.n}` : `Version ${x.n}`,
@@ -313,7 +313,7 @@ export function ArtifactStar({ a, tip = true }: { a: Artifact; tip?: boolean }) 
 // an artifact it worked on.
 export function ArtifactPane({ sid }: { sid: string }) {
   const st = useStore()
-  const mine = st.artifacts.filter((a) => a.edits.some((e) => e.sid === sid))
+  const mine = st.artifacts.filter((a) => a.edits.some((e) => here(e.sid) === sid))
   const shown = st.preview[sid]
   const target: PreviewTarget | null = shown?.target ?? (mine[0] ? { artifact: mine[0].name } : null)
   const a = target && 'artifact' in target ? st.artifacts.find((x) => x.name === target.artifact) : undefined
@@ -359,7 +359,7 @@ export function ArtifactPane({ sid }: { sid: string }) {
 }
 
 // Whether a session has anything for its preview pane.
-export const hasPreview = (sid: string) => !!state.preview[sid] || state.artifacts.some((a) => a.edits.some((e) => e.sid === sid))
+export const hasPreview = (sid: string) => !!state.preview[sid] || state.artifacts.some((a) => a.edits.some((e) => here(e.sid) === sid))
 
 // Show an artifact on the Artifacts page from elsewhere (the command palette): on a phone, the
 // artifact itself, not the list.
