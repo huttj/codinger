@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { Part, SessionMeta } from '../../../shared/types.ts'
-import { api, changed, currentWorkspace, draftsOf, hasContent, here, loadEvents, select, state, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
+import { api, changed, currentWorkspace, draftsOf, hasContent, here, loadEvents, select, setComposer, state, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { timeAgo } from '../util.ts'
@@ -58,7 +58,9 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   const [err, setErr] = useState<string | null>(null)
   const dir = folderOf(a)
   // The first message of a new session: the session starts when it goes, and the message names the artifact.
-  const [text, setText] = useState('')
+  // It is in the composer of newChatKey, so a page's prolifica.chat(text) can put text in it (ArtifactNotes.tsx).
+  const text = st.composer[newChatKey(a.name)]?.text ?? ''
+  const setText = (t: string) => setComposer(newChatKey(a.name), { text: t })
   const input = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { const el = input.current; if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 200)}px` } }, [text, m])
   // Comments on the page made before the session starts: they go with the first message.

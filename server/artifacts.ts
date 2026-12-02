@@ -24,6 +24,7 @@ import { DATA } from './store.ts'
 import { ORIGIN, bytes as bytesThere, call, prolificaState } from './prolifica.ts'
 import type { Artifact, ArtifactPublished, ArtifactPublishing, ArtifactTouch, Visibility } from '../shared/artifacts.ts'
 import { onCircle } from '../shared/circle.ts'
+import { chatBridge } from '../shared/chat.ts'
 
 export const ARTIFACTS = path.join(DATA, 'artifacts')
 const RECORD = path.join(DATA, 'artifacts.json')
@@ -362,7 +363,9 @@ function page(src: Source, app: string, base: string): string {
   // A circle drawn with a finger in the frame opens Codinger's command palette (shared/circle.ts).
   const circle = app ? `<script>(${onCircle.toString()})(()=>parent.postMessage({codinger:'palette'},${esc(app)}))</script>` : ''
   const notes = app ? notesScript(app) : ''
-  return inject(src.read('index.html')?.toString('utf8') ?? '', `${src.v == null ? reporter(src.name, base) : ''}${circle}${notes}<script>window.__PROLIFICA__=${esc(config)}</script><script src="${base}/bridge.js"></script>`)
+  // prolifica.chat(text), after the bridge has made window.prolifica (shared/chat.ts).
+  const chat = app ? `<script>(${chatBridge.toString().replace(/<\/script/gi, '<\\/script')})(${esc(app)})</script>` : ''
+  return inject(src.read('index.html')?.toString('utf8') ?? '', `${src.v == null ? reporter(src.name, base) : ''}${circle}${notes}<script>window.__PROLIFICA__=${esc(config)}</script><script src="${base}/bridge.js"></script>${chat}`)
 }
 
 // allow: whether a request may see the artifact of that name (a caller through web.codinger.app

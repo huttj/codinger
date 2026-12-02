@@ -1,0 +1,48 @@
+// prolifica.chat(text): an artifact page puts a message in the composer of the session beside it,
+// for the user to read and send. Only Codinger has it: a page published to Prolifica has no
+// prolifica.chat, and prolifica.canChat is false there.
+//
+//   if (prolifica.canChat) await prolifica.chat('Move ADO 716245 to Ready for QA')
+//     -> { session: '<title of the session>', duplicate: false }
+//
+// The promise fails when no session takes the message: the page is not in Codinger's preview
+// pane or in the chat of the Artifacts page, or that chat is closed. duplicate: the composer had
+// that text already, so it did not go in again.
+//
+// The artifact server adds chatBridge to each page that Codinger frames, after Prolifica's
+// bridge, by its source (server/artifacts.ts): so it uses nothing from outside itself. The page
+// sends {codinger: 'chat'} to Codinger's page only (app: its origin), and takes replies only from
+// it; web/src/components/ArtifactNotes.tsx puts the text in the composer.
+
+export type ChatRequest = { codinger: 'chat'; id: number; text: string }
+export type ChatReply = { codinger: 'chat'; id: number; ok: boolean; error?: string; session?: string; duplicate?: boolean }
+
+export const CHAT_MAX = 4000
+
+export function chatBridge(app: string): void {
+  const P = (window as unknown as { prolifica?: Record<string, unknown> }).prolifica
+  if (!P || parent === window || !app) return
+  let n = 0
+  const wait = new Map<number, { ok(v: unknown): void; fail(e: Error): void; timer: number }>()
+  addEventListener('message', (e) => {
+    const d = e.data
+    if (e.source !== parent || e.origin !== app || !d || d.codinger !== 'chat') return
+    const w = wait.get(d.id)
+    if (!w) return
+    wait.delete(d.id)
+    clearTimeout(w.timer)
+    if (d.ok) w.ok({ session: d.session, duplicate: !!d.duplicate })
+    else w.fail(new Error(d.error || 'Codinger did not take the message'))
+  })
+  P.canChat = true
+  P.chat = (text: unknown) => new Promise((ok, fail) => {
+    const t = String(text ?? '').trim()
+    if (!t) { fail(new Error('prolifica.chat: the text is empty')); return }
+    if (t.length > 4000) { fail(new Error('prolifica.chat: the text is longer than 4000 characters')); return }
+    const id = ++n
+    // No answer: no session is beside the page (Codinger's page has no listener for it).
+    const timer = window.setTimeout(() => { wait.delete(id); fail(new Error('No Codinger session is open beside this page')) }, 3000)
+    wait.set(id, { ok, fail, timer })
+    parent.postMessage({ codinger: 'chat', id, text: t }, app)
+  })
+}
