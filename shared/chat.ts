@@ -1,9 +1,9 @@
 // prolifica.chat(text): an artifact page puts a message in the composer of the session beside it,
-// for the user to read and send. Only Codinger has it: a page published to Prolifica has no
-// prolifica.chat, and prolifica.canChat is false there.
+// for the user to read and send. This script replaces the prolifica.chat of Prolifica's bridge,
+// which makes a comment on the isle there ({ via: 'comment' }) for agents to read later.
 //
 //   if (prolifica.canChat) await prolifica.chat('Move ADO 716245 to Ready for QA')
-//     -> { session: '<title of the session>', duplicate: false }
+//     -> { via: 'chat', session: '<title of the session>', duplicate: false }
 //
 // The promise fails when no session takes the message: the page is not in Codinger's preview
 // pane or in the chat of the Artifacts page, or that chat is closed. duplicate: the composer had
@@ -31,7 +31,7 @@ export function chatBridge(app: string): void {
     if (!w) return
     wait.delete(d.id)
     clearTimeout(w.timer)
-    if (d.ok) w.ok({ session: d.session, duplicate: !!d.duplicate })
+    if (d.ok) w.ok({ via: 'chat', session: d.session, duplicate: !!d.duplicate })
     else w.fail(new Error(d.error || 'Codinger did not take the message'))
   })
   P.canChat = true
