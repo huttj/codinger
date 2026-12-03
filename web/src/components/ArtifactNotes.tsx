@@ -35,7 +35,7 @@ export const revealArtifactNote = (sid: string, id: string) => dispatchEvent(new
 type Sent = { id: string; anchor: ArtifactAnchor; text: string; images?: ImageRef[] }
 
 // prolifica.chat(text) from the page (shared/chat.ts): the text goes at the end of this session's
-// composer, for you to read and send, and the chat opens if it does not show (open). It is apart
+// composer after a blank line, for you to read and send, and the chat opens if it does not show (open). It is apart
 // from ArtifactNotes, which is not there while the chat is closed. Only from the artifact server's
 // origin, so not from a page the frame went on to (a page on Prolifica); the same text twice goes in once.
 // sid: null when the frame shows no artifact or there is no chat.
@@ -62,7 +62,7 @@ export function usePageChat(sid: string | null, frame: React.RefObject<HTMLIFram
       const session = state.sessions.find((s) => s.id === sid)?.title ?? 'A new session'
       const c = composerOf(sid).text
       if (c.split('\n').some((l) => l.trim() === text)) return reply({ ok: true, session, duplicate: true })
-      setComposer(sid, { text: c.trim() ? `${c.replace(/\s+$/, '')}\n${text}` : text })
+      setComposer(sid, { text: c.trim() ? `${c.replace(/\s+$/, '')}\n\n${text}` : text })
       reply({ ok: true, session })
     }
     addEventListener('message', on)

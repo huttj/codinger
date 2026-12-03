@@ -122,10 +122,11 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
             ))}</ul>
           </>}
         </div>
+        {/* Enter makes a new line and ⌘/Ctrl+Enter sends, as in the session composer (Inputs.tsx). */}
         <form className="artifact-chat-first" onSubmit={(e) => { e.preventDefault(); void start() }}>
           <textarea ref={input} rows={1} value={text} disabled={busy} placeholder="Message a new session" aria-label="Message a new session"
             onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void start() } }} />
+            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void start() } }} />
           <button className="primary" type="submit" disabled={busy || (!text.trim() && !early.length) || !dir} aria-label="Send">{busy ? 'Starting…' : <SendIcon size={14} />}</button>
         </form>
         </div>}
