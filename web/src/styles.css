@@ -1732,6 +1732,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-chat-new .mono { overflow-wrap: anywhere; }
 .artifact-chat-new h3 { margin: 14px 0 0; font-size: calc(11.5px * var(--fs, 1)); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .artifact-chat-new ul { list-style: none; margin: 0; padding: 0; width: 100%; }
+.artifact-chat-new .artifact-chat-dir { align-self: stretch; }
+/* The panel is narrow: the path gets a line of its own, and the buttons go under it. */
+.artifact-chat-dir .dir-row { flex-wrap: wrap; } .artifact-chat-dir .dir-row input { flex-basis: 100%; }
 .artifact-chat-new li button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: none; background: none; padding: 6px 8px; border-radius: 6px; }
 .artifact-chat-new li button:hover { background: rgba(127, 127, 127, .1); }
 .artifact-chat-title { font-weight: 600; overflow-wrap: anywhere; }
