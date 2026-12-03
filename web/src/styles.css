@@ -903,7 +903,7 @@ button.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); w
 .mail-head .mail-quote { flex-basis: 100%; margin: 0; }
 .row-from { color: var(--muted); font-weight: 400; }
 .mail-text { white-space: pre-wrap; max-height: 8em; overflow: auto; font-size: calc(12.5px * var(--fs, 1)); margin: 0 -10px; padding: 2px 10px; }
-.task-mark-btn { cursor: pointer; padding: 2px; margin: -2px; border-radius: 4px; } .task-mark-btn:hover { background: rgba(127, 127, 127, .15); }
+.task-mark-btn { align-items: center; cursor: pointer; padding: 2px; margin: -2px; border-radius: 4px; } .task-mark-btn:hover { background: rgba(127, 127, 127, .15); }
 .log-tail { margin-top: 6px; } .log-tail > summary { color: var(--muted); font-size: calc(12.5px * var(--fs, 1)); } .log-tail > summary:hover { color: var(--text); }
 .log-tail pre { background: var(--panel); padding: 8px 10px; border-radius: 6px; overflow: auto; margin: 4px 0; }
 .task-foot { display: flex; align-items: center; gap: 8px; } .task-foot i { flex: 1; } .task-foot .icon-btn { margin-left: auto; }
