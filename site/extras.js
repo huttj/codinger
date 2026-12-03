@@ -40,12 +40,12 @@ let pal = null
 function openPalette() {
   if (pal) return pal.querySelector('input').focus()
   const items = PAL_ITEMS(), tabs = ['All', 'Sections', 'Sessions', 'Artifacts', 'Tasks', 'Files']
-  let tab = 'All', sel = 0, shown = []
+  let tab = 'All', sel = 0, shown = [], inList = false
   pal = document.createElement('div')
   pal.className = 'pal-back'
   pal.innerHTML = `<div class="pal" role="dialog" aria-label="Search"><input placeholder="Search this page, sessions, artifacts…" autocomplete="off">
     <div class="pal-tabs">${tabs.map((t) => `<button data-tab="${t}">${t}</button>`).join('')}</div><div class="pal-list"></div>
-    <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>tab</kbd> next tab</span><span><kbd>esc</kbd> close</span></div></div>`
+    <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>←</kbd><kbd>→</kbd> change tab</span><span><kbd>esc</kbd> close</span></div></div>`
   document.body.append(pal)
   const input = $('input', pal), list = $('.pal-list', pal)
   const paint = () => {
@@ -66,13 +66,19 @@ function openPalette() {
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
   const close = () => { pal?.remove(); pal = null }
-  input.addEventListener('input', () => { sel = 0; paint() })
+  const move = (d) => {
+    tab = tabs[(tabs.indexOf(tab) + d + tabs.length) % tabs.length]; sel = 0; paint()
+    pal.querySelector('.pal-tabs .on').scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+  input.addEventListener('input', () => { sel = 0; inList = false; paint() })
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, shown.length - 1); paint(); e.preventDefault() }
-    else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); paint(); e.preventDefault() }
+    if (e.key === 'ArrowDown') { inList = true; sel = Math.min(sel + 1, shown.length - 1); paint(); e.preventDefault() }
+    else if (e.key === 'ArrowUp') { if (!sel) inList = false; sel = Math.max(sel - 1, 0); paint(); e.preventDefault() }
+    // As in the app: with text in the field, ← and → move the text cursor until ↓ goes into the list.
+    else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (inList || !input.value) && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) { inList = true; move(e.key === 'ArrowRight' ? 1 : -1); e.preventDefault() }
     else if (e.key === 'Enter') go(shown[sel])
     else if (e.key === 'Escape') close()
-    else if (e.key === 'Tab') { tab = tabs[(tabs.indexOf(tab) + (e.shiftKey ? tabs.length - 1 : 1)) % tabs.length]; sel = 0; paint(); e.preventDefault() }
+    else if (e.key === 'Tab') { move(e.shiftKey ? -1 : 1); e.preventDefault() }
   })
   pal.addEventListener('mousedown', (e) => { if (e.target === pal) close() })
   pal.addEventListener('click', (e) => {
