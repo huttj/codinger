@@ -108,14 +108,14 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   }
   const choices = [
     ...dirs.map((d) => ({ value: `new:${d}`, label: `New session in ${lastDir(d)}`, short: 'New session',
-      sub: [d === made && 'where it was made', d === dir && 'its own folder', shortPath(d)].filter(Boolean).join(' · ') })),
+      sub: shortPath(d) })),
     ...related.map(({ s, why }) => ({ value: s.id, label: s.title, sub: [why, timeAgo(s.lastActivity), s.archived && 'archived', elsewhere(s)?.name].filter(Boolean).join(' · ') })),
   ]
   return <>
     <Splitter width={w} setWidth={setW} min={300} max={900} initial={380} reverse={!left} />
     <aside className={`artifact-chat${left ? ' left' : ''}`} style={{ width: w }} data-pid="artifact-chat">
       <div className="artifact-chat-head">
-        <Picker label="Session" className="artifact-chat-picker" value={m ? m.id : `new:${home}`} choices={choices}
+        <Picker label={m ? 'Session' : 'New session'} className="artifact-chat-picker" value={m ? m.id : `new:${home}`} choices={choices}
           onPick={(v) => { if (v.startsWith('new:')) { setCwd(v.slice(4)); pick('') } else pick(v) }} />
         <span className="grow" />
         {commentButton && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
