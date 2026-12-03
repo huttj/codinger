@@ -4,15 +4,16 @@
 // session that changed the artifact or that ran in its folder.
 // The panel shows the session's own Transcript and Composer (SessionView.tsx).
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { Part, SessionMeta } from '../../../shared/types.ts'
-import { api, changed, currentWorkspace, draftsOf, hasContent, here, loadEvents, select, setComposer, state, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
+import { api, changed, composerOf, currentWorkspace, draftsOf, hasContent, here, loadEvents, select, setComposer, state, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { timeAgo } from '../util.ts'
 import { CommentIcon, OpenIcon, PanelIcon, PlusIcon, SendIcon, SideListIcon, XIcon } from './Icons.tsx'
 import { Composer } from './SessionView.tsx'
+import { RichInput } from './Inputs.tsx'
 import { Transcript } from './Transcript.tsx'
 import { Picker } from './Artifacts.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
@@ -82,24 +83,23 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   const dirs = [...new Set([made, dir, ...related.map(({ s }) => s.cwd)].filter((x): x is string => !!x))]
   // The first message of a new session: the session starts when it goes, and the message names the artifact.
   // It is in the composer of newChatKey, so a page's prolifica.chat(text) can put text in it (ArtifactNotes.tsx).
-  const text = st.composer[newChatKey(a.name)]?.text ?? ''
+  // The field is the session composer's RichInput, so a long paste becomes a pill and images and files go in the same way.
+  const { text, images } = composerOf(newChatKey(a.name))
   const setText = (t: string) => setComposer(newChatKey(a.name), { text: t })
-  const input = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { const el = input.current; if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 200)}px` } }, [text, m])
   // Comments on the page made before the session starts: they go with the first message.
   const early = draftsOf(newChatKey(a.name)).filter((d): d is ArtDraft => d.kind === 'artifact' && hasContent(d))
   const start = async () => {
-    if ((!text.trim() && !early.length) || busy || !dir || !home) return
+    if ((!text.trim() && !images.length && !early.length) || busy || !dir || !home) return
     setBusy(true); setErr(null)
     try {
       const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd: home, title: a.title, workspace: currentWorkspace().id })
       const id = here(meta.id)
       const ver = v != null && v !== a.latest ? `, version ${v}` : ''
       const notes: Part[] = early.map((d) => ({ kind: 'artifact', text: d.text, quote: d.quote, anchor: d.anchor, images: d.images }))
-      await api(`/api/sessions/${id}/send`, 'POST', { parts: [...notes, { kind: 'text', text: `About the artifact “${a.title}” (\`${dir}\`${ver})${text.trim() ? `:\n\n${text}` : '.'}`, images: [] }] })
+      await api(`/api/sessions/${id}/send`, 'POST', { parts: [...notes, { kind: 'text', text: `About the artifact “${a.title}” (\`${dir}\`${ver})${text.trim() ? `:\n\n${text}` : '.'}`, images }] })
       state.drafts[newChatKey(a.name)] = []
       changed()
-      setText('')
+      setComposer(newChatKey(a.name), { text: '', images: [] })
       pick(id)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -147,13 +147,17 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
             ))}</ul>
           </>}
         </div>
-        {/* Enter makes a new line and ⌘/Ctrl+Enter sends, as in the session composer (Inputs.tsx). */}
-        <form className="artifact-chat-first" onSubmit={(e) => { e.preventDefault(); void start() }}>
-          <textarea ref={input} rows={1} value={text} disabled={busy} placeholder="Message a new session" aria-label="Message a new session"
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void start() } }} />
-          <button className="primary" type="submit" disabled={busy || (!text.trim() && !early.length) || !dir || !home} aria-label="Send">{busy ? 'Starting…' : <SendIcon size={14} />}</button>
-        </form>
+        {/* The same field and Send button as the session composer (SessionView.tsx): Enter makes a new line and ⌘/Ctrl+Enter sends. */}
+        <div className="composer artifact-chat-first">
+          <div className="composer-row">
+            <RichInput value={text} onChange={setText} images={images} onImages={(imgs) => setComposer(newChatKey(a.name), { images: imgs })}
+              placeholder="Message a new session" autoFocus={!matchMedia('(pointer: coarse)').matches}
+              onSubmit={() => void start()} minRows={1} uploadDir={home} />
+            <button className="primary send" disabled={busy || (!text.trim() && !images.length && !early.length) || !dir || !home} onClick={() => void start()} aria-label="Send">
+              {busy ? 'Starting…' : <><SendIcon className="send-icon" size={15} /><span className="not-narrow">Send</span></>}
+            </button>
+          </div>
+        </div>
         </div>}
     </aside>
   </>

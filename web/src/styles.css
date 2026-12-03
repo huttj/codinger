@@ -1720,10 +1720,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-chat-session .transcript-inner, .artifact-chat-session .transcript-inner.gutter { padding-left: 34px; padding-right: 12px; }
 .artifact-chat-session .composer { padding: 8px 10px 10px 34px; }
 .artifact-chat-start { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.artifact-chat-first { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 8px 10px 10px; border-top: 1px solid var(--line); }
-.artifact-chat-first textarea { flex: 1; min-width: 0; resize: none; font: inherit; line-height: 1.4; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); max-height: 200px; }
-.artifact-chat-first textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.artifact-chat-first button { flex: none; display: inline-flex; align-items: center; justify-content: center; height: 34px; min-width: 40px; padding: 0 10px; }
+.artifact-chat-first.composer { flex: none; padding: 8px 10px 10px; }
 /* The tab with only an artifact and its chat (ArtifactWindow). */
 .artifact-window-app main { height: 100vh; height: 100dvh; }
 .artifact-window { height: 100%; display: flex; flex-direction: column; }
