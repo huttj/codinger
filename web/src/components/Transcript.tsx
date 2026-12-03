@@ -5,7 +5,7 @@ import { addDraft, api, draftsOf, media, removeDraft, rewind, select, sendAsksOf
 import { HoldCard, HoldDone, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, setHighlights } from '../anchoring.ts'
-import { holdKeyboard, renderInline, renderMd, renderText } from '../util.ts'
+import { holdKeyboard, kTokens, renderInline, renderMd, renderText } from '../util.ts'
 import { AssistantMessage, type Reaction } from './AssistantMessage.tsx'
 import { focusField, RichInput, Thumbs } from './Inputs.tsx'
 import { foldItems, revealItem, trackItems, type TrackedItem } from '../items.ts'
@@ -15,7 +15,7 @@ import { ARTIFACT_QUOTE_WORDS, splitQuote } from '../../../shared/asks.ts'
 import { highlight, langOfPath } from '../highlight.ts'
 import { CARD_W, GUTTER_GAP, Margin, focusPassage, rangesOfNote } from './Margin.tsx'
 import { StateMark, TasksDialog, lastDraw, stateLabel } from './TasksDialog.tsx'
-import { minutes } from '../cache.ts'
+import { cacheOf, minutes, moneyLong } from '../cache.ts'
 import { AgentsIcon, MailIcon, BlockIcon, CheckIcon, ChevronIcon, DashIcon, XIcon, FileIcon, GlobeIcon, ListIcon, PencilIcon, SearchIcon, OpenIcon, TerminalIcon, TimerIcon, ToolIcon, TrashIcon } from './Icons.tsx'
 import { shortPath } from './DirPicker.tsx'
 import { ArtifactIcon, ArtifactLine, SHOW_ARTIFACT, showArtifactIn } from './Artifacts.tsx'
@@ -462,10 +462,32 @@ function ItemView({ sid, item, f }: { sid: string; item: Item; f: Folded }) {
   switch (e.t) {
     case 'user': return <UserTurn sid={sid} e={e} />
     case 'permission': return <PermissionCard sid={sid} e={e} resolution={f.resolved.get(e.requestId)} />
-    case 'notice': return <div className={`notice ${e.level}`}>{e.text.length > 600 ? <details><summary>{e.text.split('\n')[0].slice(0, 120)}</summary><pre>{e.text}</pre></details> : e.text}</div>
+    case 'notice': if (e.cut) return <CutNotice sid={sid} e={e} />
+      return <div className={`notice ${e.level}`}>{e.text.length > 600 ? <details><summary>{e.text.split('\n')[0].slice(0, 120)}</summary><pre>{e.text}</pre></details> : e.text}</div>
     case 'result': return e.isError ? <div className="notice error">{e.text ?? 'The turn ended with an error.'}</div> : <div className="turn-end" title={`${(e.durationMs / 1000).toFixed(1)}s`} />
     default: return null
   }
+}
+
+// A turn that stopped before its end (a shutdown, a crash, a Claude process that ended).
+// Continue sends Codinger's message to go on, until a later message makes it moot.
+function CutNotice({ sid, e }: { sid: string; e: Extract<Event, { t: 'notice' }> }) {
+  const st = useStore()
+  const [busy, setBusy] = useState(false)
+  const m = st.sessions.find((x) => x.id === sid)
+  const later = (st.events[sid] ?? []).some((x) => x.seq > e.seq && x.t === 'user')
+  const open = !!m && !later && m.status !== 'working'
+  const cache = m && open ? cacheOf(m, Date.now()) : null
+  const go = async () => { setBusy(true); try { await api(`/api/sessions/${sid}/continue`, 'POST', {}) } finally { setBusy(false) } }
+  return (
+    <div className="notice warn cut-notice">
+      <div>{e.text}</div>
+      {open && <div className="cut-actions">
+        <button className="primary" disabled={busy} onClick={() => void go()}>Continue</button>
+        {cache?.cold && <span className="muted">This writes {kTokens(m!.context.used)} tokens to the cache again: about {moneyLong(cache.dollars.cold)}.</span>}
+      </div>}
+    </div>
+  )
 }
 
 // Codinger's own lines about tasks, in Codinger's colour: the start is the agent's start_task

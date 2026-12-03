@@ -184,7 +184,7 @@ export type Event =
   | E<'tool_result', { toolUseId: string; text: string; isError: boolean }>
   | E<'permission', { requestId: string; toolName: string; input: any; description?: string; canAlways: boolean; toolUseId?: string }>
   | E<'permission_resolved', { requestId: string; resolution: 'allow' | 'always' | 'deny' | 'cancelled' }>
-  | E<'notice', { text: string; level: 'info' | 'warn' | 'error'; task?: string }>   // task: the id of a task that ended
+  | E<'notice', { text: string; level: 'info' | 'warn' | 'error'; task?: string; cut?: boolean }>   // task: the id of a task that ended; cut: a turn stopped before its end, which the page offers to continue
   | E<'result', { durationMs: number; isError: boolean; text?: string }>
 
 // Claude Code's login: 'pending' while `claude auth login` waits for you (url: its sign-in page).

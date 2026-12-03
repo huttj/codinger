@@ -30,6 +30,7 @@ import { DEFAULT_HUB, hubName } from '../shared/hub.ts'
 import type { RemoteStatus } from '../shared/types.ts'
 import { DATA } from './store.ts'
 import { iconOf } from './icons.ts'
+import { readSafe, writeSafe } from './safefile.ts'
 
 const BATCH_MS = Number(process.env.CODINGER_REMOTE_BATCH_MS) || 1000
 // A ping to the hub this often; no answer by the next one ends the socket, and it connects again.
@@ -42,11 +43,11 @@ const FILE = path.join(DATA, 'remote.json')
 // sharing: what each caller can see and do here (shared/sharing.ts); none kept: everything, with everyone.
 type Saved = { on: boolean; name: string; token?: string; hub?: string; label?: string; sharing?: Sharing }
 let saved: Saved = { on: false, name: machineName(os.hostname().replace(/\.local$/, '')) }
-try { saved = { ...saved, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) } } catch { /* not set up */ }
+saved = { ...saved, ...readSafe<Partial<Saved>>(FILE) }  // nothing when not set up
 const hubUrl = () => saved.hub ?? ENV_HUB
 // Forget the token; keep the name and the hub's address.
 const unlink = () => { saved = { on: false, name: saved.name, ...(saved.hub ? { hub: saved.hub } : {}), ...(saved.sharing ? { sharing: saved.sharing } : {}) } }
-const save = () => fs.writeFileSync(FILE, JSON.stringify(saved, null, 1), { mode: 0o600 })
+const save = () => writeSafe(FILE, JSON.stringify(saved, null, 1), { mode: 0o600, keep: true })
 
 let port = 0
 let artPort = 0

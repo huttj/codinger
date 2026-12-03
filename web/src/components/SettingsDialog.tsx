@@ -184,7 +184,7 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
                 <input type="checkbox" checked={!!st.settings.selfRestart} onChange={(e) => void api('/api/settings', 'PUT', { selfRestart: e.target.checked })} />
                 Offer to restart when Codinger's code changes
               </label>
-              <label className="settings-check" title="After a crash or a forced stop of the server. A restart from Codinger keeps a working session working anyway.">
+              <label className="settings-check" title="After a crash, a forced stop of the server or a shutdown of the computer, also when the prompt cache has expired. With this off, the turn shows a Continue button. A restart from Codinger keeps a working session working anyway.">
                 <input type="checkbox" checked={!!st.settings.resumeCut} onChange={(e) => void api('/api/settings', 'PUT', { resumeCut: e.target.checked })} />
                 Go on with turns that a server stop cut short
               </label>

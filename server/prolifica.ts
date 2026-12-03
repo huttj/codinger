@@ -8,6 +8,7 @@ import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { DATA } from './store.ts'
 import type { ProlificaState } from '../shared/artifacts.ts'
+import { readSafe, writeSafe } from './safefile.ts'
 
 export const ORIGIN = (process.env.PROLIFICA_ORIGIN ?? 'https://prolifica.app').replace(/\/$/, '')
 const FILE = path.join(DATA, 'prolifica.json')
@@ -18,9 +19,10 @@ type Conn = {
 }
 
 let conn: Conn | null = (() => {
-  try { const c = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Conn; return c.origin === ORIGIN ? c : null } catch { return null }
+  const c = readSafe<Conn | null>(FILE)
+  return c?.origin === ORIGIN ? c : null
 })()
-const save = () => fs.writeFileSync(FILE, JSON.stringify(conn, null, 2), { mode: 0o600 })
+const save = () => writeSafe(FILE, JSON.stringify(conn, null, 2), { mode: 0o600, keep: true })
 
 export function prolificaState(): ProlificaState {
   return conn?.access ? { handle: conn.handle ?? null, origin: ORIGIN } : null

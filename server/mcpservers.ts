@@ -16,15 +16,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DATA } from './store.ts'
 import { CLAUDE, childEnv } from './auth.ts'
+import { readSafe, writeSafeQuiet } from './safefile.ts'
 
 // tokens: the size of all its tools, from Claude Code's /context.
 export type McpServer = { name: string; status: string; scope: string; tools: number; tokens?: number; config: Record<string, unknown> }
 
 const FILE = path.join(DATA, 'mcp-servers.json')
-let known: Record<string, { at: number; servers: McpServer[] }> = (() => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')) } catch { return {} } })()
+let known: Record<string, { at: number; servers: McpServer[] }> = readSafe(FILE) ?? {}
 const probing = new Map<string, Promise<McpServer[]>>()
 
-const save = () => fs.writeFile(FILE, JSON.stringify(known), () => {})
+const save = () => writeSafeQuiet(FILE, JSON.stringify(known), { keep: true })
 
 // The servers a session in `cwd` can turn on. Before a probe of that folder, the
 // claude.ai connectors seen anywhere (they are the same in every folder).

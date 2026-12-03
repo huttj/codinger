@@ -9,6 +9,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import type { Event, ImageRef, SessionMeta, Settings } from '../shared/types.ts'
 import { MODEL_ID } from '../shared/models.ts'
+import { flushFile, readSafe, writeSafe, writeSafeQuiet } from './safefile.ts'
 
 const OLD_DATA = path.join(os.homedir(), '.codiner')
 export const DATA = process.env.CODINGER_HOME ?? process.env.CODINER_HOME ?? homeData()
@@ -34,8 +35,9 @@ const SESSIONS = path.join(DATA, 'sessions.json')
 const SETTINGS = path.join(DATA, 'settings.json')
 
 export function loadSessions(): SessionMeta[] {
-  let all: SessionMeta[]
-  try { all = JSON.parse(fs.readFileSync(SESSIONS, 'utf8')) } catch { return [] }
+  // A damaged sessions.json gives way to its last good version (server/safefile.ts), never to an empty list.
+  const all = readSafe<SessionMeta[]>(SESSIONS, (raw) => { const v = JSON.parse(raw); if (!Array.isArray(v)) throw new Error('not a list'); return v })
+  if (!all) return []
   // The lead agent (and the master before it) is gone: its session is left out, and the next
   // save drops it. Its folder (~/.codinger/lead) and its event log stay on disk. The drafts
   // it left in workers (inbox) and the flag that held them (drafting) are left out too.
@@ -49,10 +51,8 @@ export function saveSessions(all: () => SessionMeta[]) {
   if (saveTimer) return
   saveTimer = setTimeout(() => {
     saveTimer = null
-    const tmp = SESSIONS + '.tmp'
     try {
-      fs.writeFileSync(tmp, JSON.stringify(all(), null, 1))
-      fs.renameSync(tmp, SESSIONS)
+      writeSafe(SESSIONS, JSON.stringify(all(), null, 1), { keep: true })
     } catch (e) {
       // On Windows the rename fails (EPERM, EBUSY) while another process, such as a
       // virus scanner, has sessions.json open. Try again on the next tick of the timer.
@@ -65,16 +65,16 @@ export function saveSessions(all: () => SessionMeta[]) {
 export function loadSettings(): Settings {
   try {
     // The lead agent's settings (auto-send, its folders' order) went with it.
-    const { masterAutoSend: _m, leadAutoSend: _l, groupOrder: _g, ...s } = JSON.parse(fs.readFileSync(SETTINGS, 'utf8'))
+    const { masterAutoSend: _m, leadAutoSend: _l, groupOrder: _g, ...s } = readSafe<Settings & Record<string, unknown>>(SETTINGS) ?? {}
     return s
   } catch { return {} }
 }
-export function saveSettings(s: Settings) { fs.writeFileSync(SETTINGS, JSON.stringify(s, null, 1)) }
+export function saveSettings(s: Settings) { writeSafe(SETTINGS, JSON.stringify(s, null, 1), { keep: true }) }
 
 // Context window per model. Claude Code only reports it in a turn's result, so
 // remember what each model reported and use it from the start next time.
 const WINDOWS = path.join(DATA, 'windows.json')
-const windows: Record<string, number> = (() => { try { return JSON.parse(fs.readFileSync(WINDOWS, 'utf8')) } catch { return {} } })()
+const windows: Record<string, number> = readSafe(WINDOWS) ?? {}
 export function knownWindow(model: string | null | undefined): number {
   if (model && windows[model]) return windows[model]
   return model && /-[5-9]/.test(model) ? 1_000_000 : 200_000 // the 5.x models have 1M windows
@@ -82,13 +82,13 @@ export function knownWindow(model: string | null | undefined): number {
 export function learnWindow(model: string, w: number) {
   if (!model || !w || windows[model] === w) return
   windows[model] = w
-  fs.writeFile(WINDOWS, JSON.stringify(windows, null, 1), () => {})
+  writeSafeQuiet(WINDOWS, JSON.stringify(windows, null, 1))
 }
 
 // What the default model ('') and each alias (opus, sonnet...) turned out to be, as
 // Claude Code reported when a session started, so a new session can show it at once.
 const MODELS = path.join(DATA, 'models.json')
-const models: Record<string, string> = (() => { try { return JSON.parse(fs.readFileSync(MODELS, 'utf8')) } catch { return {} } })()
+const models: Record<string, string> = readSafe(MODELS) ?? {}
 const isAlias = (model: string | null | undefined) => !model || !model.includes('-')
 export function resolveModel(model: string | null | undefined): string | null {
   return isAlias(model) ? models[model ?? ''] ?? model ?? null : model!
@@ -98,20 +98,20 @@ export function learnModel(asked: string | null | undefined, got: string) {
   addModels([got])
   if (!isAlias(asked) || !got || models[asked ?? ''] === got) return
   models[asked ?? ''] = got
-  fs.writeFile(MODELS, JSON.stringify(models, null, 1), () => {})
+  writeSafeQuiet(MODELS, JSON.stringify(models, null, 1))
 }
 
 // Model IDs found after the build: on Anthropic's models page (server/models.ts) or
 // run by a session. checkedAt: when the page was last read.
 const FOUND = path.join(DATA, 'model-versions.json')
-const found: { checkedAt?: number; ids: string[] } = (() => { try { return JSON.parse(fs.readFileSync(FOUND, 'utf8')) } catch { return { ids: [] } } })()
+const found: { checkedAt?: number; ids: string[] } = readSafe(FOUND) ?? { ids: [] }
 export const foundModels = () => found
 export function addModels(ids: string[], checked = false) {
   const add = [...new Set(ids)].filter((id) => MODEL_ID.test(id) && !found.ids.includes(id))
   if (!add.length && !checked) return
   found.ids.push(...add)
   if (checked) found.checkedAt = Date.now()
-  fs.writeFile(FOUND, JSON.stringify(found, null, 1), () => {})
+  writeSafeQuiet(FOUND, JSON.stringify(found, null, 1))
 }
 
 const eventsFile = (id: string) => path.join(EVENTS, `${id}.jsonl`)
@@ -130,10 +130,12 @@ export function appendEvent(id: string, e: Event) {
   fs.appendFileSync(eventsFile(id), JSON.stringify(e) + '\n')
 }
 
+// Flush a session's event log to the disk: at the end of a turn, and after your message,
+// so a power loss loses at most the events of the turn at work.
+export function flushEvents(id: string) { flushFile(eventsFile(id)) }
+
 export function writeEvents(id: string, events: Event[]) {
-  const tmp = eventsFile(id) + '.tmp'
-  fs.writeFileSync(tmp, events.map((e) => JSON.stringify(e) + '\n').join(''))
-  fs.renameSync(tmp, eventsFile(id))
+  writeSafe(eventsFile(id), events.map((e) => JSON.stringify(e) + '\n').join(''))
 }
 
 export function deleteEvents(id: string) {

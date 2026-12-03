@@ -18,6 +18,7 @@ import { costOf } from '../shared/prices.ts'
 import { dayKey } from '../shared/costs.ts'
 import { hubAuth, remoteStatus } from './remote.ts'
 import { addTok, differ, digest, noTok, type Ledger, type Tok, type UsageConv, type UsageReply } from '../shared/usage.ts'
+import { readSafe, writeSafeQuiet } from './safefile.ts'
 
 const FILE = path.join(DATA, 'usage.json')
 const HOME = os.homedir()
@@ -45,14 +46,13 @@ type Saved = {
 }
 const blank = (): Saved => ({ v: 1, offsets: {}, targets: {}, seen: {}, convs: {}, worked: {}, ran: {} })
 let saved = blank()
-try { const x = JSON.parse(fs.readFileSync(FILE, 'utf8')); if (x.v === 1) saved = x } catch {}
+{ const x = readSafe<Saved>(FILE, (raw) => { const v = JSON.parse(raw); if (v?.v !== 1) throw new Error('old format'); return v }); if (x) saved = x }
 
 let timer: NodeJS.Timeout | null = null
 function save(now = false) {
   if (timer) { clearTimeout(timer); timer = null }
   const write = () => {
-    const tmp = FILE + '.tmp'
-    fs.writeFile(tmp, JSON.stringify(saved), (e) => { if (!e) fs.rename(tmp, FILE, () => {}) })
+    writeSafeQuiet(FILE, JSON.stringify(saved), { keep: true })
   }
   if (now) write()
   else timer = setTimeout(() => { timer = null; write() }, 5_000)

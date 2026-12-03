@@ -24,7 +24,7 @@ import { entryBefore } from './history.ts'
 import { Proc } from './proc.ts'
 import { keepMediaIn } from './media.ts'
 import { addSpend, costOf } from '../shared/prices.ts'
-import { appendEvent, imageFile, keptPrompt, knownWindow, learnModel, learnWindow, promptFile, promptHash, readEvents, writeEvents } from './store.ts'
+import { appendEvent, flushEvents, imageFile, keptPrompt, knownWindow, learnModel, learnWindow, promptFile, promptHash, readEvents, writeEvents } from './store.ts'
 
 export type Hooks = {
   meta(s: Session): void
@@ -86,7 +86,12 @@ export class Session {
     this.hooks = hooks
     this.launch = launch
     // Whatever was in flight when the server last stopped is gone now, unless reattach() finds it.
+    // A log that ends inside a turn (your message, or Claude's work with no result after it) is
+    // cut too, when the saved status did not say so (a power loss before the save). Only recent
+    // sessions: older logs can end that way from versions that did not record every result.
+    const last = !meta.archived && Date.now() - meta.lastActivity < 2 * 86_400_000 ? this.getEvents().at(-1) : undefined
     this.cut = meta.status === 'working' || meta.status === 'permission'
+      || last?.t === 'user' || last?.t === 'assistant' || last?.t === 'tool_result'
     meta.running = false
     meta.compacting = false
     if (meta.status === 'working' || meta.status === 'permission') meta.status = 'idle'
@@ -112,12 +117,13 @@ export class Session {
     const e = { seq: this.nextSeq(), ts: Date.now(), t, ...body } as unknown as Event
     this.getEvents().push(e)
     appendEvent(this.meta.id, e)
+    if (t === 'result' || t === 'user') flushEvents(this.meta.id)
     this.meta.lastActivity = e.ts
     this.hooks.event(this, e)
     return e
   }
 
-  notice(text: string, level: 'info' | 'warn' | 'error' = 'info', extra: { task?: string } = {}) {
+  notice(text: string, level: 'info' | 'warn' | 'error' = 'info', extra: { task?: string; cut?: boolean } = {}) {
     this.record('notice', { text, level, ...extra })
   }
 
@@ -217,7 +223,7 @@ export class Session {
         this.meta.error = `claude exited with code ${code}${tail ? `: ${tail}` : ''}`
         this.notice(this.meta.error, 'error')
       } else if (wasBusy) {
-        this.notice('The Claude process stopped mid-turn.', 'warn')
+        this.notice('The Claude process stopped before the end of its turn.', 'warn', { cut: true })
       }
       this.hooks.delta(this, '', true)
       this.refresh()

@@ -23,6 +23,7 @@ import { PLANS, dayKey, type CostDay, type CostsReply, type Extra, type Plan } f
 import type { Usage } from '../shared/types.ts'
 import { isPrompt, onCount, rate, startOffsets } from './meter.ts'
 import { others, surfaces } from './usage.ts'
+import { readSafe, writeSafeQuiet } from './safefile.ts'
 
 const FILE = path.join(DATA, 'costs.json')
 const CONFIG = path.join(process.env.CLAUDE_CONFIG_DIR ?? os.homedir(), '.claude.json')
@@ -30,7 +31,7 @@ type Saved = { v: 1; days: Record<string, CostDay>; extra?: Extra; extraMonths?:
 
 const blank = (): CostDay => ({ usd: 0, prompts: 0, models: {}, hours: Array(24).fill(0) })
 let saved: Saved = { v: 1, days: {} }
-try { const x = JSON.parse(fs.readFileSync(FILE, 'utf8')); if (x.v === 1) saved = x } catch {}
+{ const x = readSafe<Saved>(FILE, (raw) => { const v = JSON.parse(raw); if (v?.v !== 1) throw new Error('old format'); return v }); if (x) saved = x }
 const first = saved.days                          // as saved when Codinger last ran
 let base: Record<string, CostDay> = first          // then merged with the transcripts
 const live: Record<string, CostDay> = {}          // counted since start
@@ -72,7 +73,7 @@ function save() {
   timer = setTimeout(() => {
     timer = null
     saved = { ...saved, days: days() }
-    fs.writeFile(FILE, JSON.stringify(saved), () => {})
+    writeSafeQuiet(FILE, JSON.stringify(saved), { keep: true })
   }, 5_000)
 }
 

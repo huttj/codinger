@@ -15,6 +15,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { DATA } from './store.ts'
 import type { Tool } from './mcp.ts'
+import { readSafe, writeSafe } from './safefile.ts'
 
 const FILE = path.join(DATA, 'asks.json')
 const LATE = 60 * 60_000
@@ -33,13 +34,12 @@ type Ctx = {
 let ctx: Ctx
 
 function load(): State {
-  try { return { schedules: [], open: [], ...JSON.parse(fs.readFileSync(FILE, 'utf8')) } } catch { return { schedules: [], open: [] } }
+  return { schedules: [], open: [], ...readSafe<Partial<State>>(FILE) }
 }
 function update(f: (s: State) => void) {
   const s = load()
   f(s)
-  fs.writeFileSync(FILE + '.tmp', JSON.stringify(s, null, 1))
-  fs.renameSync(FILE + '.tmp', FILE)
+  writeSafe(FILE, JSON.stringify(s, null, 1), { keep: true })
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')

@@ -63,6 +63,7 @@ import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolifi
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import type { ShareOpts } from '../shared/share.ts'
 import { hubOrigins } from '../shared/hub.ts'
+import { readSafe, writeSafeQuiet } from './safefile.ts'
 
 const ROOT =path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PORT = Number(process.env.PORT ?? 4545)
@@ -165,7 +166,7 @@ function runWindows(sid: string, cwd: string, cmd: string): string {
     { cwd, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore', detached: true }).on('error', (e) => console.error('run', e.message)).unref()
   return token
 }
-let lastCommands: SlashCommand[] = (() => { try { return JSON.parse(fs.readFileSync(COMMANDS_FILE, 'utf8')) } catch { return [] } })()
+let lastCommands: SlashCommand[] = readSafe(COMMANDS_FILE) ?? []
 
 const metas = () => [...sessions.values()].map((s) => s.meta)
 
@@ -265,7 +266,7 @@ const hooks: Hooks = {
   usage: (u) => { meter.limit(u); costs.limit(u); usage = { ...u, rate: costs.bestRate(), noFiveHour: meter.noFiveHour() }; broadcast({ type: 'usage', usage }) },
   commands: (s, list) => {
     commands.set(s.meta.id, list)
-    if (s.meta.kind === 'worker') { lastCommands = list; fs.writeFile(COMMANDS_FILE, JSON.stringify(list), () => {}) }
+    if (s.meta.kind === 'worker') { lastCommands = list; writeSafeQuiet(COMMANDS_FILE, JSON.stringify(list)) }
   },
   mcpServers: (s) => s.meta.mcp ? configsFor(s.meta.cwd, s.meta.mcp.on) : null,
 }
@@ -458,12 +459,29 @@ Proc.sweep(new Set([...sessions.values()].map((s) => s.reattach()).filter((k): k
 // The others that were mid-turn lost their turn: they go on, if you asked for that
 // (once the server is up: sending needs what this file sets up further down).
 setImmediate(() => { for (const s of sessions.values()) if (s.cut) resumeCut(s) })
+// Why a turn stopped before its end: the computer restarted after the turn's last event (it
+// started after it), or only Codinger stopped (a crash, a forced stop).
+function cutCause(s: Session): string {
+  const boot = Date.now() - os.uptime() * 1000
+  const machine = process.platform === 'darwin' ? 'The Mac' : process.platform === 'win32' ? 'The PC' : 'The computer'
+  return boot > s.meta.lastActivity ? `${machine} shut down` : 'Codinger stopped'
+}
 function resumeCut(s: Session) {
   s.cut = false
-  if (!settings.resumeCut) return
-  if (holdReasons(s).length) { s.notice('The server stopped during Claude\'s turn. Its prompt cache has expired, so it goes on only when you send a message.'); return }
-  s.notice('The server stopped during Claude\'s turn. Claude goes on.')
-  s.send([{ kind: 'text', text: '[Codinger] The server stopped during your last turn, and the turn ended there. Go on from where you stopped.' }], { from: 'codinger', ...hiddenFor(s, []) })
+  const cause = cutCause(s)
+  // With resumeCut on, an expired cache does not stop it: you asked for it to go on. An item marked critical does.
+  if (!settings.resumeCut || s.meta.pendingCritical) {
+    s.notice(`${cause} during Claude's turn, and the turn stopped here.`, 'warn', { cut: true })
+    return
+  }
+  s.notice(`${cause} during Claude's turn. Claude goes on.`, 'warn')
+  continueCut(s, cause)
+}
+// The message that continues a turn that stopped before its end (resumeCut, or Continue on the page).
+function continueCut(s: Session, cause = 'Codinger or the Claude process stopped') {
+  const text = `[Codinger] ${cause} during your last turn, and the turn stopped there. Go on from where you stopped. `
+    + 'Shells and subagents that were running in that turn did not finish: start again the ones you still need.'
+  s.send([{ kind: 'text', text }], { from: 'codinger', ...hiddenFor(s, []) })
 }
 startNotes({ sessions: () => sessions.values(), settings: () => settings, usage: () => usage, changed: metaChanged })
 startTasks({ changed: (tasks) => broadcast({ type: 'tasks', tasks }), ended: taskEnded })
@@ -1581,6 +1599,15 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       const h = hiddenFor(s, p), a = answered(s.meta.id)
       const via = who.remote ? { via: who.via } : {}
       s.send(p, a ? { ...h, ...via, hidden: [a, h.hidden].filter(Boolean).join('\n\n') } : { ...h, ...via })
+      userWrote(s)
+      return send(res, 200, { ok: true })
+    }
+    // Continue on a notice of a turn that stopped before its end.
+    case 'continue': {
+      const cut = s.getEvents().findLast((e) => e.t === 'notice' && e.cut)
+      const text = cut?.t === 'notice' ? cut.text : ''
+      continueCut(s, text.includes(' during ') ? text.split(' during ')[0] : text ? 'The Claude process stopped' : undefined)
+      reopen(s)
       userWrote(s)
       return send(res, 200, { ok: true })
     }

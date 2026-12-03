@@ -27,6 +27,7 @@ import { randomUUID } from 'node:crypto'
 import type { Task, TaskNotify } from '../shared/types.ts'
 import { DATA } from './store.ts'
 import { childEnv } from './auth.ts'
+import { readSafe, writeSafe } from './safefile.ts'
 
 const DIR = path.join(DATA, 'tasks')
 const INDEX = path.join(DIR, 'tasks.json')
@@ -40,9 +41,9 @@ const files = (id: string) => [logPath(id), exitPath(id), pidPath(id)]
 type Ctx = { changed: (tasks: Task[]) => void; ended: (t: Task) => void }
 let ctx: Ctx
 let tasks: Task[] = []
-try { tasks = JSON.parse(fs.readFileSync(INDEX, 'utf8')) } catch { /* none yet */ }
+tasks = readSafe<Task[]>(INDEX) ?? []
 
-const save = () => { fs.writeFileSync(INDEX + '.tmp', JSON.stringify(tasks, null, 1)); fs.renameSync(INDEX + '.tmp', INDEX); ctx?.changed(tasks) }
+const save = () => { writeSafe(INDEX, JSON.stringify(tasks, null, 1), { keep: true }); ctx?.changed(tasks) }
 export const allTasks = () => tasks
 export const taskOf = (id: string) => tasks.find((t) => t.id === id)
 

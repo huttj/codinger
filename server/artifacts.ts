@@ -25,6 +25,7 @@ import { ORIGIN, bytes as bytesThere, call, prolificaState } from './prolifica.t
 import type { Artifact, ArtifactPublished, ArtifactPublishing, ArtifactTouch, Visibility } from '../shared/artifacts.ts'
 import { onCircle } from '../shared/circle.ts'
 import { chatBridge } from '../shared/chat.ts'
+import { readSafe, writeSafeQuiet } from './safefile.ts'
 
 export const ARTIFACTS = path.join(DATA, 'artifacts')
 const RECORD = path.join(DATA, 'artifacts.json')
@@ -38,7 +39,7 @@ fs.mkdirSync(BLOBS, { recursive: true })
 type Version = { n: number; at: number; files: Record<string, string>; turn?: string }
 // starred: when the user starred it (the star shows on every device that connects here).
 type Rec = { created?: ArtifactTouch; edits: ArtifactTouch[]; published?: ArtifactPublished; versions?: Version[]; starred?: number }
-let record: Record<string, Rec> = (() => { try { return JSON.parse(fs.readFileSync(RECORD, 'utf8')) } catch { return {} } })()
+let record: Record<string, Rec> = readSafe(RECORD) ?? {}
 // Publishes from before the history was kept: the version that went up is the last one kept before it.
 for (const r of Object.values(record)) {
   const p = r.published
@@ -46,7 +47,7 @@ for (const r of Object.values(record)) {
   p.local ??= r.versions?.filter((v) => v.at <= p.at).at(-1)?.n
   if (p.local != null) p.history = [{ version: p.version, local: p.local, at: p.at }]
 }
-const saveRecord = () => fs.writeFile(RECORD, JSON.stringify(record, null, 1), () => {})
+const saveRecord = () => writeSafeQuiet(RECORD, JSON.stringify(record, null, 1), { keep: true })
 const recOf = (name: string) => (record[name] ??= { edits: [] })
 
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,79}$/i
