@@ -38,7 +38,7 @@ export function SidePanel({ m, tab, tabs, width, full, wide, auto, onTab, onWide
       </div>
       {tabs.filter((t) => seen.has(t)).map((t) => (
         <div key={t} className="panel-body" hidden={t !== tab}>
-          {t === 'preview' ? <ArtifactPane sid={m.id} /> : t === 'files' ? <FileBrowser m={m} width={wide ? full : width} /> : <AttentionPanel sid={m.id} />}
+          {t === 'preview' ? <ArtifactPane sid={m.id} openChat={() => { if (auto) onHide(); else if (wide) onWide() }} /> : t === 'files' ? <FileBrowser m={m} width={wide ? full : width} /> : <AttentionPanel sid={m.id} />}
         </div>
       ))}
     </aside>

@@ -5,8 +5,8 @@
 //   if (prolifica.canChat) await prolifica.chat('Move ADO 716245 to Ready for QA')
 //     -> { via: 'chat', session: '<title of the session>', duplicate: false }
 //
-// The promise fails when no session takes the message: the page is not in Codinger's preview
-// pane or in the chat of the Artifacts page, or that chat is closed. duplicate: the composer had
+// The chat opens if it does not show. The promise fails when no session takes the message: the page
+// is not in Codinger's preview pane, on the Artifacts page or in a tab of its own. duplicate: the composer had
 // that text already, so it did not go in again.
 //
 // The artifact server adds chatBridge to each page that Codinger frames, after Prolifica's

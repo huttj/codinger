@@ -11,7 +11,7 @@ import { workspaceIn } from '../../../shared/workspaces.ts'
 import { timeAgo } from '../util.ts'
 import { BackIcon, ChevronIcon, CommentIcon, GlobeIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
-import { ArtifactNotes } from './ArtifactNotes.tsx'
+import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { useArtifactMove } from './ArtifactMove.tsx'
 import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
 // The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
@@ -311,8 +311,8 @@ export function ArtifactStar({ a, tip = true }: { a: Artifact; tip?: boolean }) 
 }
 
 // The Preview tab of the panel beside a session (SidePanel.tsx): what its agent showed last, or
-// an artifact it worked on.
-export function ArtifactPane({ sid }: { sid: string }) {
+// an artifact it worked on. openChat: shows the conversation, when the panel takes its place.
+export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void }) {
   const st = useStore()
   const mine = st.artifacts.filter((a) => a.edits.some((e) => here(e.sid) === sid))
   const shown = st.preview[sid]
@@ -324,6 +324,7 @@ export function ArtifactPane({ sid }: { sid: string }) {
   const frame = useRef<HTMLIFrameElement>(null)
   // Comment mode: a click in the page starts a comment (ArtifactNotes.tsx).
   const [commenting, setCommenting] = useState(false)
+  usePageChat(a ? sid : null, frame, openChat)
   // The picker: only the artifacts this session made or showed (and the one on view), starred first.
   // The Artifacts page lists the others.
   const choices = byStar([...new Set([...(a ? [a] : []), ...mine])])
@@ -505,11 +506,13 @@ function ChatBody({ a, name, v, comment }: { a?: Artifact; name: string; v?: num
   const st = useStore()
   const chat = !!a && chatOpen() && !st.share
   const [sid, pick] = useChatSession(name)
-  const m = chat && sid ? st.sessions.find((s) => s.id === sid) : undefined
+  const m = sid ? st.sessions.find((s) => s.id === sid) : undefined
   const frame = useRef<HTMLIFrameElement>(null)
+  const chatSid = m ? m.id : newChatKey(name)
+  usePageChat(a && !st.share ? chatSid : null, frame, () => { if (!chatOpen()) setChatOpen(true) })
   const own = useState(false)
   const [commenting, setCommenting] = comment ?? own
-  const notesSid = !chat ? undefined : m ? m.id : newChatKey(name)
+  const notesSid = chat ? chatSid : undefined
   // With the chat closed, comments stop.
   useEffect(() => { if (!chat) setCommenting(false) }, [chat])
   const key = `${name}@${v ?? ''}`
