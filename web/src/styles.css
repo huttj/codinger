@@ -981,6 +981,8 @@ button.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); w
 .chip.shown.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .ask-answer .md, .ask-answer .md > p:first-child { display: inline; }
 .ask-answer .md > :last-child { margin-bottom: 0; }
+/* The text of a sent answer, opened: it looks like the answer field, disabled. */
+.ask-answer.ask-sent { border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; line-height: 20px; color: var(--muted); background: transparent; overflow-wrap: anywhere; cursor: default; }
 /* A <draft>: text to edit and send back (AssistantMessage.tsx DraftCard). */
 .draft-title { font-weight: 600; }
 .draft-text { font-size: calc(13px * var(--fs, 1)); color: var(--muted); max-height: 16em; overflow: auto; margin: 0 -10px; padding: 0 10px; }

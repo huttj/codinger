@@ -917,8 +917,9 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
         {can && open && ask.options.length > 0 && (
           <div className="ask-options">{ask.options.map((o) => <span key={o} className={`chip shown${picked.has(o) ? ' on' : ''}`}>{o}</span>)}</div>
         )}
-        {can && open && ask.options.length > 0 ? (
-          (answer.text.trim() || answer.images?.length) ? <div className="ask-answer"><WithPastes text={answer.text} render={renderText} sid={c.sid} /><Thumbs images={answer.images} /></div> : null
+        {/* Opened, the text you sent shows in a disabled field, where you wrote it. */}
+        {can && open ? (
+          (answer.text.trim() || answer.images?.length) ? <div className="ask-answer ask-sent" aria-disabled="true"><WithPastes text={answer.text} render={renderText} sid={c.sid} /><Thumbs images={answer.images} /></div> : null
         ) : (
           <div className="ask-answer">
             <span className="muted ask-who">{state.share ? 'Answer:' : 'You:'}</span>{' '}
