@@ -3,7 +3,7 @@
 // all with the sessions that made them, and publishing to Prolifica. Artifacts run from
 // a server on another port, so their scripts never share Codinger's origin.
 
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event } from '../../../shared/types.ts'
 import { api, artifactIn, artifactsBase, changed, here, hubLabel, setPanel, state, useStore, workspaces } from '../store.ts'
@@ -240,8 +240,9 @@ export function PublishToasts() {
 }
 
 // A small menu in place of a native select: the current choice on a button, the choices below it.
-// short: what the button says when it is chosen (the label by default).
-type Choice<T> = { value: T; label: string; sub?: string; short?: string; star?: boolean }
+// short: what the button says when it is chosen (the label by default). icon: before the label.
+// sep: a line after the choice, between it and the next ones.
+type Choice<T> = { value: T; label: string; sub?: string; short?: string; star?: boolean; icon?: React.ReactNode; sep?: boolean }
 export function Picker<T>({ value, choices, onPick, label, className }: { value: T; choices: Choice<T>[]; onPick(v: T): void; label: string; className?: string }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -262,9 +263,12 @@ export function Picker<T>({ value, choices, onPick, label, className }: { value:
       {open && (
         <div className="menu picker-menu" role="listbox">
           {choices.map((c, i) => (
-            <button key={i} role="option" aria-selected={c.value === value} className={c.value === value ? 'on' : ''} onClick={() => { setOpen(false); onPick(c.value) }}>
-              <span className="picker-main">{c.star && <span className="picker-star"><StarIcon size={11} /></span>}{c.label}</span>{c.sub && <span className="picker-sub">{c.sub}</span>}
-            </button>
+            <Fragment key={i}>
+              <button role="option" aria-selected={c.value === value} className={c.value === value ? 'on' : ''} onClick={() => { setOpen(false); onPick(c.value) }}>
+                <span className="picker-main">{c.star && <span className="picker-star"><StarIcon size={11} /></span>}{c.icon}{c.label}</span>{c.sub && <span className="picker-sub">{c.sub}</span>}
+              </button>
+              {c.sep && i < choices.length - 1 && <div className="picker-sep" role="separator" />}
+            </Fragment>
           ))}
         </div>
       )}
@@ -476,7 +480,7 @@ export function ArtifactsView() {
             </div>
           )}
           {v != null && <VersionBar a={a} v={v} onLatest={() => setV(undefined)} />}
-          <ChatBody a={a} name={a.name} v={v} comment={[commenting, setCommenting]} />
+          <ChatBody a={a} name={a.name} v={v} comment={[commenting, setCommenting]} onV={setV} />
         </div>
       )}
     </div>
@@ -485,13 +489,19 @@ export function ArtifactsView() {
 
 // The page "Open in a new tab" opens (url.ts: artifactWindow): the artifact across the whole
 // window, on Codinger's origin, so its chat can show beside it.
-export function ArtifactWindow({ name, v }: { name: string; v?: number }) {
+// The version menu is in the head of its chat; the address keeps the version that shows.
+export function ArtifactWindow({ name, v: first }: { name: string; v?: number }) {
   const st = useStore()
   const a = st.artifacts.find((x) => x.name === name)
+  const [v, setVersion] = useState(first)
+  const setV = (n?: number) => { setVersion(n); history.replaceState(history.state, '', windowUrl(name, n)) }
+  // Opened on the latest version, the window follows the latest: a new version shows when it comes.
+  useEffect(() => { if (a && v != null && v === a.latest) setV(undefined) }, [!!a])
   useEffect(() => { document.title = a ? (v != null && v !== a.latest ? `${a.title} · v${v}` : a.title) : name }, [a?.title, v])
   return (
     <div className="artifact-window">
-      <ChatBody a={a} name={name} v={v} />
+      {a && v != null && <VersionBar a={a} v={v} onLatest={() => setV(undefined)} />}
+      <ChatBody a={a} name={name} v={v} onV={setV} versions={a && <VersionPicker a={a} v={v} onPick={setV} />} />
     </div>
   )
 }
@@ -502,7 +512,10 @@ export function ArtifactWindow({ name, v }: { name: string; v?: number }) {
 // it has one, they wait for the first message (newChatKey).
 // comment: comment mode, when the page around keeps it and has its own Comment button (the
 // Artifacts page); else the button is in the chat's head.
-function ChatBody({ a, name, v, comment }: { a?: Artifact; name: string; v?: number; comment?: [boolean, (on: boolean) => void] }) {
+// onV: shows another version. When the chat's session makes a new version while an old one shows,
+// the new one shows; a new version from another session shows only the bar (VersionBar).
+// versions: the version menu, in the chat's head (the tab with only the artifact).
+function ChatBody({ a, name, v, comment, onV, versions }: { a?: Artifact; name: string; v?: number; comment?: [boolean, (on: boolean) => void]; onV?(v?: number): void; versions?: React.ReactNode }) {
   const st = useStore()
   const chat = !!a && chatOpen() && !st.share
   const [sid, pick] = useChatSession(name)
@@ -516,6 +529,14 @@ function ChatBody({ a, name, v, comment }: { a?: Artifact; name: string; v?: num
   // With the chat closed, comments stop.
   useEffect(() => { if (!chat) setCommenting(false) }, [chat])
   const key = `${name}@${v ?? ''}`
+  const last = useRef(a?.latest)
+  useEffect(() => {
+    const was = last.current
+    last.current = a?.latest
+    if (!a || !onV || !m || v == null || was == null || a.latest == null || a.latest <= was) return
+    const by = [...a.edits].reverse().find((e) => e.v === a.latest)
+    if (by && here(by.sid) === m.id) onV(undefined)
+  }, [a?.latest])
   return (
     // Where the chat covers the page (a phone), comment mode hides the chat, and the chat button
     // shows it again and stops comment mode (styles.css).
@@ -526,7 +547,7 @@ function ChatBody({ a, name, v, comment }: { a?: Artifact; name: string; v?: num
         {a && !chat && !st.share && <ChatButton onClick={() => setChatOpen(true)} />}
         {chat && commenting && <ChatButton className="back-to-chat" onClick={() => setCommenting(false)} />}
       </div>
-      {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} sid={sid} pick={pick} commenting={commenting} setCommenting={setCommenting} commentButton={!comment} onClose={() => setChatOpen(false)} /></Suspense>}
+      {chat && <Suspense fallback={null}><ArtifactChat a={a} v={v} sid={sid} pick={pick} commenting={commenting} setCommenting={setCommenting} commentButton={!comment} versions={versions} onClose={() => setChatOpen(false)} /></Suspense>}
     </div>
   )
 }
