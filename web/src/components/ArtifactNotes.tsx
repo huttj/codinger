@@ -35,8 +35,11 @@ export const revealArtifactNote = (sid: string, id: string) => dispatchEvent(new
 type Sent = { id: string; anchor: ArtifactAnchor; text: string; images?: ImageRef[] }
 
 // prolifica.chat(text) from the page (shared/chat.ts): the text goes at the end of this session's
-// composer after a blank line (with the newlines already there), for you to read and send, and the chat opens if it does not show (open). It is apart
-// from ArtifactNotes, which is not there while the chat is closed. Only from the artifact server's
+// composer after a blank line (with the newlines already there), for you to read and send, and the
+// chat opens if it does not show (open). With replace (a text the page put there before): while that
+// text is still in the composer, the new text goes in its place, and an empty text takes it out.
+// prolifica.chatQueued(text) (has): whether the composer still has that text. It is apart from
+// ArtifactNotes, which is not there while the chat is closed. Only from the artifact server's
 // origin, so not from a page the frame went on to (a page on Prolifica); the same text twice goes in once.
 // sid: null when the frame shows no artifact or there is no chat.
 export function usePageChat(sid: string | null, frame: React.RefObject<HTMLIFrameElement | null>, open: () => void) {
@@ -53,19 +56,28 @@ export function usePageChat(sid: string | null, frame: React.RefObject<HTMLIFram
       const m = e.data as ChatRequest
       const reply = (r: Omit<ChatReply, 'codinger' | 'id'>) => f.contentWindow?.postMessage({ codinger: 'chat', id: m.id, ...r } satisfies ChatReply, origin)
       const text = typeof m.text === 'string' ? m.text.trim() : ''
-      if (!text || text.length > CHAT_MAX) return reply({ ok: false, error: `The text must have 1 to ${CHAT_MAX} characters` })
+      const old = typeof m.replace === 'string' ? m.replace.trim() : ''
+      const c = composerOf(sid).text
+      if (m.has) return reply({ ok: true, queued: !!text && c.includes(text) })
+      const at = old ? c.indexOf(old) : -1
+      if ((!text && at < 0) || text.length > CHAT_MAX) return reply({ ok: false, error: `The text must have 1 to ${CHAT_MAX} characters` })
+      const session = state.sessions.find((s) => s.id === sid)?.title ?? 'A new session'
+      // In the place of the earlier text. The newlines around it stay.
+      if (at >= 0) {
+        openRef.current()
+        if (text !== old) setComposer(sid, { text: c.slice(0, at) + text + c.slice(at + old.length) })
+        return reply({ ok: true, session, replaced: true })
+      }
       const now = Date.now()
       asked.current = asked.current.filter((t) => now - t < 10_000)
       if (asked.current.length >= 10) return reply({ ok: false, error: 'Too many messages: the page can send 10 in 10 seconds' })
       asked.current.push(now)
       openRef.current()
-      const session = state.sessions.find((s) => s.id === sid)?.title ?? 'A new session'
-      const c = composerOf(sid).text
-      if (c.split('\n').some((l) => l.trim() === text)) return reply({ ok: true, session, duplicate: true })
+      if (c.includes(text) && (text.includes('\n') || c.split('\n').some((l) => l.trim() === text))) return reply({ ok: true, session, duplicate: true })
       // A blank line before the text: the newlines at the end of the composer count, and none go away.
       const ends = (c.match(/\s*$/)![0].match(/\n/g) ?? []).length
       setComposer(sid, { text: c ? `${c}${'\n'.repeat(Math.max(0, 2 - ends))}${text}` : text })
-      reply({ ok: true, session })
+      reply({ ok: true, session, replaced: false })
     }
     addEventListener('message', on)
     return () => removeEventListener('message', on)
