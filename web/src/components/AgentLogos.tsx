@@ -7,14 +7,15 @@ import type { ProviderId } from '../../../shared/providers.ts'
 import { api } from '../store.ts'
 
 // The logo files of this machine, asked for once.
-let custom: Partial<Record<ProviderId, string>> = {}
+type Custom = { logos: Partial<Record<ProviderId, string>>; mono: ProviderId[] }
+let custom: Custom = { logos: {}, mono: [] }
 let asked = false
 const subs = new Set<() => void>()
 function subscribe(f: () => void) {
   subs.add(f)
   if (!asked) {
     asked = true
-    void api<Partial<Record<ProviderId, string>>>('/api/agent-logos', 'GET').then((r) => { custom = r ?? {}; for (const g of subs) g() }).catch(() => {})
+    void api<Custom>('/api/agent-logos', 'GET').then((r) => { if (r?.logos) { custom = { logos: r.logos, mono: r.mono ?? [] }; for (const g of subs) g() } }).catch(() => {})
   }
   return () => { subs.delete(f) }
 }
@@ -42,8 +43,11 @@ const copilot = <>
 const MARKS: Record<ProviderId, React.ReactNode> = { claude, codex: chatgpt, antigravity: gemini, gemini, copilot }
 
 export function AgentLogo({ id, size = 14, className }: { id: ProviderId; size?: number; className?: string }) {
-  const own = useSyncExternalStore(subscribe, () => custom[id])
-  if (own) return <img className={`icon agent-logo${className ? ' ' + className : ''}`} src={own} width={size} height={size} alt="" aria-hidden />
+  const c = useSyncExternalStore(subscribe, () => custom)
+  const own = c.logos[id]
+  // A logo file: as a background in colour mode, as a mask filled with the text colour in
+  // Desaturated mode (html.mono-logos) or when it is black only (styles.css).
+  if (own) return <span className={`icon agent-logo own${c.mono.includes(id) ? ' mono' : ''}${className ? ' ' + className : ''}`} style={{ '--s': `${size}px`, '--logo': `url("${own}")` } as React.CSSProperties} aria-hidden />
   return (
     <svg className={`icon agent-logo${className ? ' ' + className : ''}`} width={size} height={size} viewBox="0 0 16 16" fill="none"
       stroke="currentColor" strokeWidth={id === 'codex' ? 1.2 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>

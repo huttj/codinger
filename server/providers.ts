@@ -200,10 +200,13 @@ const LOGOS = path.join(DATA, 'agent-logos')
 const LOGO_TYPES: Record<string, string> = { '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
 const LOGO_NAMES: Record<string, ProviderId[]> = { claude: ['claude'], chatgpt: ['codex'], codex: ['codex'], gemini: ['gemini', 'antigravity'], antigravity: ['antigravity'], copilot: ['copilot'] }
 
-export function customLogos(): Partial<Record<ProviderId, string>> {
+// mono: the agents whose logo has no colour but black (an SVG): the page draws those in the
+// text colour even in colour mode, so they show on a dark background.
+export function customLogos(): { logos: Partial<Record<ProviderId, string>>; mono: ProviderId[] } {
   const out: Partial<Record<ProviderId, string>> = {}
+  const mono = new Set<ProviderId>()
   let files: string[] = []
-  try { files = fs.readdirSync(LOGOS) } catch { return out }
+  try { files = fs.readdirSync(LOGOS) } catch { return { logos: out, mono: [] } }
   // The more exact name wins: antigravity.svg over gemini.svg for Antigravity.
   for (const f of files.sort((a, b) => (LOGO_NAMES[path.parse(b).name.toLowerCase()]?.length ?? 0) - (LOGO_NAMES[path.parse(a).name.toLowerCase()]?.length ?? 0))) {
     const { name, ext } = path.parse(f)
@@ -212,9 +215,19 @@ export function customLogos(): Partial<Record<ProviderId, string>> {
     try {
       const file = path.join(LOGOS, f)
       if (fs.statSync(file).size > 256_000) continue
-      const url = `data:${type};base64,${fs.readFileSync(file).toString('base64')}`
-      for (const id of ids) out[id] = url
+      const data = fs.readFileSync(file)
+      const url = `data:${type};base64,${data.toString('base64')}`
+      const black = type === 'image/svg+xml' && onlyBlack(data.toString('utf8'))
+      for (const id of ids) { out[id] = url; if (black) mono.add(id); else mono.delete(id) }
     } catch { /* unreadable: skip */ }
   }
-  return out
+  return { logos: out, mono: [...mono] }
+}
+
+// An SVG drawn only in black (or with no colour, which is black): no gradient, no image, and
+// every fill, stroke and stop colour is black, none or currentColor.
+function onlyBlack(svg: string): boolean {
+  if (/<(linearGradient|radialGradient|image|pattern)\b/i.test(svg)) return false
+  const colors = [...svg.matchAll(/(?:fill|stroke|stop-color|color)\s*[=:]\s*["']?\s*([^"';\s>]+)/gi)].map((m) => m[1].toLowerCase())
+  return colors.every((c) => ['none', 'currentcolor', 'black', '#000', '#000000', 'transparent', 'inherit'].includes(c))
 }

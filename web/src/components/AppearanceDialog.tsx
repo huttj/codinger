@@ -112,6 +112,13 @@ export function AppearancePanel() {
           ))}
         </div>
       </div>
+      <div className="appearance-row">
+        <span className="appearance-label">Agent logos</span>
+        <div className="seg" data-pid="appearance-logos">
+          <button className={a.logos !== 'mono' ? 'on' : ''} onClick={() => set({ logos: 'color' })}>Color</button>
+          <button className={a.logos === 'mono' ? 'on' : ''} onClick={() => set({ logos: 'mono' })}>Desaturated</button>
+        </div>
+      </div>
       <div className="appearance-checks">
         <label className="settings-check">
           <input type="checkbox" checked={!!a.compact} onChange={(e) => set({ compact: e.target.checked })} />

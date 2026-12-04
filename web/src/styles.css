@@ -241,9 +241,11 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-sub { display: flex; align-items: center; font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); white-space: nowrap; overflow: hidden; }
 .row-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.row-model { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; }
-.row-model .agent-logo { flex: none; }
-img.agent-logo { object-fit: contain; }
+.row-model { flex: none; display: inline-flex; align-items: baseline; gap: 3px; margin-right: 6px; }
+/* On the baseline, then down by half of what it is taller than the capitals (about .7em), so it centres on them at any text size. */
+.row-model .agent-logo, .row-model .agent-logo.own { flex: none; width: .95em; height: .95em; position: relative; top: .125em; }
+.agent-logo.own { display: inline-block; width: var(--s); height: var(--s); background: var(--logo) center / contain no-repeat; }
+.agent-logo.own.mono, .mono-logos .agent-logo.own { background: currentColor; -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
 .row-sub > .cache-hint { flex: none; white-space: pre; }
 .row-close { visibility: hidden; color: var(--muted); padding: 3px; border-radius: 4px; line-height: 0; }
 .row:hover .row-close { visibility: visible; }
