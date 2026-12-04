@@ -11,6 +11,7 @@ import DOMPurify from 'dompurify'
 import { api, changed, hubLabel, revealEvent, select, state, useStore } from '../store.ts'
 import { marked, timeAgo } from '../util.ts'
 import { shortPath } from './DirPicker.tsx'
+import { confirmDialog } from './ConfirmDialog.tsx'
 import { XIcon } from './Icons.tsx'
 import { AppearancePanel } from './AppearanceDialog.tsx'
 import { StartContext } from './StartContext.tsx'
@@ -70,19 +71,21 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
   }, [sel, tick])
 
   const dirty = tab === 'edit' && !!blame && text !== blame.text
+  const discard = async () => !dirty || await confirmDialog({ title: 'Discard your changes to this file?', action: 'Discard', cancel: 'Keep editing', danger: true })
   // Esc does what the X does: with unsaved edits, it asks first.
-  useEscape(() => { if (!dirty || confirm('Discard your changes?')) onClose() })
+  const close = async () => { if (await discard()) onClose() }
+  useEscape(() => void close())
   const save = async () => {
     setBusy(true)
     try { const b = await api<Blame>(`/api/files?path=${encodeURIComponent(sel)}`, 'PUT', { text }); setBlame(b); setText(b.text); void loadFiles() } finally { setBusy(false) }
   }
-  const pick = (p: string) => { if (dirty && !confirm('Discard your changes to this file?')) return; setSel(p); setTab('read') }
+  const pick = async (p: string) => { if (!await discard()) return; setSel(p); setTab('read') }
   const add = async () => {
     if (!adding.trim()) return
     const { path } = await api<{ path: string }>('/api/files/track', 'POST', { path: adding })
     setAdding('')
     await loadFiles()
-    pick(path)
+    await pick(path)
   }
   const untrack = async (p: string) => {
     await api(`/api/files/track?path=${encodeURIComponent(p)}`, 'DELETE')
@@ -102,7 +105,7 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
       }}>
         <div className="files-head">
           <h2>Settings</h2>
-          <button className="icon-btn" title="Close" onClick={() => { if (!dirty || confirm('Discard your changes?')) onClose() }}><XIcon size={14} /></button>
+          <button className="icon-btn" title="Close" onClick={() => void close()}><XIcon size={14} /></button>
         </div>
         <div className="settings-body">
           <nav className="settings-tabs">

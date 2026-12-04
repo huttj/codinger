@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { DEFAULT_SHARING, WEB, type Grant, type Level, type Sharing } from '../../../shared/sharing.ts'
 import { DEFAULT_HUB, DEFAULT_HUB_ALT, hubHost, isDefaultHub } from '../../../shared/hub.ts'
 import { api, hubLabel, knownMachines, LOCAL, refreshMachines, useStore, workspaces } from '../store.ts'
+import { confirmDialog } from './ConfirmDialog.tsx'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 
@@ -81,7 +82,7 @@ function MachinePanel() {
       </p>
       <Names name={r.name} label={r.label} connected={r.connected} />
       <HubAddress hub={r.hub} onSave={(h) => void call('hub', { hub: h })} />
-      <p><button onClick={() => { if (confirm(`Disconnect ${r.label ?? r.name} from ${hubLabel()}? To connect it again, you approve it again.`)) void call('forget') }}>Disconnect this machine</button></p>
+      <p><button onClick={async () => { if (await confirmDialog({ title: `Disconnect ${r.label ?? r.name} from ${hubLabel()}?`, body: 'To connect it again, you approve it again.', action: 'Disconnect', danger: true })) void call('forget') }}>Disconnect this machine</button></p>
       {others.length > 0 && <>
         <p className="remote-others">Your other machines</p>
         {others.map((m) => (
@@ -133,7 +134,7 @@ function Names({ name, label, connected, removable, fixed }: { name: string; lab
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
   }
   const remove = async () => {
-    if (!confirm(`Remove ${label ?? name} from ${hubLabel()}? It disconnects at once. To connect it again, open Settings → Remote access on that machine and approve it again.`)) return
+    if (!await confirmDialog({ title: `Remove ${label ?? name} from ${hubLabel()}?`, body: 'It disconnects at once. To connect it again, open Settings → Remote access on that machine and approve it again.', action: 'Remove', danger: true })) return
     setErr(null)
     try {
       const path = `/machines/${name}`

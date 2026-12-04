@@ -8,6 +8,7 @@ import { api, select, setComposer, useStore } from '../store.ts'
 import { kTokens, renderMd, timeAgo } from '../util.ts'
 import { moneyLong, usd } from '../cache.ts'
 import { KEEP_WARM } from '../../../shared/notes.ts'
+import { confirmDialog } from './ConfirmDialog.tsx'
 import { XIcon } from './Icons.tsx'
 import { shortPath } from './DirPicker.tsx'
 
@@ -54,7 +55,7 @@ function NotesDialog({ m, onClose }: { m: SessionMeta; onClose: () => void }) {
     try { await api(`/api/sessions/${m.id}/notes`) } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       if (!/expired/.test(msg)) return setErr(msg)
-      if (!confirm(`The prompt cache has expired or is about to. Writing notes now writes all ${kTokens(m.context.used)} tokens to the cache again. Write them anyway?`)) return
+      if (!await confirmDialog({ title: 'Write the notes anyway?', body: `The prompt cache has expired or is about to. Writing notes now writes all ${kTokens(m.context.used)} tokens to the cache again.`, action: 'Write notes' })) return
       try { await api(`/api/sessions/${m.id}/notes`, 'POST', { force: true }) } catch (e2) { setErr(e2 instanceof Error ? e2.message : String(e2)) }
     }
   }

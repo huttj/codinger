@@ -1230,6 +1230,8 @@ label > input[type="checkbox"] { flex: none; margin: 0; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .compact-modal { width: min(420px, 92vw); }
 .compact-modal p { margin: 0; }
+/* A yes or no (ConfirmDialog.tsx) shows over the dialog that asks. */
+.confirm-back { z-index: 70; }
 .compact-cold { color: var(--hot); }
 
 /* Settings: the notes files and their history (SettingsDialog.tsx). */

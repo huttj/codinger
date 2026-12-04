@@ -14,6 +14,7 @@ import { initTooltips } from './tooltip.ts'
 import { initPeek } from './peek.ts'
 import { artifactWindow, closeLinkedNew, initUrl, linkedNew } from './url.ts'
 import { NewSession } from './components/NewSession.tsx'
+import { ConfirmDialog } from './components/ConfirmDialog.tsx'
 import { Lightbox } from './components/Lightbox.tsx'
 import { Palette } from './components/Palette.tsx'
 import { PhoneSetup } from './components/PhoneSetup.tsx'
@@ -56,6 +57,7 @@ function App() {
         <SignIn />
         <ArtifactWindow name={artifactWindow.name} v={artifactWindow.v} />
       </main>
+      <ConfirmDialog />
       <div className="toasts">
         <Offline />
         {st.error && <div className="toast" onClick={() => { state.error = null; changed() }}>{st.error}</div>}
@@ -88,6 +90,7 @@ function App() {
       {linkedNew && st.loaded && <NewSession cwd={linkedNew.cwd} title={linkedNew.title} prompt={linkedNew.prompt} onClose={closeLinkedNew} />}
       <Palette />
       {st.lightbox && <Lightbox src={st.lightbox} onClose={() => { state.lightbox = null; changed() }} />}
+      <ConfirmDialog />
       {/* Notices stack in the bottom left corner. */}
       <div className="toasts">
         <Offline />

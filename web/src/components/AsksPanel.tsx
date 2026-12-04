@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import { api, currentMachine, globalId, select } from '../store.ts'
+import { confirmDialog } from './ConfirmDialog.tsx'
 import { XIcon } from './Icons.tsx'
 
 type Schedule = { id: string; sid: string; title?: string; question: string; time: string; days?: string[]; then?: string; last?: string }
@@ -21,7 +22,7 @@ export function AsksPanel({ onClose }: { onClose(): void }) {
   const load = () => api<Reply>('/api/asks', 'GET', undefined, m).then(setR).catch((e) => setErr(e instanceof Error ? e.message : String(e)))
   useEffect(() => { void load() }, [m])
   const cancel = async (s: Schedule) => {
-    if (!confirm(`Cancel the daily ask "${s.question}"?`)) return
+    if (!await confirmDialog({ title: 'Cancel this daily ask?', body: s.question, action: 'Cancel the ask', cancel: 'Keep it', danger: true })) return
     try { await api(`/api/asks/${s.id}`, 'DELETE', undefined, m); await load() } catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
   }
   const session = (sid: string, title?: string) => <button className="link" onClick={() => { onClose(); select(globalId(m, sid)) }}>{title ?? sid}</button>
