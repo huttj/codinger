@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
 import { addDraft, api, draftsOf, media, removeDraft, rewind, select, sendAsksOf, state, uid, useStore, here } from '../store.ts'
-import { HoldCard, HoldDone, heldIdOf } from './HoldCard.tsx'
+import { HoldCard, HoldDone, ReadDone, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, setHighlights } from '../anchoring.ts'
 import { holdKeyboard, kTokens, renderInline, renderMd, renderText } from '../util.ts'
@@ -423,8 +423,9 @@ function items(events: Event[], f: Folded, steps: Set<string>): Item[] {
     if (isTaskEnd(e)) continue
     switch (e.t) {
       case 'assistant':
-        // Messages to other sessions stay in view, out of the folded activity.
-        e.blocks.forEach((b, i) => out.push({ key: `${e.seq}.${i}`, e, block: b, i, activity: b.type === 'tool_use' ? !MAIL_TOOL[b.name] && b.name !== SHOW_ARTIFACT && b.name !== SHOW_FILE : b.type !== 'text' || steps.has(`${e.seq}.${i}`) }))
+        // Messages to other sessions stay in view, out of the folded activity. So does a read of
+        // another session that waited for your OK (its block, then your answer).
+        e.blocks.forEach((b, i) => out.push({ key: `${e.seq}.${i}`, e, block: b, i, activity: b.type === 'tool_use' ? !MAIL_TOOL[b.name] && b.name !== SHOW_ARTIFACT && b.name !== SHOW_FILE && !(b.name === READ_SESSION && heldIdOf(f.results.get(b.id)?.text)) : b.type !== 'text' || steps.has(`${e.seq}.${i}`) }))
         break
       case 'permission': {
         const resolved = f.resolved.has(e.requestId)
@@ -609,7 +610,7 @@ function BlockView({ sid, b, msg, f, synthetic }: { sid: string; b: Block; msg: 
   // What an agent shows you (an image, a video, a file): in view, under its line.
   if (b.name === SHOW_FILE && !perm) return <MediaLine sid={sid} b={b} result={f.results.get(b.id)} />
   // A message that waited for your OK: a block, with Send and Do not send, then what became of it.
-  const held = b.name === 'mcp__codinger__send_message' && !state.share ? heldIdOf(f.results.get(b.id)?.text) : undefined
+  const held = (b.name === 'mcp__codinger__send_message' || b.name === READ_SESSION) && !state.share ? heldIdOf(f.results.get(b.id)?.text) : undefined
   if (held) return <HeldLine sid={sid} id={held} b={b} result={f.results.get(b.id)} />
   return <ToolCall b={b} result={f.results.get(b.id)} resolution={perm ? f.resolved.get(perm.requestId) : undefined} />
 }
@@ -902,6 +903,7 @@ function ToolCall({ b, result, resolution }: { b: Extract<Block, { type: 'tool_u
 }
 
 // The agent's messages to other sessions, and the sessions it started, in Codinger's colour.
+const READ_SESSION = 'mcp__codinger__read_session'
 const MAIL_TOOL: Record<string, string> = {
   mcp__codinger__send_message: 'Message', mcp__codinger__reply: 'Reply', mcp__codinger__spawn_session: 'New session', mcp__codinger__stop_session: 'Stop',
 }
@@ -934,13 +936,15 @@ function MailTool({ b, result }: { b: Extract<Block, { type: 'tool_use' }>; resu
   )
 }
 
-// A send_message call whose message waited for your OK: the block while it waits; after
-// your answer, the same block as sent or not sent. Without either (an older log), the plain line.
+// A send_message call whose message waited for your OK, or a read_session call whose read
+// waited: the block while it waits; after your answer, the same block as sent or not sent.
+// Without either (an older log), the plain line.
 function HeldLine({ sid, id, b, result }: { sid: string; id: string; b: Extract<Block, { type: 'tool_use' }>; result?: Extract<Event, { t: 'tool_result' }> }) {
   const { sessions } = useStore()
   const ask = sendAsksOf(sessions, sid).find((a) => a.mail.id === id)
   if (ask) return <HoldCard to={ask.to} x={ask.mail} />
   const sent = sessions.find((s) => s.id === sid)?.sendAnswers?.[id]
+  if (sent != null && b.name === READ_SESSION) return <ReadDone to={String(b.input?.id ?? '')} turns={Number(b.input?.turns) || 1} maxChars={Math.min(Number(b.input?.max_chars) || 3000, 20000)} allowed={sent} />
   if (sent != null) return <HoldDone to={String(b.input?.to ?? '')} text={String(b.input?.message ?? '')} sent={sent} />
   return <MailTool b={b} result={result} />
 }

@@ -6,8 +6,9 @@ import { cacheOf, moneyLong } from '../cache.ts'
 import { CheckIcon, MailIcon, XIcon } from './Icons.tsx'
 
 // A message this session wants to send that waits for your yes or no (server/mail.ts, post()):
-// the receiver is archived, in another workspace, or has an expired cache. It shows as a block
-// in the sender's transcript, where the agent sent it, and only there.
+// the receiver is archived, in another workspace, or has an expired cache. Or a read of a session
+// in another workspace (read_session). It shows as a block in the sender's transcript, where the
+// agent sent it, and only there.
 
 // The id of a held message, from the result of the send_message call that sent it.
 export const heldIdOf = (text = '') => /^Held for the user's OK as `([^`]+)`/.exec(text)?.[1]
@@ -18,6 +19,11 @@ const reasonOf = (to: SessionMeta, x: Mail) =>
 // The block for a message that waits. A yes sends it (and takes an archived receiver out of
 // the archive); a no tells this session that the message did not go.
 export function HoldCard({ to, x }: { to: SessionMeta; x: Mail }) {
+  if (x.read) return <ReadAsk to={to} x={x} />
+  return <MessageHold to={to} x={x} />
+}
+
+function MessageHold({ to, x }: { to: SessionMeta; x: Mail }) {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const cache = cacheOf(to, Date.now())
@@ -55,6 +61,53 @@ export function HoldDone({ to, text, sent }: { to: string; text: string; sent: b
         <span className={`hold-state ${sent ? 'ok' : 'muted'}`}>{sent ? <><CheckIcon size={12} /> Sent</> : <><XIcon size={12} /> Not sent</>}</span>
       </div>
       {text && <div className={`mail-text${open ? '' : ' clamp'}`} onClick={() => setOpen(!open)}>{text}</div>}
+    </div>
+  )
+}
+
+// A read of a session in another workspace (read_session) that waits for your OK. It is not a
+// message: it shows as a permission block in the session that asks, where the agent called
+// read_session, and only there. Allow sends the last turns to this session in a message; Deny
+// tells it no. After your answer the block stays, with the answer, as the record of the request.
+export function ReadAsk({ to, x }: { to: SessionMeta; x: Mail }) {
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const decide = async (send: boolean) => {
+    setBusy(true)
+    try { await api(`/api/sessions/${to.id}/mail/${x.id}`, 'POST', { send, note }) } finally { setBusy(false) }
+  }
+  return (
+    <ReadBlock target={to} title={x.title} turns={x.read?.turns} maxChars={x.read?.maxChars}>
+      <div className="perm-actions">
+        <button className="primary" disabled={busy} onClick={() => decide(true)}>Allow</button>
+        <input placeholder="Note" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void decide(false) }} />
+        <button className="danger" disabled={busy} onClick={() => decide(false)}>Deny</button>
+      </div>
+    </ReadBlock>
+  )
+}
+
+// The same block after your answer.
+export function ReadDone({ to, turns, maxChars, allowed }: { to: string; turns?: number; maxChars?: number; allowed: boolean }) {
+  const { sessions } = useStore()
+  const target = sessions.find((s) => s.id === here(to))
+  return (
+    <ReadBlock target={target} title={to} turns={turns} maxChars={maxChars} done={allowed ? 'ok' : 'no'}>
+      <div className={`hold-state ${allowed ? 'ok' : 'muted'}`}>{allowed ? <><CheckIcon size={12} /> Allowed: this session got them in a message.</> : <><XIcon size={12} /> Denied</>}</div>
+    </ReadBlock>
+  )
+}
+
+function ReadBlock({ target, title, turns = 1, maxChars = 3000, done, children }: { target?: SessionMeta; title: string; turns?: number; maxChars?: number; done?: 'ok' | 'no'; children: React.ReactNode }) {
+  const ws = target ? workspaces().find((w) => w.id === wsOf(target))?.name : undefined
+  const what = turns === 1 ? 'the last turn' : `the last ${turns} turns`
+  // A link, not a button: a button cannot break across lines, and a long title must wrap with the text.
+  const name = <b>“{target ? <a href={`?s=${target.id}`} onClick={(e) => { e.preventDefault(); select(target.id) }}>{target.title}</a> : title}”</b>
+  return (
+    <div className={`perm read-ask${done ? ` answered ${done}` : ''}`} data-pid="read-ask">
+      <div className="perm-head">This session {done ? 'asked' : 'wants'} to read {what} of the session {name}{ws ? <> in the workspace <b>{ws}</b></> : null}.</div>
+      <div className="read-ask-sub">Up to {maxChars.toLocaleString()} characters.{done ? '' : ' After Allow, this session gets them in a message.'}</div>
+      {children}
     </div>
   )
 }

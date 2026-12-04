@@ -107,9 +107,12 @@ export type MailFilter = { mode: 'any' | 'only' | 'none'; ids?: string[] }
 // message, with your answer. step: from a child to its parent, it waits for the
 // child's next tool call or the end of its turn; endTurn: the child's turn ended after it.
 // cross: held because the sender is in another workspace; your OK lets it go.
+// read: not a message but the sender's request to read this session's last turns (read_session
+// from another workspace). It never goes in here: your yes sends the transcript to the sender.
 export type Mail = {
   id: string; from: string; title: string; text: string; ts: number
   replyTo?: { id: string; text: string }; idle?: boolean; held?: boolean; reopens?: boolean; cross?: boolean; cold?: boolean; decided?: boolean; step?: boolean; endTurn?: boolean
+  read?: { turns: number; maxChars: number }
 }
 
 // Autopilot (server/autopilot.ts): after each turn Codinger tells Claude to go on, until the

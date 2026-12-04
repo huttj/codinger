@@ -233,6 +233,19 @@ function answered(m: Mail, sent: boolean) {
 export function release(s: Session, id: string, send: boolean, note = '') {
   const m = s.meta.mail?.find((x) => x.id === id)
   if (!m) throw new Error('No such message')
+  // A request to read this session: it never goes in here. A yes sends the transcript to the reader.
+  if (m.read) {
+    answered(m, send)
+    s.meta.mail = s.meta.mail!.filter((x) => x !== m)
+    ctx.changed()
+    const reader = ctx.sessions.get(m.from), words = note.trim()
+    if (!reader || reader.meta.archived) return
+    const said = send
+      ? `The user said yes to your read \`${m.id}\` of "${s.meta.title}". Its last turns:\n\n${s.digest(m.read.maxChars, m.read.turns)}`
+      : `The user said no to your read \`${m.id}\` of "${s.meta.title}". Do not ask again unless the user asks.`
+    post(reader, { from: s.meta.id, title: s.meta.title, text: words ? `${said}\n\nThe user's note: ${words}` : said, decided: true })
+    return
+  }
   const asked = m.reopens || m.cross || m.cold
   if (asked) answered(m, send)
   if (send) {
@@ -346,14 +359,22 @@ export function mailTools(id: string): Tool[] {
     },
     {
       name: 'read_session',
-      description: "Read a condensed transcript of the last turns of another session: any session in your workspace, your parent, or your children (and their children) in any workspace. Costs context: keep max_chars small.",
+      description: "Read a condensed transcript of the last turns of another session: any session in your workspace, your parent, or your children (and their children) in any workspace. A read of another session in another workspace waits for the user's OK, and the transcript then comes to you in a message. Costs context: keep max_chars small.",
       inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, turns: { type: 'number', description: 'Turns to go back (default 1)' }, max_chars: { type: 'number', description: 'Default 3000' } } },
       run: ({ id: target, turns, max_chars }) => {
         const s = session(target)
-        // The same reach as a message that needs no OK: a session in another workspace is
-        // closed to you, except your parent and your descendants.
-        if (apart(me().meta, s.meta) && !isAncestor(id, s.meta)) throw new Error(`"${s.meta.title}" is in another workspace ("${ctx.workspace(s.meta).name}"). You can read only the sessions in your workspace, your parent, and your children and their children. To ask it for what you need, use send_message: that waits for the user's OK.`)
-        return s.digest(Math.min(Number(max_chars) || 3000, 20000), Number(turns) || 1)
+        const read = { turns: Number(turns) || 1, maxChars: Math.min(Number(max_chars) || 3000, 20000) }
+        // The same reach as a message: in another workspace, except your parent and your
+        // descendants, the read waits for the user's OK, as a held request in the other session.
+        if (!apart(me().meta, s.meta) || isAncestor(id, s.meta)) return s.digest(read.maxChars, read.turns)
+        const ws = ctx.workspace(s.meta).name
+        const waiting = s.meta.mail?.find((m) => m.read && m.from === id)
+        if (waiting) return `Held for the user's OK as \`${waiting.id}\`: you already asked to read "${s.meta.title}". Do not ask again: go on with other work.`
+        const mail: Mail = { id: `m${randomUUID().slice(0, 7)}`, ts: Date.now(), from: id, title: me().meta.title, text: `Read the last ${read.turns === 1 ? 'turn' : `${read.turns} turns`}, up to ${read.maxChars} characters.`, read, held: true, cross: true }
+        s.meta.mail = [...s.meta.mail ?? [], mail]
+        ctx.changed()
+        void ctx.push({ title: me().meta.title, body: `Asks to read "${excerpt(s.meta.title, 40)}" in workspace ${ws}`, session: id })
+        return `Held for the user's OK as \`${mail.id}\`: "${s.meta.title}" is in another workspace ("${ws}"). The user sees your request in your session and says yes or no. Do not ask again, and do not wait for the answer: go on with other work. After a yes, you get the transcript in a message. After a no, you get a message that says so.`
       },
     },
     {

@@ -1970,3 +1970,10 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .sharing-ws-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .sharing-ws-name svg { flex: none; color: var(--muted); }
 .sharing .sharing-caller label.toggle { margin: 8px 0 0; }
+/* A read of a session in another workspace that waits for your OK (HoldCard.tsx, ReadAsk). */
+.read-ask .perm-head a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+.read-ask-sub { font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); }
+.read-ask .hold-state { margin-top: 6px; font-size: calc(12.5px * var(--fs, 1)); }
+.read-ask.answered { border-color: var(--line); background: none; }
+.read-ask.answered.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.read-ask.answered .perm-head { color: var(--muted); }

@@ -343,13 +343,16 @@ function Mailbox({ m }: { m: SessionMeta }) {
     document.addEventListener('keydown', esc)
     return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc) }
   }, [open])
-  if (!m.mail?.length) return null
+  // A request to read this session is not a message: it shows as a permission block in the
+  // session that asks (ReadAsk), not here.
+  const mail = (m.mail ?? []).filter((y) => !y.read)
+  if (!mail.length) return null
   const name = (x: Mail) => sessions.find((s) => s.id === globalId(machineOf(m.id), x.from))?.title ?? x.title
   const act = (id: string, send: boolean) => { setOpen(null); void api(`/api/sessions/${m.id}/mail/${id}`, 'POST', { send }) }
-  const x = m.mail.find((y) => y.id === open)
+  const x = mail.find((y) => y.id === open)
   return (
     <span className="mail-pills" ref={ref}>
-      {m.mail.map((y) => (
+      {mail.map((y) => (
         <button key={y.id} className={`chip mail-pill${y.held ? ' held' : ''}${y.id === open ? ' on' : ''}`} onClick={() => setOpen(y.id === open ? null : y.id)}>
           <MailIcon size={12} /><span className="mail-pill-name">{y.idle ? `${name(y)} is idle` : name(y)}</span>
         </button>
