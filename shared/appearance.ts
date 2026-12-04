@@ -22,9 +22,10 @@ export type Appearance = {
   textSize?: keyof typeof TEXT_SIZES
   compact?: boolean         // one-line rows in the sidebar
   calm?: boolean            // critters keep still
-  // Logo files you added for the agents (~/.codinger/agent-logos/): in their own colours, 'mono' in the
-  // text colour, or 'off': Codinger's own marks.
-  logos?: 'color' | 'mono' | 'off'
+  // 'off': Codinger's own marks even where logo files exist (~/.codinger/agent-logos/).
+  logos?: 'off'
+  // The agents' marks and logos in the text colour, not their own colours.
+  grayLogos?: boolean
 }
 
 export const DEFAULT_APPEARANCE: Appearance = { theme: 'system', accent: 'teal', surface: 'warm' }
@@ -46,7 +47,9 @@ export function cleanAppearance(x: unknown): Appearance {
     ...(textSize !== 'medium' ? { textSize } : {}),
     ...(a.compact === true ? { compact: true } : {}),
     ...(a.calm === true ? { calm: true } : {}),
-    ...(a.logos === 'mono' || a.logos === 'off' ? { logos: a.logos } : {}),
+    ...(a.logos === 'off' ? { logos: 'off' as const } : {}),
+    // 'mono' was the old way to say grayLogos.
+    ...(a.grayLogos === true || a.logos === 'mono' ? { grayLogos: true } : {}),
   }
 }
 

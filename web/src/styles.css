@@ -246,6 +246,9 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 /* On the baseline, then down by half of what it is taller than the capitals (about .7em), so it centres on them at any text size. */
 /* Whole pixels, so every row rounds the same way. */
 .row-model .agent-logo, .row-model .agent-logo.own { flex: none; width: round(.95em, 1px); height: round(.95em, 1px); position: relative; top: round(.125em, 1px); }
+.agent-logo.mark { color: var(--mark, currentColor); }
+/* Color logos off, or on a selected button (accent fill): the text colour. */
+.mono-logos .agent-logo.mark, .seg button.on .agent-logo.mark { color: inherit; --gem: currentColor; }
 .agent-logo.own { display: inline-block; width: var(--s); height: var(--s); background: var(--logo) center / contain no-repeat; }
 .agent-logo.own.mono, .mono-logos .agent-logo.own { background: currentColor; -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
 .row-sub > .cache-hint { flex: none; white-space: pre; }
@@ -1349,9 +1352,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .row-artifacts { color: var(--muted); }
 .row-spend { color: var(--muted); }
 .tip { position: fixed; z-index: 100; max-width: min(380px, 90vw); padding: 7px 10px; border-radius: 8px; background: light-dark(var(--card), var(--text)); color: light-dark(var(--text), var(--bg)); border: 1px solid light-dark(var(--line), transparent); font-size: calc(12.5px * var(--fs, 1)); line-height: 1.4; white-space: pre-line; pointer-events: none; opacity: 0; transition: opacity .1s; box-shadow: 0 4px 16px light-dark(rgba(0, 0, 0, .12), rgba(0, 0, 0, .25)); }
-.appearance-row:has([data-pid="appearance-logos"]), .appearance-row:has(.appearance-hint) { flex-wrap: wrap; row-gap: 6px; }
+.appearance-row:has([data-pid="appearance-logos"]) { flex-wrap: wrap; row-gap: 6px; }
 .appearance-row .link.danger { color: var(--bad); font-size: calc(12.5px * var(--fs, 1)); }
-.appearance-hint { flex: 1; min-width: 200px; font-size: calc(12.5px * var(--fs, 1)); }
 .tip.on { opacity: 1; }
 .emoji-peek { position: fixed; z-index: 101; display: flex; align-items: center; justify-content: center; min-width: calc(1em + 12px); min-height: calc(1em + 12px); padding: 6px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0, 0, 0, .2); font-size: 40px; line-height: 1; pointer-events: none; opacity: 0; }
 .emoji-peek.on { opacity: 1; }

@@ -329,7 +329,8 @@ function expectModel(model: string | null | undefined): string | null {
   const known = resolveModel(model)
   if (known?.includes('-')) return known
   if (model) return model
-  return [...sessions.values()].map((s) => s.meta).filter((m) => m.model?.includes('-')).sort((a, b) => b.createdAt - a.createdAt)[0]?.model ?? null
+  // Claude Code sessions only: another agent's model says nothing about Claude's default.
+  return [...sessions.values()].map((s) => s.meta).filter((m) => !m.provider && m.model?.includes('-')).sort((a, b) => b.createdAt - a.createdAt)[0]?.model ?? null
 }
 
 function newMeta(o: Partial<SessionMeta> & { cwd: string; title: string }): SessionMeta {

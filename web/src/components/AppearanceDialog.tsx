@@ -59,12 +59,12 @@ export function AppearanceDialog({ welcome, onClose }: { welcome?: boolean; onCl
   )
 }
 
-// Logo files you added for the agents (~/.codinger/agent-logos/): off, in colour or desaturated,
-// and a button that deletes them. With none, where to put them.
+// Shown only while logo files exist in ~/.codinger/agent-logos/ (see AgentLogos.tsx): use them or
+// Codinger's marks, and delete them after a confirm. With none, nothing here says they can exist.
 function LogoRow({ a }: { a: Appearance }) {
   const { logos } = useCustomLogos()
   const n = new Set(Object.values(logos)).size
-  const pick = a.logos ?? 'color'
+  if (!n) return null
   const remove = async () => {
     if (!await confirmDialog({ title: 'Remove the brand logos?', body: `Codinger deletes the ${n === 1 ? 'logo file' : `${n} logo files`} in ~/.codinger/agent-logos/ and shows its own marks again.`, action: 'Remove', danger: true })) return
     await removeCustomLogos()
@@ -72,14 +72,11 @@ function LogoRow({ a }: { a: Appearance }) {
   return (
     <div className="appearance-row">
       <span className="appearance-label">Logos</span>
-      {n ? <>
-        <div className="seg" data-pid="appearance-logos">
-          <button className={pick === 'off' ? 'on' : ''} onClick={() => setAppearance({ logos: 'off' })}>Codinger marks</button>
-          <button className={pick === 'color' ? 'on' : ''} onClick={() => setAppearance({ logos: 'color' })}>Brand, color</button>
-          <button className={pick === 'mono' ? 'on' : ''} onClick={() => setAppearance({ logos: 'mono' })}>Brand, desaturated</button>
-        </div>
-        <button className="link danger" data-pid="appearance-logos-remove" onClick={() => void remove()}>Remove logo files</button>
-      </> : <span className="muted appearance-hint">Codinger's own marks. To show brand logos, put files named claude, chatgpt, gemini or copilot (.svg, .png, .jpg or .webp) in <code>~/.codinger/agent-logos/</code>.</span>}
+      <div className="seg" data-pid="appearance-logos">
+        <button className={a.logos === 'off' ? 'on' : ''} onClick={() => setAppearance({ logos: 'off' })}>Codinger marks</button>
+        <button className={a.logos !== 'off' ? 'on' : ''} onClick={() => setAppearance({ logos: undefined })}>Brand logos</button>
+      </div>
+      <button className="link danger" data-pid="appearance-logos-remove" onClick={() => void remove()}>Remove logo files</button>
     </div>
   )
 }
@@ -144,6 +141,10 @@ export function AppearancePanel() {
         <label className="settings-check">
           <input type="checkbox" checked={!!a.compact} onChange={(e) => set({ compact: e.target.checked })} />
           Compact sidebar
+        </label>
+        <label className="settings-check" data-pid="appearance-color-logos">
+          <input type="checkbox" checked={!a.grayLogos} onChange={(e) => set({ grayLogos: !e.target.checked })} />
+          Color logos
         </label>
         <label className="settings-check">
           <input type="checkbox" checked={!!a.calm} onChange={(e) => set({ calm: e.target.checked })} />

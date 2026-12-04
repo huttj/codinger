@@ -32,7 +32,7 @@ export function applyAppearance(a: Appearance | undefined) {
     root.style.removeProperty('--on-accent')
   }
   root.classList.toggle('calm', !!x.calm)
-  root.classList.toggle('mono-logos', x.logos === 'mono')
+  root.classList.toggle('mono-logos', !!x.grayLogos)
   root.classList.toggle('compact-side', !!x.compact)
   if (a) localStorage.setItem('codinger.appearance', JSON.stringify(x))
 }
