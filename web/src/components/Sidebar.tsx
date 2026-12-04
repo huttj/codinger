@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { AgentLogo } from './AgentLogos.tsx'
 import { modelLabel } from '../../../shared/models.ts'
-import type { SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
+import type { AgentLimits, SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
+import { PROVIDER_NAMES, type ProviderId } from '../../../shared/providers.ts'
 import { artifactIn } from '../store.ts'
 import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, hubLabel, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf, hasRemotes, remoteOn, setRemoteOn } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
@@ -354,6 +355,14 @@ export function Sidebar({ width }: { width: number }) {
               {u.sevenDay != null && <span className={level(u.sevenDay)}>7d {limitLabel(u.sevenDay, u.rate?.sevenDay, st.money)}</span>}
             </div>
           )}
+          {/* Other agents' plan limits, as their CLIs reported them in the last 8 days (server/agentusage.ts):
+              the more used of the two, for room; the tooltip has both. */}
+          {Object.entries(u.agents ?? {}).filter(([, l]) => l && Date.now() - l.at < 8 * 86_400_000 && (l.fiveHour != null || l.sevenDay != null)).map(([id, l]) => (
+            <div key={id} className="usage agent-usage" data-tip={agentLimitsTip(id as ProviderId, l!)}>
+              <AgentLogo id={id as ProviderId} size={11} />
+              {(() => { const x = Math.max(l!.fiveHour ?? 0, l!.sevenDay ?? 0); return <span className={level(x)}>{Math.round(x * 100)}%</span> })()}
+            </div>
+          ))}
         </div>
         {st.artifacts.length > 0 && <button className={`link side-artifacts${st.page === 'artifacts' ? ' on' : ''}`} title={`Artifacts: ${st.artifacts.filter((a) => artifactIn(a)).length}`} onClick={() => { state.page = state.page === 'artifacts' ? null : 'artifacts'; state.sideOpen = false; changed() }}><ArtifactIcon size={14} /></button>}
         {st.tasks.length > 0 && (() => {
@@ -897,6 +906,17 @@ function dollars(x: number): string {
   if (x >= 1000) return `$${+(x / 1000).toPrecision(2)}k`
   if (x >= 10) return `$${Math.round(x)}`
   return `$${+x.toPrecision(2)}`
+}
+
+function agentLimitsTip(id: ProviderId, l: AgentLimits) {
+  const n = PROVIDER_NAMES[id]
+  const when = (t?: number) => t ? `, until ${new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''
+  return [
+    `${n.name}${l.plan ? ` (${l.plan} plan)` : ''}, as ${n.cli} reported it ${new Date(l.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.`,
+    l.fiveHour != null ? `5-hour limit: ${Math.round(l.fiveHour * 100)}% used${when(l.resets?.fiveHour)}.` : '',
+    l.sevenDay != null ? `Weekly limit: ${Math.round(l.sevenDay * 100)}% used${when(l.resets?.sevenDay)}.` : '',
+    'The footer shows the more used of the two. It counts all use of the account, also outside Codinger.',
+  ].filter(Boolean).join('\n')
 }
 
 function limitsTip(u: Usage) {

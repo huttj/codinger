@@ -35,6 +35,7 @@ import { DEFAULT_CACHE_GUARD, cacheLeft, knownTtl } from '../shared/cache.ts'
 import { AGENTS_FILE, agentsPrompt, readAgentsMd, writeAgentsMd } from './agentsmd.ts'
 import { handleMcp, type Tool } from './mcp.ts'
 import { spendSince, spendText } from './spend.ts'
+import { agentLimits, agentSpendText, forgetTokens, tokensSince, watchLimits } from './agentusage.ts'
 import { backfillSubagentSpend } from './subspend.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { answered, askTools, asksReply, cancelAsk, forgetAsks, startAsks } from './asks.ts'
@@ -88,7 +89,16 @@ meter.poll()
 setInterval(meter.poll, 60_000).unref()
 costs.start()
 usageLedger.start()
-let usage: Usage = { ...meter.last(), rate: costs.bestRate(), noFiveHour: meter.noFiveHour() }
+let usage: Usage = { ...meter.last(), rate: costs.bestRate(), noFiveHour: meter.noFiveHour(), agents: agentLimits() }
+// Other agents' plan limits (server/agentusage.ts) go out with Claude's.
+watchLimits(() => { usage = { ...usage, agents: agentLimits() }; broadcast({ type: 'usage', usage }) })
+// The limits a session's spend counts against: its own agent's. Those have no dollar rate.
+const usageFor = (m: SessionMeta): Usage => {
+  const p = providerOf(m)
+  if (p === 'claude') return usage
+  const l = agentLimits()[p]
+  return { fiveHour: l?.fiveHour, sevenDay: l?.sevenDay }
+}
 // Each page's socket, with who it is: this machine's own page, or a caller through web.codinger.app,
 // who gets only what this machine shares with it (server/sharing.ts).
 const sockets = new Map<WebSocket, Who>()
@@ -271,7 +281,7 @@ const hooks: Hooks = {
   delta: (s, text, reset) => broadcast({ type: 'delta', sessionId: s.meta.id, text, reset }),
   authFailed: () => authNeeded(),
   truncate: (s, seq) => { broadcast({ type: 'truncate', sessionId: s.meta.id, seq }); metaChanged() },
-  usage: (u) => { meter.limit(u); costs.limit(u); usage = { ...u, rate: costs.bestRate(), noFiveHour: meter.noFiveHour() }; broadcast({ type: 'usage', usage }) },
+  usage: (u) => { meter.limit(u); costs.limit(u); usage = { ...u, rate: costs.bestRate(), noFiveHour: meter.noFiveHour(), agents: agentLimits() }; broadcast({ type: 'usage', usage }) },
   commands: (s, list) => {
     commands.set(s.meta.id, list)
     if (providerOf(s.meta) !== 'claude') otherCommands[providerOf(s.meta)] = list
@@ -284,8 +294,7 @@ const hooks: Hooks = {
 // with (Session.promptFile), so nothing here may change with the session's own state.
 function promptOf(meta: SessionMeta): string {
   const claude = providerOf(meta) === 'claude'
-  // Estimates need the spend of a session, which Codinger reads only from Claude Code's transcripts yet.
-  const p = WORKER_PROMPT + (settings.estimates !== false && claude ? estimatesPrompt() : '') + lookPrompt() + titlePrompt() + mcpPrompt(meta) + artifactsPrompt()
+  const p = WORKER_PROMPT + (settings.estimates !== false ? estimatesPrompt() : '') + lookPrompt() + titlePrompt() + mcpPrompt(meta) + artifactsPrompt()
     + (settings.notes !== false ? workerNotesPrompt(notesFile(meta.id)) : '') + agentsPrompt()
   return claude ? p : forAgent(p, PROVIDER_NAMES[providerOf(meta)].cli)
 }
@@ -604,8 +613,8 @@ function autopilotTurn(s: Session, error: boolean, boot = false) {
   if (!ap || ap.ended || busy(s) || s.meta.archived) return
   if (s.backgroundWork || allTasks().some((t) => t.sid === s.meta.id && !t.ended && t.notify !== 'next')) return
   // At a start, the turn before was judged by the last server.
-  ap.used = usedOf(ap, s.meta, usage)
-  const why = boot ? (ap.used >= ap.budget ? 'the budget is spent' : null) : verdict(ap, s.meta, s.getEvents(), usage, error)
+  ap.used = usedOf(ap, s.meta, usageFor(s.meta))
+  const why = boot ? (ap.used >= ap.budget ? 'the budget is spent' : null) : verdict(ap, s.meta, s.getEvents(), usageFor(s.meta), error)
   if (why) return endAutopilot(s, why)
   goOn(s)
 }
@@ -623,7 +632,7 @@ function goOn(s: Session) {
 function endAutopilot(s: Session, reason: string) {
   const ap = s.meta.autopilot
   if (!ap || ap.ended) return
-  ap.used = usedOf(ap, s.meta, usage)
+  ap.used = usedOf(ap, s.meta, usageFor(s.meta))
   ap.ended = { reason, at: Date.now() }
   s.notice(`Autopilot ended: ${reason}. It used ${amount(ap.unit, ap.used)} of ${amount(ap.unit, ap.budget)} in ${ap.turns} ${ap.turns === 1 ? 'turn' : 'turns'}.`)
   s.markUnread()
@@ -990,6 +999,8 @@ function spendTool(id: string): Tool {
       const s = get(id), now = Date.now()
       const since = Number(args?.since) || undefined
       const found = settings.estimates !== false ? `\n\n${estimatesFound()}` : ''
+      const p = providerOf(s.meta)
+      if (p !== 'claude') return agentSpendText(tokensSince(s.meta.id, since), { id: p, cli: PROVIDER_NAMES[p].cli, plan: PROVIDER_NAMES[p].name, since, now }) + found
       if (!s.meta.claudeSessionId) return `This session has made no API calls yet.${found}`
       return spendText(await spendSince(s.meta.claudeSessionId, since), { since, now, usage }) + found
     },
@@ -1551,6 +1562,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     forgetAsks(id)
     forgetIcon(id)
     deleteEvents(id)
+    forgetTokens(id)
     metaChanged()
     return send(res, 200, { ok: true })
   }
@@ -1729,7 +1741,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       // Start, or start again with a new goal and budget. A session between turns goes on now.
       if (s.meta.kind !== 'worker') throw new HttpError(400, 'Only a worker session can run on autopilot')
       if (!String(body.goal ?? '').trim() && !s.getEvents().some((e) => e.t === 'user')) throw new HttpError(400, 'Give a goal: this session has no task yet')
-      try { s.meta.autopilot = startAutopilot(s.meta, body, usage) } catch (e) { throw new HttpError(400, (e as Error).message) }
+      try { s.meta.autopilot = startAutopilot(s.meta, body, usageFor(s.meta)) } catch (e) { throw new HttpError(400, (e as Error).message) }
       metaChanged()
       if (!busy(s)) goOn(s)
       return send(res, 200, s.meta)
@@ -1759,7 +1771,7 @@ const server = http.createServer(async (req, res) => {
     // this machine's token (a caller would then act as this machine there).
     if (req.headers['x-codinger-remote'] && (url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/'))) throw new HttpError(403, 'Not through web.codinger.app')
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
-    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), ...(settings.estimates !== false && providerOf(get(look).meta) === 'claude' ? [spendTool(look), ...estimateTools(look, () => get(look).meta)] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look), ...askTools(look)])
+    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look), ...askTools(look)])
     // The web UI asks this first; here it is a machine's own page.
     if (url.pathname === '/_remote/whoami') return send(res, 200, { web: false })
     if (url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || /^\/api\/remote\/push\/(key|subscribe|unsubscribe)$/.test(url.pathname)) return await remoteProxy(req, res, url)

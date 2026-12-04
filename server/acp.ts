@@ -164,6 +164,7 @@ class Acp extends Bridge {
         const stop = r.stopReason
         if (this.x.compact && stop === 'end_turn') this.emit({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } })
         this.x.compact = false
+        if (r.usage) this.tokens({ turn: turnTokens(r.usage) })
         this.done(stop === 'refusal' ? 'The agent refused this request.' : stop === 'max_tokens' ? 'The reply reached the token limit.' : undefined, stop === 'cancelled')
         this.sendWaiting()
         return
@@ -278,6 +279,14 @@ function toolInput(tc: any): Record<string, unknown> {
   const raw = tc.rawInput && typeof tc.rawInput === 'object' ? tc.rawInput : tc.args && typeof tc.args === 'object' ? tc.args : {}
   const file = tc.locations?.[0]?.path
   return { ...(tc.kind === 'execute' && tc.title ? { command: tc.title } : {}), ...(file ? { file_path: file } : {}), ...(tc.title ? { description: tc.title } : {}), ...raw }
+}
+
+// A turn's usage (session/prompt): agents differ in whether inputTokens counts the cached part.
+// Copilot's does (its total is input + output); Antigravity's does not (its total adds the cached part).
+function turnTokens(u: any) {
+  const input = u.inputTokens ?? 0, read = u.cachedReadTokens ?? 0, output = u.outputTokens ?? 0
+  const apart = u.totalTokens != null && Math.abs(input + read + output - u.totalTokens) <= (u.thoughtTokens ?? 0) + 1
+  return { calls: 1, input: apart ? input : Math.max(0, input - read), read, write: u.cachedWriteTokens ?? 0, output, reasoning: u.thoughtTokens ?? 0 }
 }
 
 const promptHash = (p: string) => createHash('sha1').update(p).digest('hex').slice(0, 16)

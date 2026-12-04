@@ -11,7 +11,7 @@
 
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
-import type { PermissionMode, SessionMeta } from '../shared/types.ts'
+import type { AgentLimits, AgentTokens, PermissionMode, SessionMeta } from '../shared/types.ts'
 import type { ProviderId } from '../shared/providers.ts'
 import { Proc } from './proc.ts'
 
@@ -185,6 +185,12 @@ export abstract class Bridge implements Channel {
     if (window) this.st.window = window
     this.emit({ type: 'context', used, window: this.st.window })
   }
+
+  // Tokens the CLI used (server/agentusage.ts): a turn's own, or the thread's total so far (Codex),
+  // of which Session counts what grew.
+  protected tokens(t: { turn?: AgentTokens; total?: AgentTokens }) { this.emit({ type: 'agent_usage', model: this.st.model, ...t }) }
+  // How much of its account's plan limits the CLI reports used.
+  protected limits(l: Omit<AgentLimits, 'at'> | null) { if (l) this.emit({ type: 'agent_limits', limits: l }) }
 
   protected turnStart() { if (!this.st.started) this.st.started = Date.now() }
 

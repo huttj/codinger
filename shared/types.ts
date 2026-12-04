@@ -69,6 +69,10 @@ export type SessionMeta = {
   // each priced when it was made (shared/prices.ts); since: when Codinger began to count.
   // keep: the part notes and keep-warm calls cost; hours: [hour start, dollars] for the last 7 days.
   spend?: { usd: number; since: number; keep?: number; hours?: [number, number][] }
+  // A session on another agent CLI: the tokens its turns used, as the CLI reports them (Codinger has
+  // no prices for those models, so no dollars). input: not from the cache; read: from the cache;
+  // reasoning: part of output. mark: the thread's total the CLI reported last (Codex counts per thread).
+  tokens?: AgentTokens & { since: number; mark?: AgentTokens }
   // The first API call's prompt: Claude Code's system prompt and tools, and how much of
   // it other sessions had already cached. What a new session would start from.
   base?: { total: number; read: number }
@@ -211,7 +215,12 @@ export type RemoteStatus = { hub: string; name: string; label?: string; on: bool
 // rate: how much of each window a dollar of spend (at API prices) uses, as server/meter.ts estimates it.
 // overage: extra usage paid for the call that sent this report.
 // noFiveHour: the plan has no 5-hour limit (server/meter.ts), so nothing shows a share of it.
-export type Usage = { fiveHour?: number; sevenDay?: number; resetsAt?: number; status?: string; overage?: boolean; noFiveHour?: boolean; rate?: { fiveHour?: number; sevenDay?: number; pairs: number } }
+export type Usage = { fiveHour?: number; sevenDay?: number; resetsAt?: number; status?: string; overage?: boolean; noFiveHour?: boolean; rate?: { fiveHour?: number; sevenDay?: number; pairs: number }; agents?: Partial<Record<ProviderId, AgentLimits>> }
+// The tokens of an agent CLI's calls (server/agentusage.ts).
+export type AgentTokens = { calls: number; input: number; read: number; write: number; output: number; reasoning: number }
+// How much of another agent's plan limits the account used (0–1), as that CLI reports it (Codex
+// account/rateLimits, `agy usage`). It counts every use of the account, not only Codinger's. at: when.
+export type AgentLimits = { fiveHour?: number; sevenDay?: number; resets?: { fiveHour?: number; sevenDay?: number }; plan?: string; at: number }
 // trackedFiles: files whose history Codinger keeps, besides AGENTS.md and CLAUDE.md.
 // selfRestart: offer to restart when Codinger's own code changes (for working on Codinger); off by default.
 // resumeCut: a turn the server's stop cut short (a crash, a forced stop; not a restart, which keeps it

@@ -6,6 +6,8 @@ import type { SessionMeta } from '../../shared/types.ts'
 import { DEFAULT_CACHE_GUARD, cacheLeft, knownTtl } from '../../shared/cache.ts'
 import { changed, state } from './store.ts'
 import { WEEK, coldCost, freshCost, recentSpend, warmCost } from '../../shared/prices.ts'
+import { PROVIDER_NAMES } from '../../shared/providers.ts'
+import { kTokens } from './util.ts'
 
 export function useNow(every = 15_000) {
   const [now, setNow] = useState(Date.now)
@@ -89,6 +91,7 @@ export function moneyLong(dollars: number, mode = state.money): string {
 // of your 5-hour limit over the last 5 hours, and of your weekly limit over the last
 // 7 days; dollars: everything since Codinger began to count.
 export function spendOf(m: SessionMeta) {
+  if (m.provider) return tokensOf(m)
   if (!m.spend?.usd) return null
   const r = state.usage.rate
   const recent = recentSpend(m, 5 * 3_600_000), week = recentSpend(m, WEEK)
@@ -102,6 +105,21 @@ export function spendOf(m: SessionMeta) {
     + `\n\nLast 5 hours: ${usd(recent)}${share != null ? `, about ${pct(share)} of your 5-hour limit` : '. Codinger does not know the 5-hour limit in dollars yet'}.`
     + `\n\nLast 7 days: ${usd(week)}${weekShare != null ? `, about ${pct(weekShare)} of your weekly limit` : '. Codinger does not know the weekly limit in dollars yet'}.`
   return { label, tip }
+}
+
+// A session on another agent CLI: its tokens, as its CLI reported them (server/agentusage.ts).
+// Codinger has no prices for those models, so no dollars; its plan limits count the whole account.
+function tokensOf(m: SessionMeta) {
+  const t = m.tokens, p = m.provider!
+  if (!t) return null
+  const all = t.input + t.read + t.write + t.output
+  if (!all) return null
+  const name = PROVIDER_NAMES[p].name, l = state.usage.agents?.[p]
+  const limits = [l?.fiveHour != null ? `5-hour ${pct(l.fiveHour * 100)}` : '', l?.sevenDay != null ? `weekly ${pct(l.sevenDay * 100)}` : ''].filter(Boolean)
+  const tip = `This session used ${kTokens(all)} tokens since ${new Date(t.since).toLocaleDateString()}: ${kTokens(t.input)} new input, ${kTokens(t.read)} input from the cache, ${kTokens(t.output)} output${t.reasoning ? ` (${kTokens(t.reasoning)} of it reasoning)` : ''}.`
+    + `\n\nCodinger has no API prices for ${name}'s models, so it shows no dollars. Your ${name} plan pays for them.`
+    + (limits.length ? `\n\nYour ${name} plan's limits, used by the whole account: ${limits.join(', ')}.` : '')
+  return { label: `${kTokens(all)} tokens`, tip }
 }
 
 const NEXT = { usd: 'pct', pct: 'week', week: 'usd' } as const

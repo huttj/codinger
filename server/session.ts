@@ -18,7 +18,8 @@ import { flagArgs } from '../shared/flags.ts'
 import { cacheLeft } from '../shared/cache.ts'
 import { mediaTypeOf, splitImages, withoutImages } from '../shared/images.ts'
 import { splitPastes } from '../shared/pastes.ts'
-import type { Block, Event, Part, PermissionMode, SessionMeta, Status, Usage } from '../shared/types.ts'
+import type { AgentTokens, Block, Event, Part, PermissionMode, SessionMeta, Status, Usage } from '../shared/types.ts'
+import { NO_TOKENS, addTokens, pollAgy, recordTokens, setLimits } from './agentusage.ts'
 import { AUTH_ERROR, CLAUDE, childEnv } from './auth.ts'
 import { entryBefore } from './history.ts'
 import { Proc } from './proc.ts'
@@ -645,6 +646,8 @@ export class Session {
         return
       }
       case 'result': {
+        // Antigravity reports its plan limits only when asked.
+        if (providerOf(m) === 'antigravity') pollAgy(findBin('antigravity'))
         // Messages sent mid-turn are often taken into the running turn, which then ends with one
         // result for all of them: a result means nothing is left in flight. A queued message that
         // starts a turn of its own is caught when its output arrives (top of handle).
@@ -724,6 +727,27 @@ export class Session {
         return
       }
       case 'codinger_notice': this.notice(String(msg.text ?? ''), 'warn'); return
+      // From a Bridge: tokens the CLI used, and its account's plan limits (server/agentusage.ts).
+      case 'agent_usage': {
+        // A session from before Codinger counted tokens: its thread's total so far is old spend.
+        const old = !m.tokens && this.getEvents().some((e) => e.t === 'result')
+        const t = (m.tokens ??= { ...NO_TOKENS, since: Date.now() })
+        let d: AgentTokens | null = msg.turn ?? null
+        if (msg.total) {
+          // Codex reports its thread's total: count what grew since the last report. Less than before: another thread (a fork).
+          const mk = t.mark, x: AgentTokens = msg.total
+          const grew = !!mk && !(['input', 'read', 'output'] as const).some((k) => x[k] < mk[k])
+          d = old ? null : grew ? { calls: 1, input: x.input - mk!.input, read: x.read - mk!.read, write: x.write - mk!.write, output: x.output - mk!.output, reasoning: x.reasoning - mk!.reasoning } : { ...x, calls: 1 }
+          t.mark = x
+        }
+        if (d && (d.input || d.read || d.output)) {
+          Object.assign(t, addTokens(t, d))
+          recordTokens(m.id, msg.model ?? m.model, d)
+          this.hooks.meta(this)
+        }
+        return
+      }
+      case 'agent_limits': if (msg.limits) setLimits(providerOf(m), msg.limits); return
       case 'rate_limit_event': {
         const i = msg.rate_limit_info ?? {}
         const w = i.unifiedWindows ?? {}

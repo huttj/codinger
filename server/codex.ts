@@ -4,6 +4,7 @@
 
 import type { PermissionMode } from '../shared/types.ts'
 import { Bridge, registerDriver, userParts, type BridgeOpts, type BridgeState } from './bridge.ts'
+import { codexLimits } from './agentusage.ts'
 import type { Proc } from './proc.ts'
 
 type Extra = { waiting?: unknown[]; compact?: boolean; files?: Record<string, number> }
@@ -57,8 +58,14 @@ class Codex extends Bridge {
       case 'thread/tokenUsage/updated': {
         const u = p.tokenUsage ?? {}
         if (u.last) this.context(u.last.totalTokens ?? (u.last.inputTokens ?? 0) + (u.last.outputTokens ?? 0), u.modelContextWindow)
+        // Codex's input counts the cached part too.
+        if (u.total) this.tokens({ total: {
+          calls: 0, input: Math.max(0, (u.total.inputTokens ?? 0) - (u.total.cachedInputTokens ?? 0)), read: u.total.cachedInputTokens ?? 0,
+          write: u.total.cacheWriteInputTokens ?? 0, output: u.total.outputTokens ?? 0, reasoning: u.total.reasoningOutputTokens ?? 0,
+        } })
         return
       }
+      case 'account/rateLimits/updated': this.limits(codexLimits(p.rateLimits)); return
       case 'model/rerouted': if (p.toModel ?? p.model) this.st.model = p.toModel ?? p.model; return
       case 'turn/completed': {
         const t = p.turn ?? {}
@@ -143,7 +150,7 @@ class Codex extends Bridge {
     if (msg.error) {
       const text = String(msg.error.message ?? 'error')
       if (method === 'turn/start') { this.st.busy = 0; this.done(text); return }
-      if (method === 'turn/interrupt') return
+      if (method === 'turn/interrupt' || method === 'account/rateLimits/read') return
       this.st.queue = []
       this.done(text)
       return
@@ -151,6 +158,7 @@ class Codex extends Bridge {
     switch (method) {
       case 'initialize':
         this.notify('initialized', {})
+        this.request('account/rateLimits/read', {})
         if (this.st.sid) this.request('thread/resume', { threadId: this.st.sid, excludeTurns: true, ...this.threadParams() })
         else this.request('thread/start', this.threadParams())
         return
@@ -158,6 +166,7 @@ class Codex extends Bridge {
         this.opened(r.thread?.id ?? this.st.sid, r.model ?? null)
         return
       case 'turn/start': this.st.turn = r.turn?.id ?? this.st.turn; return
+      case 'account/rateLimits/read': this.limits(codexLimits(r.rateLimits)); return
     }
   }
 
