@@ -49,9 +49,9 @@ const claude = <path d={Array.from({ length: 12 }, (_, i) => ray(i * 30 - 90, 1.
 // ChatGPT: three loops turned 60 degrees apart, which cross in a six-sided knot.
 const chatgpt = <>{[0, 60, 120].map((d) => <rect key={d} x="5.6" y="1.8" width="4.8" height="12.4" rx="2.4" transform={`rotate(${d} 8 8)`} />)}</>
 
-// Gemini: a diamond with soft corners. In colour: blue, with red, yellow and green glows from the
+// Gemini: a diamond with sharp corners. In colour: blue, with red, yellow and green glows from the
 // top, left and bottom (the .tint layers; their gradients come with each mark).
-const DIAMOND = 'M8.9 2.4L13.6 7.1a1.27 1.27 0 010 1.8L8.9 13.6a1.27 1.27 0 01-1.8 0L2.4 8.9a1.27 1.27 0 010-1.8L7.1 2.4a1.27 1.27 0 011.8 0Z'
+const DIAMOND = 'M8 1.5L14.5 8L8 14.5L1.5 8Z'
 const gemini = <>
   <path d={DIAMOND} style={{ fill: 'var(--mark, currentColor)' }} stroke="none" />
   {['r', 'y', 'g'].map((k) => <path key={k} className="tint" d={DIAMOND} style={{ fill: `var(--gem-${k})` }} stroke="none" />)}
@@ -97,7 +97,7 @@ export function AgentLogo({ id, size = 14, className }: { id: ProviderId; size?:
   const vars: Record<string, string> = Object.fromEntries(grads.map((g) => [`--${g.key}-url`, `url(#${uid}-${g.key})`]))
   return (
     <svg className={`icon agent-logo mark${className ? ' ' + className : ''}`} width={size} height={size} viewBox="0 0 16 16" fill="none"
-      stroke="currentColor" strokeWidth={id === 'codex' ? 1.2 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden
+      stroke="currentColor" strokeWidth={id === 'codex' ? 1.2 : id === 'copilot' ? 1.9 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden
       style={{ ...(COLORS[id] ? { '--brand': COLORS[id] } : {}), ...vars } as React.CSSProperties}>
       {grads.length > 0 && <defs>{grads.map((g) => {
         const stops = g.stops.map(([o, col, a]) => <stop key={o} offset={o} stopColor={col} stopOpacity={a ?? 1} />)
