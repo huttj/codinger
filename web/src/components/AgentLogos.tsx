@@ -1,7 +1,23 @@
 // A small mark for each agent a session can run on: simple shapes after each service's
-// logo, in currentColor on the 16px grid of Icons.tsx. Not the logos themselves.
+// logo, in currentColor on the 16px grid of Icons.tsx. Not the logos themselves. A logo
+// file in ~/.codinger/agent-logos/ takes a mark's place (server/providers.ts customLogos).
 
+import { useSyncExternalStore } from 'react'
 import type { ProviderId } from '../../../shared/providers.ts'
+import { api } from '../store.ts'
+
+// The logo files of this machine, asked for once.
+let custom: Partial<Record<ProviderId, string>> = {}
+let asked = false
+const subs = new Set<() => void>()
+function subscribe(f: () => void) {
+  subs.add(f)
+  if (!asked) {
+    asked = true
+    void api<Partial<Record<ProviderId, string>>>('/api/agent-logos', 'GET').then((r) => { custom = r ?? {}; for (const g of subs) g() }).catch(() => {})
+  }
+  return () => { subs.delete(f) }
+}
 
 const ray = (deg: number, r0: number, r1: number) => {
   const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a)
@@ -26,6 +42,8 @@ const copilot = <>
 const MARKS: Record<ProviderId, React.ReactNode> = { claude, codex: chatgpt, antigravity: gemini, gemini, copilot }
 
 export function AgentLogo({ id, size = 14, className }: { id: ProviderId; size?: number; className?: string }) {
+  const own = useSyncExternalStore(subscribe, () => custom[id])
+  if (own) return <img className={`icon agent-logo${className ? ' ' + className : ''}`} src={own} width={size} height={size} alt="" aria-hidden />
   return (
     <svg className={`icon agent-logo${className ? ' ' + className : ''}`} width={size} height={size} viewBox="0 0 16 16" fill="none"
       stroke="currentColor" strokeWidth={id === 'codex' ? 1.2 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>

@@ -13,15 +13,21 @@ type Extra = {
   tools?: Record<string, true>        // tool calls shown already
   waiting?: unknown[]                 // prompts sent while one runs
   instruct?: boolean                  // the agent cannot take a system prompt: send it with the first prompt
+  perms?: { id: string; values: string[] }  // a config option for approvals (Copilot: allow_all off|auto|on)
 }
 
 // Codinger's permission modes, as the mode ids ACP agents use, best first.
+// Copilot names its modes by URL (…/session-modes#agent): the part after # counts.
 const MODES: Record<PermissionMode, string[]> = {
-  default: ['default'],
-  acceptEdits: ['accept-edits', 'acceptEdits', 'autoEdit', 'auto_edit'],
-  auto: ['auto', 'accept-edits', 'acceptEdits', 'autoEdit', 'auto_edit'],
+  default: ['default', 'agent'],
+  acceptEdits: ['accept-edits', 'acceptEdits', 'autoEdit', 'auto_edit', 'agent'],
+  auto: ['auto', 'accept-edits', 'acceptEdits', 'autoEdit', 'auto_edit', 'agent'],
   plan: ['plan'],
-  bypassPermissions: ['yolo', 'bypassPermissions', 'bypass', 'auto'],
+  bypassPermissions: ['yolo', 'bypassPermissions', 'bypass', 'auto', 'agent'],
+}
+// The same modes as values of an approvals option: auto is an LLM review, like Claude Code's auto mode.
+const PERMS: Record<PermissionMode, string[]> = {
+  default: ['off'], acceptEdits: ['off'], plan: ['off'], auto: ['auto', 'off'], bypassPermissions: ['on', 'auto', 'off'],
 }
 
 class Acp extends Bridge {
@@ -47,7 +53,8 @@ class Acp extends Bridge {
 
   private mode(mode: PermissionMode): string | undefined {
     const have = this.x.modes ?? []
-    return MODES[mode]?.find((m) => have.includes(m))
+    for (const want of MODES[mode] ?? []) { const id = have.find((m) => m === want || m.endsWith(`#${want}`)); if (id) return id }
+    return undefined
   }
 
   protected fromAgent(msg: any) {
@@ -63,7 +70,7 @@ class Acp extends Bridge {
         // Codinger's own tools that Claude Code sessions get approved in advance (launchFor's --allowedTools).
         const once = options.find((o: any) => o.kind === 'allow_once')
         if (once && this.o.allowed.includes(claudeName(tc.name ?? ''))) { this.respond(msg.id, { outcome: { outcome: 'selected', optionId: once.optionId } }); return }
-        this.ask(`acp-${msg.id}`, { rpc: msg.id, kind: 'perm', options }, tc.name ?? tc.title ?? 'tool', toolInput(tc),
+        this.ask(`acp-${msg.id}`, { rpc: msg.id, kind: 'perm', options }, toolName(tc), toolInput(tc),
           { toolUseId: tc.toolCallId, canAlways: options.some((o: any) => o.kind === 'allow_always'), description: tc.title })
       } else this.fail(msg.id, `Codinger does not handle ${msg.method}`)
       return
@@ -97,7 +104,7 @@ class Acp extends Bridge {
     const id = tc.toolCallId
     if (!id || this.x.tools?.[id]) return
     ;(this.x.tools ??= {})[id] = true
-    this.toolUse(id, tc.name ?? tc.title ?? tc.kind ?? 'tool', toolInput(tc))
+    this.toolUse(id, toolName(tc), toolInput(tc))
   }
 
   private response(method: string | undefined, msg: any) {
@@ -105,7 +112,7 @@ class Acp extends Bridge {
     if (msg.error) {
       const text = String(msg.error.message ?? 'error') + (msg.error.data?.details ? `: ${msg.error.data.details}` : '')
       if (method === 'session/prompt') { this.st.busy = Math.max(0, this.st.busy - 1); this.done(text); this.sendWaiting(); return }
-      if (method === 'session/set_mode' || method === 'session/set_model') { this.notice(`${method}: ${text}`); return }
+      if (method === 'session/set_mode' || method === 'session/set_model' || method === 'session/set_config_option') { this.notice(`${method}: ${text}`); return }
       // initialize or the session itself failed: the turn waiting on it ends with the error.
       this.st.queue = []
       this.done(text)
@@ -129,6 +136,12 @@ class Acp extends Bridge {
         if (model && r.models?.currentModelId !== model) this.request('session/set_model', { sessionId: sid, modelId: model })
         const mode = this.mode(this.st.mode)
         if (mode && mode !== r.modes?.currentModeId) this.request('session/set_mode', { sessionId: sid, modeId: mode })
+        const perms = (r.configOptions ?? []).find((o: any) => o.category === 'permissions' && o.type === 'select')
+        if (perms) {
+          this.x.perms = { id: perms.id, values: (perms.options ?? []).map((o: any) => o.value) }
+          const v = this.permValue(this.st.mode)
+          if (v && v !== perms.currentValue) this.request('session/set_config_option', { sessionId: sid, configId: perms.id, value: v })
+        }
         // A resumed session had the instructions in its first prompt.
         if (method !== 'session/new') this.x.instruct = false
         this.opened(sid, model ?? r.models?.currentModelId ?? null)
@@ -174,9 +187,16 @@ class Acp extends Bridge {
     this.notify('session/cancel', { sessionId: this.st.sid })
   }
 
+  private permValue(mode: PermissionMode): string | undefined {
+    return PERMS[mode]?.find((v) => this.x.perms?.values.includes(v))
+  }
+
   protected setMode(mode: PermissionMode) {
+    if (!this.st.ready) return
     const id = this.mode(mode)
-    if (id && this.st.ready) this.request('session/set_mode', { sessionId: this.st.sid, modeId: id })
+    if (id) this.request('session/set_mode', { sessionId: this.st.sid, modeId: id })
+    const v = this.permValue(mode)
+    if (v && this.x.perms) this.request('session/set_config_option', { sessionId: this.st.sid, configId: this.x.perms.id, value: v })
   }
 
   protected answer(key: string, allow: boolean, always: boolean) {
@@ -190,6 +210,11 @@ class Acp extends Bridge {
     this.respond(a.rpc, pick ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } })
   }
 }
+
+// A tool's name: its own, else its ACP kind as Claude Code names that kind of tool (Copilot sends
+// only a title, which is the command itself).
+const KINDS: Record<string, string> = { execute: 'Bash', edit: 'Edit', read: 'Read', search: 'Grep', fetch: 'WebFetch', delete: 'Delete', move: 'Move' }
+const toolName = (tc: any): string => tc.name ?? KINDS[tc.kind] ?? tc.title ?? tc.kind ?? 'tool'
 
 // A tool call's input for the transcript: what it does first (toolSummary reads command, file_path, description).
 function toolInput(tc: any): Record<string, unknown> {
@@ -211,4 +236,4 @@ function make(proc: Proc, o: BridgeOpts, state?: BridgeState) { return new Acp(p
 
 registerDriver('antigravity', { args: (o) => ['acp', ...(o.meta.permissionMode === 'bypassPermissions' ? ['--dangerously-skip-permissions'] : [])], make })
 registerDriver('gemini', { args: () => ['--acp'], make })
-registerDriver('copilot', { args: () => ['--acp', '--stdio'], make })
+registerDriver('copilot', { args: (o) => ['--acp', '--stdio', ...(o.meta.model ? ['--model', o.meta.model] : [])], make })

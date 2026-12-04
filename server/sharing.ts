@@ -77,7 +77,7 @@ export function checkApi(who: Who, method: string, [a, id, b]: string[], notFoun
   if (acc.all) return
   const read = method === 'GET' || method === 'HEAD'
   // Content-addressed images and media, and the model list: nothing that names a workspace.
-  if (read && (a === 'models' || a === 'providers' || a === 'images' || a === 'media')) return
+  if (read && (a === 'models' || a === 'providers' || a === 'agent-logos' || a === 'images' || a === 'media')) return
   if (a === 'remote' && read && !id) return
   if (a === 'sessions') {
     if (!id && method === 'POST') { if (anyWrite(acc)) return; throw denied(who, 'start sessions') } // the workspace: in the route

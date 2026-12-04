@@ -138,9 +138,9 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
           {/* The critter shows the status; only compacting, which it does not show, has a tag. */}
           {m.compacting && <span className={`status-pill st-${m.status}`}>compacting</span>}
           <span className="muted mono path" title={m.cwd}>{'\u200E' + shortPath(m.cwd) + '\u200E'}</span>
-          {model && <span className="muted head-model" title={m.model?.includes('-') ? undefined : 'Model used for this choice last time'}>{model}</span>}
           {m.provider && m.provider !== 'claude' && <span className="muted head-agent" data-tip={`${PROVIDER_NAMES[m.provider].name}, through ${PROVIDER_NAMES[m.provider].cli}`}><AgentLogo id={m.provider} /></span>}
           <IdChip m={m} />
+          {model && <span className="muted head-model" title={m.model?.includes('-') ? undefined : 'Model used for this choice last time'}>{model}</span>}
           {parent && <button className="link head-parent" title="Show the session that started this one" onClick={() => select(parent.id)}>from {parent.title}</button>}
           {/* Its transcript is public: say so, one click from its link. */}
           {m.share && <button className="link head-published" onClick={() => setPublishing(true)}>published</button>}
@@ -148,10 +148,11 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
       </div>
       <div className="head-side">
         <div className="head-gauges">
-          <CachePill m={m} />
+          {/* The prompt cache, the plan meter and your MCP servers are Claude Code's; other agents have none of them here yet. */}
+          {!m.provider && <CachePill m={m} />}
           <SpendPill m={m} />
           <NotesPill m={m} />
-          <McpPill m={m} />
+          {!m.provider && <McpPill m={m} />}
           <ContextGauge m={m} onCompact={() => setCompacting(true)} />
         </div>
         <div className="head-actions">
@@ -535,7 +536,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
           onChange={(text) => setComposer(m.id, { text })}
           images={c.images}
           onImages={(images) => setComposer(m.id, { images })}
-          placeholder="Message Claude"
+          placeholder={`Message ${PROVIDER_NAMES[m.provider ?? 'claude'].name}`}
           // A session you open is ready to type in; on a touch screen the keyboard would cover it.
           autoFocus={!matchMedia('(pointer: coarse)').matches}
           onSubmit={() => send()}

@@ -241,6 +241,9 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-sub { display: flex; align-items: center; font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); white-space: nowrap; overflow: hidden; }
 .row-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.row-model { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; }
+.row-model .agent-logo { flex: none; }
+img.agent-logo { object-fit: contain; }
 .row-sub > .cache-hint { flex: none; white-space: pre; }
 .row-close { visibility: hidden; color: var(--muted); padding: 3px; border-radius: 4px; line-height: 0; }
 .row:hover .row-close { visibility: visible; }
@@ -1361,14 +1364,14 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .swatch { position: relative; cursor: pointer; }
 .swatch input[type=color] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: none; padding: 0; }
 .seg.wrap { flex-wrap: wrap; }
-.seg .font-rounded { font-family: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif; }
-.seg .font-serif { font-family: 'Iowan Old Style', Charter, Georgia, serif; }
 .agent-pick button { padding: 6px 12px; }
 .agent-pick button:disabled { opacity: .5; }
 .agent-via { display: block; font-size: .85em; margin-top: 4px; }
 .head-agent { display: inline-flex; align-items: center; }
 .seg .font-hyperlegible { font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; }
 .seg .font-dyslexic { font-family: 'OpenDyslexic', system-ui, sans-serif; }
+.seg .font-rounded { font-family: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif; }
+.seg .font-serif { font-family: 'Iowan Old Style', Charter, Georgia, serif; }
 .appearance-checks { display: flex; gap: 22px; }
 .appearance-label { flex: none; }
 .start-context { display: flex; flex-direction: column; gap: 10px; }

@@ -52,7 +52,7 @@ import {
   DATA, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, resolveModel, aliasModels, foundModels, loadSessions, keptPrompt, promptFile, promptHash, loadSettings, saveImage, saveSessions, saveSettings,
 } from './store.ts'
 import { startModelCheck } from './models.ts'
-import { knownProviders, providers } from './providers.ts'
+import { customLogos, knownProviders, providers } from './providers.ts'
 import { isProvider, PROVIDER_NAMES } from '../shared/providers.ts'
 import { mergeVersions } from '../shared/models.ts'
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
@@ -1111,6 +1111,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'models' && method === 'GET' && !id) return send(res, 200, { ran: aliasModels(), versions: mergeVersions(foundModels().ids) })
   // The agent CLIs found on this machine (server/providers.ts); ?fresh=1 looks again at once.
   if (a === 'providers' && method === 'GET' && !id) return send(res, 200, await providers(url.searchParams.get('fresh') === '1'))
+  if (a === 'agent-logos' && method === 'GET' && !id) return send(res, 200, customLogos())
 
   if (a === 'images' && method === 'GET') {
     const file = imageFile(url.pathname)

@@ -9,6 +9,7 @@ import path from 'node:path'
 import { FAMILIES, modelLabel } from '../shared/models.ts'
 import { PROVIDER_NAMES, PROVIDERS, type ProviderId, type ProviderInfo, type ProviderModel } from '../shared/providers.ts'
 import { CLAUDE, childEnv } from './auth.ts'
+import { DATA } from './store.ts'
 
 const WIN = process.platform === 'win32'
 const HOME = os.homedir()
@@ -67,8 +68,9 @@ function run(bin: string, args: string[], timeout = 15_000): Promise<{ code: num
 
 const versionIn = (out: string) => /\d+\.\d+(?:\.\d+)?(?:-[\w.]+)?/.exec(out)?.[0]
 
+// JSON, with whole-line // comments allowed (Copilot CLI's config.json has them).
 function readJson(file: string): any {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return undefined }
+  try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\s*\/\/.*$/gm, '')) } catch { return undefined }
 }
 
 // ---- each CLI --------------------------------------------------------------
@@ -144,7 +146,8 @@ async function copilot(bin: string): Promise<Found> {
   const users = Array.isArray(config?.logged_in_users) ? config.logged_in_users : []
   const env = process.env
   const token = env.COPILOT_GITHUB_TOKEN || env.GH_TOKEN || env.GITHUB_TOKEN
-  const login = users.length || config?.last_logged_in_user ? true : token ? null : config ? false : null
+  // It can also sign in through the GitHub CLI or the keychain, which Codinger does not read: unknown, not false.
+  const login = users.length || config?.last_logged_in_user ? true : null
   const account = users.length || config?.last_logged_in_user ? 'GitHub' : token ? 'GitHub token' : undefined
   // `copilot --help` names the models --model takes.
   const { out } = await run(bin, ['--help'])
@@ -188,3 +191,30 @@ export function providers(fresh = false): Promise<ProviderInfo[]> {
 
 // The last list found, without a new look: for code that cannot wait (a tool description).
 export const knownProviders = (): ProviderInfo[] => last?.list ?? []
+
+// Logos you add yourself, in place of Codinger's own marks: ~/.codinger/agent-logos/<name>.svg
+// (or .png, .jpg, .webp), where <name> is an agent's id or its name: claude, chatgpt or codex,
+// gemini (both Gemini CLIs) or antigravity, copilot. As data URLs by agent id; the page shows
+// them in <img>, so an SVG's scripts never run.
+const LOGOS = path.join(DATA, 'agent-logos')
+const LOGO_TYPES: Record<string, string> = { '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
+const LOGO_NAMES: Record<string, ProviderId[]> = { claude: ['claude'], chatgpt: ['codex'], codex: ['codex'], gemini: ['gemini', 'antigravity'], antigravity: ['antigravity'], copilot: ['copilot'] }
+
+export function customLogos(): Partial<Record<ProviderId, string>> {
+  const out: Partial<Record<ProviderId, string>> = {}
+  let files: string[] = []
+  try { files = fs.readdirSync(LOGOS) } catch { return out }
+  // The more exact name wins: antigravity.svg over gemini.svg for Antigravity.
+  for (const f of files.sort((a, b) => (LOGO_NAMES[path.parse(b).name.toLowerCase()]?.length ?? 0) - (LOGO_NAMES[path.parse(a).name.toLowerCase()]?.length ?? 0))) {
+    const { name, ext } = path.parse(f)
+    const type = LOGO_TYPES[ext.toLowerCase()], ids = LOGO_NAMES[name.toLowerCase()]
+    if (!type || !ids) continue
+    try {
+      const file = path.join(LOGOS, f)
+      if (fs.statSync(file).size > 256_000) continue
+      const url = `data:${type};base64,${fs.readFileSync(file).toString('base64')}`
+      for (const id of ids) out[id] = url
+    } catch { /* unreadable: skip */ }
+  }
+  return out
+}

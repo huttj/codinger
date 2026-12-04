@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { AgentLogo } from './AgentLogos.tsx'
+import { modelLabel } from '../../../shared/models.ts'
 import type { SessionGroup, SessionMeta, Usage } from '../../../shared/types.ts'
 import { artifactIn } from '../store.ts'
 import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, hubLabel, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf, hasRemotes, remoteOn, setRemoteOn } from '../store.ts'
@@ -766,6 +768,12 @@ const SnowIcon = ({ size = 11 }: { size?: number }) => (
 )
 
 // A row names its folder, not its status: the critter shows the status. In a folder section the head names the folder.
+// The agent and the model a session runs: its mark, and the model's short name.
+function RowModel({ s }: { s: SessionMeta }) {
+  const model = s.model ?? s.expectedModel
+  return <span className="row-model"><AgentLogo id={s.provider ?? 'claude'} size={11} />{model && <span>{modelLabel(model)}</span>}</span>
+}
+
 function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu }: { s: SessionMeta; depth?: number; active: boolean; label?: string; folder?: boolean; onPointerDown?(e: React.PointerEvent): void; onMenu?(e: React.MouseEvent, items: MenuItem[]): void }) {
   const { sessions, artifacts } = useStore()
   const parent = sessions.find((x) => x.id === s.parentId)
@@ -777,7 +785,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
       <span className="row-main">
         <span className="row-title">{label ?? s.title}{parent && <span className="row-from"> (from {parent.title})</span>}</span>
         {/* The text gets cut at the end when it is too long; the small icons after it stay. */}
-        <span className="row-sub"><span className="row-sub-text">{[s.compacting && 'compacting', folder && nameOf(s.cwd), timeAgo(s.lastActivity).replace(/ ago$/, '')].filter(Boolean).join(' · ')}<SpendHint s={s} /></span><CacheHint s={s} />
+        <span className="row-sub"><RowModel s={s} /><span className="row-sub-text">{[s.compacting && 'compacting', folder && nameOf(s.cwd), timeAgo(s.lastActivity).replace(/ ago$/, '')].filter(Boolean).join(' · ')}<SpendHint s={s} /></span><CacheHint s={s} />
           {made > 0 && <span className="row-icon row-artifacts" data-tip={made === 1 ? 'It worked on an artifact' : `It worked on ${made} artifacts`} data-tip-at="right"><ArtifactIcon size={11} /></span>}</span>
       </span>
       {!!s.pendingCritical && <span className="count critical" data-tip="Critical items" data-tip-at="right">{s.pendingCritical}</span>}
