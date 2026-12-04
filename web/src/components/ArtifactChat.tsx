@@ -113,7 +113,6 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
         {versions}
         <span className="grow" />
         {commentButton && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
-        {m && <button className="icon-btn" data-tip="New session" aria-label="New session" onClick={() => pick('')}><PlusIcon size={14} /></button>}
         {m && <button className="icon-btn" data-tip="Open the session" aria-label="Open the session" onClick={() => artifactWindow ? window.open(`${location.pathname}?s=${encodeURIComponent(m.id)}`, '_blank') : select(m.id)}><OpenIcon size={14} /></button>}
         <button className="icon-btn artifact-chat-side" data-tip={left ? 'Move the chat to the right' : 'Move the chat to the left'} aria-label={left ? 'Move the chat to the right' : 'Move the chat to the left'} onClick={() => setChatLeft(!left)}>{left ? <PanelIcon size={14} /> : <SideListIcon size={14} />}</button>
         <button className="icon-btn" data-tip="Close the chat" aria-label="Close the chat" onClick={onClose}><XIcon size={13} /></button>
