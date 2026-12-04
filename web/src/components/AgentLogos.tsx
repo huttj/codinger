@@ -49,26 +49,25 @@ const claude = <path d={Array.from({ length: 12 }, (_, i) => ray(i * 30 - 90, 1.
 // ChatGPT: three loops turned 60 degrees apart, which cross in a six-sided knot.
 const chatgpt = <>{[0, 60, 120].map((d) => <rect key={d} x="5.6" y="1.8" width="4.8" height="12.4" rx="2.4" transform={`rotate(${d} 8 8)`} />)}</>
 
-// Gemini: a four-point star with curved sides. In colour: blue, with red, yellow and green glows
-// from the top, left and bottom (the .tint layers; their gradients come with each mark).
-const STAR = 'M8 1.5C8.9 4.5 11.5 7.1 14.5 8C11.5 8.9 8.9 11.5 8 14.5C7.1 11.5 4.5 8.9 1.5 8C4.5 7.1 7.1 4.5 8 1.5Z'
+// Gemini: a diamond with soft corners. In colour: blue, with red, yellow and green glows from the
+// top, left and bottom (the .tint layers; their gradients come with each mark).
+const DIAMOND = 'M8.9 2.4L13.6 7.1a1.27 1.27 0 010 1.8L8.9 13.6a1.27 1.27 0 01-1.8 0L2.4 8.9a1.27 1.27 0 010-1.8L7.1 2.4a1.27 1.27 0 011.8 0Z'
 const gemini = <>
-  <path d={STAR} style={{ fill: 'var(--mark, currentColor)' }} stroke="none" />
-  {['r', 'y', 'g'].map((k) => <path key={k} className="tint" d={STAR} style={{ fill: `var(--gem-${k})` }} stroke="none" />)}
+  <path d={DIAMOND} style={{ fill: 'var(--mark, currentColor)' }} stroke="none" />
+  {['r', 'y', 'g'].map((k) => <path key={k} className="tint" d={DIAMOND} style={{ fill: `var(--gem-${k})` }} stroke="none" />)}
 </>
 
-// Copilot: a face in flying goggles. In colour: Copilot's two ribbons, blue to green to yellow
-// on the left lens, purple to pink to coral on the right, and coral below.
+// Copilot: two rounded boxes that cross, like its two ribbons. In colour: blue to green to
+// yellow, and purple to pink to coral.
 const copilot = <>
-  <rect x="1.8" y="3.6" width="5.6" height="4.4" rx="2" style={{ stroke: 'var(--cp-l, currentColor)' }} />
-  <rect x="8.6" y="3.6" width="5.6" height="4.4" rx="2" style={{ stroke: 'var(--cp-r, currentColor)' }} />
-  <path d="M3 8.6v1.6c0 2.2 2.2 3.6 5 3.6s5-1.4 5-3.6V8.6M6.4 10.4v1M9.6 10.4v1" style={{ stroke: 'var(--cp-f, currentColor)' }} />
+  <rect x="1.8" y="2.2" width="7.4" height="8.6" rx="2.4" style={{ stroke: 'var(--cp-l, currentColor)' }} />
+  <rect x="6.8" y="5.2" width="7.4" height="8.6" rx="2.4" style={{ stroke: 'var(--cp-r, currentColor)' }} />
 </>
 
 const MARKS: Record<ProviderId, React.ReactNode> = { claude, codex: chatgpt, antigravity: gemini, gemini, copilot }
 
 // The brand colours: Claude's orange, ChatGPT's green, Gemini's blue (with its glows), and the
-// colours of Copilot's ribbons (in GRADIENTS).
+// colours of Copilot's two ribbons (in GRADIENTS).
 const COLORS: Partial<Record<ProviderId, string>> = { claude: '#d97757', codex: '#74aa9c', gemini: '#3186ff', antigravity: '#3186ff' }
 
 type Grad = { key: string; radial?: [number, number, number]; line?: [number, number, number, number]; stops: [number, string, number?][] }
@@ -79,9 +78,8 @@ const GRADIENTS: Partial<Record<ProviderId, Grad[]>> = {
     { key: 'gem-g', radial: [8, 15, 5.5], stops: [[0, '#2fb47c'], [0.3, '#2fb47c'], [1, '#2fb47c', 0]] },
   ],
   copilot: [
-    { key: 'cp-l', line: [0, 3, 0, 9], stops: [[0, '#0f8ddf'], [0.5, '#4dae70'], [1, '#e4be0d']] },
-    { key: 'cp-r', line: [0, 3, 0, 9], stops: [[0, '#a454d9'], [0.5, '#c94faa'], [1, '#ed786f']] },
-    { key: 'cp-f', line: [3, 0, 13, 0], stops: [[0, '#f3563d'], [1, '#ed786f']] },
+    { key: 'cp-l', line: [0, 2, 0, 12], stops: [[0, '#0f8ddf'], [0.5, '#4dae70'], [1, '#e4be0d']] },
+    { key: 'cp-r', line: [0, 4, 0, 14], stops: [[0, '#a454d9'], [0.5, '#c94faa'], [1, '#ed786f']] },
   ],
 }
 GRADIENTS.antigravity = GRADIENTS.gemini

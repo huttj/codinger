@@ -247,11 +247,11 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 /* Whole pixels, so every row rounds the same way. */
 .row-model .agent-logo, .row-model .agent-logo.own { flex: none; width: round(.95em, 1px); height: round(.95em, 1px); position: relative; top: round(.125em, 1px); }
 .agent-logo.mark {
-  --mark: var(--brand, currentColor); --cp-l: var(--cp-l-url, currentColor); --cp-r: var(--cp-r-url, currentColor); --cp-f: var(--cp-f-url, currentColor);
+  --mark: var(--brand, currentColor); --cp-l: var(--cp-l-url, currentColor); --cp-r: var(--cp-r-url, currentColor);
   --gem-r: var(--gem-r-url); --gem-y: var(--gem-y-url); --gem-g: var(--gem-g-url); color: var(--mark);
 }
 /* Color logos off, or on a selected button (accent fill): the text colour. */
-.mono-logos .agent-logo.mark, .seg button.on .agent-logo.mark { color: inherit; --mark: currentColor; --cp-l: currentColor; --cp-r: currentColor; --cp-f: currentColor; }
+.mono-logos .agent-logo.mark, .seg button.on .agent-logo.mark { color: inherit; --mark: currentColor; --cp-l: currentColor; --cp-r: currentColor; }
 .mono-logos .agent-logo.mark .tint, .seg button.on .agent-logo.mark .tint { display: none; }
 .agent-logo.own { display: inline-block; width: var(--s); height: var(--s); background: var(--logo) center / contain no-repeat; }
 .agent-logo.own.mono, .mono-logos .agent-logo.own { background: currentColor; -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
