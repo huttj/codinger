@@ -52,6 +52,8 @@ import {
   DATA, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, resolveModel, aliasModels, foundModels, loadSessions, keptPrompt, promptFile, promptHash, loadSettings, saveImage, saveSessions, saveSettings,
 } from './store.ts'
 import { startModelCheck } from './models.ts'
+import { knownProviders, providers } from './providers.ts'
+import { isProvider, PROVIDER_NAMES } from '../shared/providers.ts'
 import { mergeVersions } from '../shared/models.ts'
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
 import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
@@ -486,6 +488,7 @@ function continueCut(s: Session, cause = 'Codinger or the Claude process stopped
 startNotes({ sessions: () => sessions.values(), settings: () => settings, usage: () => usage, changed: metaChanged })
 startTasks({ changed: (tasks) => broadcast({ type: 'tasks', tasks }), ended: taskEnded })
 startModelCheck()
+void providers()
 startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify, cacheGuard: () => settings.cacheGuard ?? DEFAULT_CACHE_GUARD })
 startAsks({
   session: (id) => { const s = sessions.get(id); return s && s.meta.kind === 'worker' ? { title: s.meta.title } : undefined },
@@ -502,7 +505,7 @@ function get(id: string): Session {
   return s
 }
 
-function createSession(o: { cwd: string; title?: string; model?: string | null; permissionMode?: PermissionMode; flags?: string[]; parentId?: string | null; group?: string | null; workspace?: string | null; mkdir?: boolean; mcp?: string[] }): Session {
+function createSession(o: { cwd: string; title?: string; provider?: string | null; model?: string | null; permissionMode?: PermissionMode; flags?: string[]; parentId?: string | null; group?: string | null; workspace?: string | null; mkdir?: boolean; mcp?: string[] }): Session {
   const flags = Array.isArray(o.flags) ? o.flags.map((f) => String(f).trim()).filter(Boolean) : []
   for (const f of flags) { const p = flagProblem(f); if (p) throw new HttpError(400, p) }
   const cwd = path.resolve(expandHome(String(o.cwd ?? '').trim()))
@@ -511,10 +514,17 @@ function createSession(o: { cwd: string; title?: string; model?: string | null; 
   }
   if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new HttpError(400, `Not a directory: ${cwd}`)
   const mode = MODES.includes(o.permissionMode as PermissionMode) ? o.permissionMode! : 'auto'
+  if (o.provider && !isProvider(o.provider)) throw new HttpError(400, `No agent CLI called ${o.provider}`)
+  const provider = isProvider(o.provider) && o.provider !== 'claude' ? o.provider : null
+  if (provider) {
+    const p = knownProviders().find((x) => x.id === provider)
+    if (!p?.installed) throw new HttpError(400, `${PROVIDER_NAMES[provider].cli} is not installed on this machine`)
+    if (!p.runs) throw new HttpError(400, `Codinger cannot run sessions on ${PROVIDER_NAMES[provider].cli} yet`)
+  }
   const group = o.group ? String(o.group) : o.parentId ? sessions.get(o.parentId)?.meta.group : undefined
   const workspace = workspaceIn(o.workspace ? String(o.workspace) : o.parentId ? sessions.get(o.parentId)?.meta.workspace : undefined, settings.workspaces ?? [])
   const s = adopt(newMeta({
-    cwd, title: o.title?.trim() || path.basename(cwd), model: o.model || null, permissionMode: mode,
+    cwd, title: o.title?.trim() || path.basename(cwd), ...(provider ? { provider } : {}), model: o.model || null, permissionMode: mode,
     ...(flags.length ? { flags } : {}),
     parentId: o.parentId && sessions.has(o.parentId) ? o.parentId : null,
     // Its group: the one asked for, else its parent's.
@@ -1099,6 +1109,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
 
   // What the default model ('') and each alias ran last time, for the model picker.
   if (a === 'models' && method === 'GET' && !id) return send(res, 200, { ran: aliasModels(), versions: mergeVersions(foundModels().ids) })
+  // The agent CLIs found on this machine (server/providers.ts); ?fresh=1 looks again at once.
+  if (a === 'providers' && method === 'GET' && !id) return send(res, 200, await providers(url.searchParams.get('fresh') === '1'))
 
   if (a === 'images' && method === 'GET') {
     const file = imageFile(url.pathname)
@@ -1672,7 +1684,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (c === 'keep-warm') { resumeKeepWarm(s.meta); return send(res, 200, { ok: true }) }
       if (c === 'continue') {
         if (!readNotes(s.meta)) throw new HttpError(400, 'This session has no notes yet')
-        const n = createSession({ cwd: s.meta.cwd, title: `${s.meta.title} (continued)`, model: s.meta.model, permissionMode: s.meta.permissionMode, flags: s.meta.flags, parentId: s.meta.parentId, group: s.meta.group, workspace: s.meta.workspace })
+        const n = createSession({ cwd: s.meta.cwd, title: `${s.meta.title} (continued)`, provider: s.meta.provider, model: s.meta.model, permissionMode: s.meta.permissionMode, flags: s.meta.flags, parentId: s.meta.parentId, group: s.meta.group, workspace: s.meta.workspace })
         return send(res, 200, { meta: n.meta, text: `Read \`${notesFile(s.meta.id)}\`: notes from an earlier session. Continue the work from there.` })
       }
       const err = notesNow(s, !!body.force)

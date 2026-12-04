@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { AgentLogo } from './AgentLogos.tsx'
+import { PROVIDER_NAMES } from '../../../shared/providers.ts'
 import type { Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
@@ -137,6 +139,7 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
           {m.compacting && <span className={`status-pill st-${m.status}`}>compacting</span>}
           <span className="muted mono path" title={m.cwd}>{'\u200E' + shortPath(m.cwd) + '\u200E'}</span>
           {model && <span className="muted head-model" title={m.model?.includes('-') ? undefined : 'Model used for this choice last time'}>{model}</span>}
+          {m.provider && m.provider !== 'claude' && <span className="muted head-agent" data-tip={`${PROVIDER_NAMES[m.provider].name}, through ${PROVIDER_NAMES[m.provider].cli}`}><AgentLogo id={m.provider} /></span>}
           <IdChip m={m} />
           {parent && <button className="link head-parent" title="Show the session that started this one" onClick={() => select(parent.id)}>from {parent.title}</button>}
           {/* Its transcript is public: say so, one click from its link. */}

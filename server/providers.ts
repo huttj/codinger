@@ -1,0 +1,190 @@
+// Find the agent CLIs on this machine: where each one is, its version, whether it is signed
+// in, and its models. The New Session dialog and spawn_session offer the ones found.
+// Nothing here starts a session or changes a CLI's config; it only reads.
+
+import { execFile } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { FAMILIES, modelLabel } from '../shared/models.ts'
+import { PROVIDER_NAMES, PROVIDERS, type ProviderId, type ProviderInfo, type ProviderModel } from '../shared/providers.ts'
+import { CLAUDE, childEnv } from './auth.ts'
+
+const WIN = process.platform === 'win32'
+const HOME = os.homedir()
+// A found list is good for this long; the dialog asks again after it.
+const FRESH_MS = 60_000
+
+// Where npm, Homebrew, Bun, Volta, nvm and the installers put CLIs, besides PATH: a server
+// started from a GUI or a launch agent can have a short PATH.
+function searchDirs(): string[] {
+  const dirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)
+  const more = [
+    path.join(HOME, '.local/bin'), path.join(HOME, '.npm-global/bin'), path.join(HOME, '.bun/bin'),
+    path.join(HOME, '.volta/bin'), path.join(HOME, 'Library/pnpm'), path.join(HOME, '.local/share/pnpm'),
+    '/opt/homebrew/bin', '/usr/local/bin',
+  ]
+  try {
+    const nvm = path.join(HOME, '.nvm/versions/node')
+    for (const v of fs.readdirSync(nvm)) more.push(path.join(nvm, v, 'bin'))
+  } catch { /* no nvm */ }
+  if (WIN && process.env.APPDATA) more.push(path.join(process.env.APPDATA, 'npm'))
+  return [...new Set([...dirs, ...more])]
+}
+
+// Binaries some apps carry inside them, for a CLI that is not on PATH.
+const BUNDLED: Partial<Record<ProviderId, string[]>> = {
+  codex: [
+    '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex',
+    '/Applications/Codex.app/Contents/Resources/codex-cli/bin/codex',
+    path.join(HOME, 'Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex'),
+  ],
+}
+
+function executable(file: string): boolean {
+  try { fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile() } catch { return false }
+}
+
+// The path of a CLI: CODINGER_<ID> if set, else the first match on PATH or in the usual places,
+// else a copy inside an app.
+export function findBin(id: ProviderId): string | null {
+  const set = id === 'claude' ? CLAUDE : process.env[`CODINGER_${id.toUpperCase()}`]
+  if (set && path.isAbsolute(set)) return executable(set) ? set : null
+  const name = set || PROVIDER_NAMES[id].bin
+  const names = WIN ? [`${name}.cmd`, `${name}.exe`, name] : [name]
+  for (const dir of searchDirs()) for (const n of names) { const f = path.join(dir, n); if (executable(f)) return f }
+  return BUNDLED[id]?.find(executable) ?? null
+}
+
+function run(bin: string, args: string[], timeout = 15_000): Promise<{ code: number; out: string }> {
+  return new Promise((resolve) => {
+    execFile(bin, args, { env: childEnv(), timeout, windowsHide: true, shell: WIN && /\.cmd$/i.test(bin) }, (err, stdout, stderr) => {
+      const code = err ? (typeof (err as any).code === 'number' ? (err as any).code : 1) : 0
+      resolve({ code, out: `${stdout ?? ''}\n${stderr ?? ''}`.trim() })
+    })
+  })
+}
+
+const versionIn = (out: string) => /\d+\.\d+(?:\.\d+)?(?:-[\w.]+)?/.exec(out)?.[0]
+
+function readJson(file: string): any {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return undefined }
+}
+
+// ---- each CLI --------------------------------------------------------------
+
+type Found = Pick<ProviderInfo, 'login' | 'account' | 'models' | 'defaultModel'>
+
+async function claude(bin: string): Promise<Found> {
+  const { out } = await run(bin, ['auth', 'status'])
+  let login: boolean | null = null, account: string | undefined
+  try {
+    const s = JSON.parse(out)
+    login = s.loggedIn !== false
+    account = s.subscriptionType ? `Claude ${String(s.subscriptionType)[0].toUpperCase()}${String(s.subscriptionType).slice(1)}` : s.authMethod
+  } catch { /* an older claude: unknown */ }
+  return { login, account, models: FAMILIES.map((f) => ({ id: f, label: modelLabel(f) })) }
+}
+
+const codexHome = () => process.env.CODEX_HOME || path.join(HOME, '.codex')
+
+async function codex(bin: string): Promise<Found> {
+  const { code, out } = await run(bin, ['login', 'status'])
+  const login = /logged in/i.test(out) && !/not logged in/i.test(out) ? true : code !== 0 || /not logged in/i.test(out) ? false : null
+  const account = /using (.+)$/im.exec(out)?.[1]?.trim()
+  // The model list Codex keeps from its last fetch: the ones it lists, in its order.
+  const cache = readJson(path.join(codexHome(), 'models_cache.json'))
+  const models: ProviderModel[] = (Array.isArray(cache?.models) ? cache.models : [])
+    .filter((m: any) => m?.slug && m.visibility !== 'hide')
+    .sort((a: any, b: any) => (a.priority ?? 99) - (b.priority ?? 99))
+    .map((m: any) => ({ id: String(m.slug), label: String(m.display_name ?? m.slug), ...(m.context_window ? { context: Number(m.context_window) } : {}) }))
+  let defaultModel: string | undefined
+  try { defaultModel = /^model\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.join(codexHome(), 'config.toml'), 'utf8'))?.[1] } catch { /* no config */ }
+  return { login, account, models, defaultModel }
+}
+
+// Gemini CLI signs in with Google (a token file), an API key, or Vertex AI.
+async function gemini(): Promise<Found> {
+  const dir = path.join(HOME, '.gemini')
+  const settings = readJson(path.join(dir, 'settings.json'))
+  const type = settings?.security?.auth?.selectedType ?? settings?.selectedAuthType
+  const env = process.env
+  const login = fs.existsSync(path.join(dir, 'oauth_creds.json')) || !!env.GEMINI_API_KEY || !!env.GOOGLE_API_KEY || !!env.GOOGLE_GENAI_USE_VERTEXAI ? true
+    : type ? null : false
+  const account = fs.existsSync(path.join(dir, 'oauth_creds.json')) ? 'Google account' : env.GEMINI_API_KEY || env.GOOGLE_API_KEY ? 'API key' : env.GOOGLE_GENAI_USE_VERTEXAI ? 'Vertex AI' : type
+  const defaultModel = typeof settings?.model?.name === 'string' ? settings.model.name : typeof settings?.model === 'string' ? settings.model : undefined
+  return { login, account, models: GEMINI_MODELS, defaultModel }
+}
+
+// Gemini CLI has no command that lists its models.
+const GEMINI_MODELS: ProviderModel[] = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'pro', label: 'Pro' },
+  { id: 'flash', label: 'Flash' },
+  { id: 'flash-lite', label: 'Flash Lite' },
+]
+
+// Antigravity CLI keeps its Google sign-in in the keychain, so only an API key setup can be
+// read; `agy models` lists the models it can run (it fails when not signed in).
+async function antigravity(bin: string): Promise<Found> {
+  const settings = readJson(path.join(HOME, '.gemini/antigravity-cli/settings.json'))
+  const key = settings?.modelProvider === 'gemini' && !!process.env.GEMINI_API_KEY
+  const { code, out } = await run(bin, ['models'])
+  // One model a line: its ID, a tab, its name.
+  const models: ProviderModel[] = code ? [] : out.split('\n').map((l) => /^([a-z0-9][\w.-]*)\t+(.+)$/i.exec(l.trim())).filter((x) => !!x)
+    .map((x) => ({ id: x![1], label: x![2].trim() }))
+  const login = key || models.length ? true : /auth|sign.?in|log.?in/i.test(out) ? false : null
+  return { login, account: key ? 'API key' : login ? 'Google account' : undefined, models: [...new Map(models.map((m) => [m.id, m])).values()] }
+}
+
+// Copilot CLI keeps its sign-in in the keychain; its config file names the users signed in.
+async function copilot(bin: string): Promise<Found> {
+  const dir = process.env.COPILOT_HOME || path.join(HOME, '.copilot')
+  const config = readJson(path.join(dir, 'config.json'))
+  const users = Array.isArray(config?.logged_in_users) ? config.logged_in_users : []
+  const env = process.env
+  const token = env.COPILOT_GITHUB_TOKEN || env.GH_TOKEN || env.GITHUB_TOKEN
+  const login = users.length || config?.last_logged_in_user ? true : token ? null : config ? false : null
+  const account = users.length || config?.last_logged_in_user ? 'GitHub' : token ? 'GitHub token' : undefined
+  // `copilot --help` names the models --model takes.
+  const { out } = await run(bin, ['--help'])
+  const choices = /--model[^\n]*\n?[^\n]*\(choices:([^)]*)\)/.exec(out)?.[1] ?? ''
+  const models = [...choices.matchAll(/"([^"]+)"/g)].map((m) => ({ id: m[1], label: m[1] }))
+  const defaultModel = typeof config?.model === 'string' ? config.model : undefined
+  return { login, account, models, defaultModel }
+}
+
+// Which CLIs Codinger can start sessions on now: each has a driver (server/codex.ts, server/acp.ts).
+const RUNS: Record<ProviderId, boolean> = { claude: true, codex: true, antigravity: true, gemini: true, copilot: true }
+
+async function detect(id: ProviderId): Promise<ProviderInfo> {
+  const bin = findBin(id)
+  if (!bin) return { id, installed: false, login: null, models: [], runs: false }
+  try {
+    const [v, found] = await Promise.all([
+      run(bin, ['--version']),
+      id === 'claude' ? claude(bin) : id === 'codex' ? codex(bin) : id === 'antigravity' ? antigravity(bin) : id === 'gemini' ? gemini() : copilot(bin),
+    ])
+    return { id, installed: true, path: bin, version: versionIn(v.out), ...found, runs: RUNS[id] }
+  } catch (e) {
+    return { id, installed: true, path: bin, login: null, models: [], runs: RUNS[id], error: (e as Error).message }
+  }
+}
+
+let last: { at: number; list: ProviderInfo[] } | null = null
+let busy: Promise<ProviderInfo[]> | null = null
+
+// The agent CLIs on this machine, found again when the last look is more than a minute old
+// (or when asked: a new CLI was just installed).
+export function providers(fresh = false): Promise<ProviderInfo[]> {
+  if (!fresh && last && Date.now() - last.at < FRESH_MS) return Promise.resolve(last.list)
+  busy ??= Promise.all(PROVIDERS.map(detect)).then((list) => {
+    last = { at: Date.now(), list }
+    busy = null
+    return list
+  })
+  return busy
+}
+
+// The last list found, without a new look: for code that cannot wait (a tool description).
+export const knownProviders = (): ProviderInfo[] => last?.list ?? []

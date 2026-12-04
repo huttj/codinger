@@ -1,3 +1,4 @@
+import type { ProviderId } from './providers.ts'
 // Everything the server and the browser both speak. The server keeps one
 // append-only event log per session; the browser folds it into a transcript.
 
@@ -30,6 +31,8 @@ export type SessionMeta = {
   title: string
   cwd: string
   parentId: string | null
+  // The agent CLI it runs on (shared/providers.ts); none: Claude Code.
+  provider?: ProviderId
   model: string | null
   permissionMode: PermissionMode
   flags?: string[]        // extra Claude Code flags it starts with (shared/flags.ts)

@@ -15,13 +15,15 @@ import { MAX_RUN, excerpt } from '../shared/mail.ts'
 import { cacheLeft, knownTtl } from '../shared/cache.ts'
 import type { Session } from './session.ts'
 import type { Tool } from './mcp.ts'
+import { knownProviders } from './providers.ts'
+import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
 
 export const MAX_DEPTH = 2      // a top session, its children, and theirs
 export const MAX_CHILDREN = 8   // children of one session that are not archived
 
 type Ctx = {
   sessions: Map<string, Session>
-  create(o: { cwd: string; title: string; model?: string | null; permissionMode: PermissionMode; parentId: string }): Session
+  create(o: { cwd: string; title: string; provider?: string | null; model?: string | null; permissionMode: PermissionMode; parentId: string }): Session
   workspace(m: SessionMeta): { id: string; name: string }
   hidden(s: Session, parts: Part[]): { hidden?: string; tasks?: string[] }
   changed(): void
@@ -279,15 +281,18 @@ export function mailTools(id: string): Tool[] {
           title: { type: 'string', description: 'Its name: 2 to 5 words' },
           prompt: { type: 'string', description: 'The work, with all the context it needs: it does not see your conversation' },
           cwd: { type: 'string', description: 'An existing directory, absolute or ~; yours by default' },
-          model: { type: 'string', description: 'opus, sonnet, haiku or fable for the version Claude Code picks, or a full model ID (claude-opus-4-8) for one version; omit for the default' },
+          agent: { type: 'string', enum: agentIds(), description: `The agent CLI it runs on. Omit it for your own (${providerOf(me().meta)}); choose another only when the work calls for it. On this machine: ${agentList()}` },
+          model: { type: 'string', description: `A model of that agent; omit for its default. claude: opus, sonnet, haiku or fable for the version Claude Code picks, or a full model ID (claude-opus-4-8) for one version.${agentModels()}` },
         },
       },
-      run: ({ title, prompt, cwd, model }) => {
+      run: ({ title, prompt, cwd, agent, model }) => {
         const m = me().meta
         if (depth(m) >= MAX_DEPTH) throw new Error('Your session is a child of a child, so it cannot start children. Do the work yourself, or ask your parent.')
         if (childrenOf(id).filter((c) => !c.archived).length >= MAX_CHILDREN) throw new Error(`You have ${MAX_CHILDREN} children that are not archived, the most there can be. Ask the user to archive the ones that are done.`)
         if (!String(prompt ?? '').trim()) throw new Error('Give a prompt')
-        const s = ctx.create({ cwd: String(cwd ?? '') || m.cwd, title: String(title ?? ''), model: model ? String(model) : null, permissionMode: m.permissionMode, parentId: id })
+        const provider = agent ? String(agent) : providerOf(m)
+        // Its permission mode is the parent's when both run on the same CLI; another CLI starts in its own default.
+        const s = ctx.create({ cwd: String(cwd ?? '') || m.cwd, title: String(title ?? ''), provider, model: model ? String(model) : null, permissionMode: provider === providerOf(m) ? m.permissionMode : 'default', parentId: id })
         post(s, { from: id, title: m.title, text: String(prompt) })
         return `Started \`${s.meta.id}\` ("${s.meta.title}") in ${s.meta.cwd}, with your prompt. You will hear when it ends its turn and is idle.`
       },
@@ -381,3 +386,10 @@ export function mailTools(id: string): Tool[] {
     },
   ]
 }
+
+// The agent CLIs a session can start children on: the ones found here that Codinger can run.
+const runnable = () => knownProviders().filter((p) => p.installed && p.runs)
+const agentIds = () => [...new Set(['claude', ...runnable().map((p) => p.id)])]
+const agentList = () => runnable().map((p) => `${p.id} (${PROVIDER_NAMES[p.id].name} through ${PROVIDER_NAMES[p.id].cli}${p.login === false ? ', not signed in' : ''})`).join(', ') || 'claude'
+const agentModels = () => runnable().filter((p) => p.id !== 'claude' && p.models.length)
+  .map((p) => ` ${p.id}: ${p.models.map((x) => x.id).join(', ')}${p.defaultModel ? ` (default ${p.defaultModel})` : ''}.`).join('')

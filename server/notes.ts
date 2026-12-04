@@ -217,6 +217,8 @@ function consider(s: Session, now: number) {
 export function notesNow(s: Session, force = false): string | null {
   const m = s.meta
   if (!m.started) return 'This session has no conversation yet'
+  // The notes call forks the conversation, which only Claude Code can do yet.
+  if (m.provider && m.provider !== 'claude') return 'Notes from the conversation work only in Claude Code sessions for now'
   if (busy.has(m.id)) return 'A call is already running'
   if (m.status === 'working' || m.status === 'permission') return 'Wait for the turn to end'
   const left = m.cache ? m.cache.at + m.cache.ttl - Date.now() : -1

@@ -40,6 +40,8 @@ export function parseModel(model: string): { family: string; version: string | n
 // "Opus 4.8", or "Opus" for an alias.
 export function modelLabel(model: string): string {
   const { family, version } = parseModel(model)
+  // Another agent's model (gpt-6.1-sol): its ID as it is.
+  if (!version && !(FAMILIES as readonly string[]).includes(family)) return model
   return version ? `${cap(family)} ${version}` : cap(family)
 }
 

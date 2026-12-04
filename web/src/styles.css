@@ -1363,6 +1363,10 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .seg.wrap { flex-wrap: wrap; }
 .seg .font-rounded { font-family: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif; }
 .seg .font-serif { font-family: 'Iowan Old Style', Charter, Georgia, serif; }
+.agent-pick button { padding: 6px 12px; }
+.agent-pick button:disabled { opacity: .5; }
+.agent-via { display: block; font-size: .85em; margin-top: 4px; }
+.head-agent { display: inline-flex; align-items: center; }
 .seg .font-hyperlegible { font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; }
 .seg .font-dyslexic { font-family: 'OpenDyslexic', system-ui, sans-serif; }
 .appearance-checks { display: flex; gap: 22px; }

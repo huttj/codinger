@@ -10,6 +10,8 @@ import { focusField, RichInput } from './Inputs.tsx'
 import { ChevronIcon } from './Icons.tsx'
 import { WorkspaceField } from './Workspaces.tsx'
 import { FAMILIES, modelLabel, parseModel, VERSIONS } from '../../../shared/models.ts'
+import { PROVIDER_NAMES, type ProviderId, type ProviderInfo } from '../../../shared/providers.ts'
+import { AgentLogo } from './AgentLogos.tsx'
 
 // machine: where it runs; the current session's by default.
 // title and prompt: filled in already (a link from another app, url.ts).
@@ -27,7 +29,13 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   // family: '' for the default, else an alias; version: '' for the version Claude Code picks, else a model ID.
   const [family, setFamily] = useState('')
   const [version, setVersion] = useState('')
-  const model = version || family
+  // The agent CLI it runs on, and the agent CLIs found on that machine (server/providers.ts).
+  const [provider, setProvider] = useState<ProviderId>('claude')
+  const [providers, setProviders] = useState<ProviderInfo[]>([])
+  const [otherModel, setOtherModel] = useState('')
+  const claude = provider === 'claude'
+  const info = providers.find((p) => p.id === provider)
+  const model = claude ? version || family : otherModel
   // What the default and each alias ran last time on that machine, to name its version.
   const [ran, setRan] = useState<Record<string, string>>({})
   // The versions of each family: the built-in ones until the server says, with the ones it found.
@@ -51,7 +59,7 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   // What is set there, when it is closed.
   const parent = state.sessions.find((s) => s.id === parentId)
   const summary = [
-    model && modelLabel(model),
+    model && (claude ? modelLabel(model) : info?.models.find((x) => x.id === model)?.label ?? model),
     mode !== 'auto' && { default: 'Ask before tools', acceptEdits: 'Auto-accept edits', plan: 'Plan only', bypassPermissions: 'Bypass permissions' }[mode as string],
     flags.length && `${flags.length} ${flags.length === 1 ? 'flag' : 'flags'}`,
     mcp && `${mcp.length} MCP ${mcp.length === 1 ? 'server' : 'servers'}`,
@@ -74,6 +82,14 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
       .then((r) => { if (live && r.versions) { setRan(r.ran); setVersions(r.versions) } }).catch(() => {})
     return () => { live = false }
   }, [machine])
+  useEffect(() => {
+    let live = true
+    setProvider('claude'); setProviders([])
+    void api<ProviderInfo[]>('/api/providers', 'GET', undefined, machine)
+      .then((r) => { if (live && Array.isArray(r)) setProviders(r) }).catch(() => {})
+    return () => { live = false }
+  }, [machine])
+  const installed = providers.filter((p) => p.installed)
   // The version an alias ran last time, else the newest one known.
   const picks = (alias: string) => {
     const got = ran[alias]
@@ -83,7 +99,7 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   const create = async () => {
     setBusy(true); setErr(null)
     try {
-      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd, title, model: model || null, permissionMode: mode, flags, parentId: parentId ? localId(parentId) : null, ...(mcp ? { mcp } : {}), group: machine === start && workspace === start0 ? group : undefined, workspace, mkdir: missing }, machine)
+      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd, title, ...(claude ? {} : { provider }), model: model || null, permissionMode: mode, flags, parentId: parentId ? localId(parentId) : null, ...(mcp ? { mcp } : {}), group: machine === start && workspace === start0 ? group : undefined, workspace, mkdir: missing }, machine)
       const id = globalId(machine, meta.id)
       if (prompt.trim() || images.length) await api(`/api/sessions/${id}/send`, 'POST', { parts: [{ kind: 'text', text: prompt, images }] })
       else setComposer(id, { text: '' })
@@ -111,6 +127,22 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
           <DirPicker value={cwd} onChange={setCwd} onPick={() => focusField(first.current?.querySelector<HTMLElement>('[contenteditable]'))} autoFocus={!initial} machine={machine} />
         </div>
         <label>Title <input value={title} placeholder="Defaults to the folder name" onChange={(e) => setTitle(e.target.value)} /></label>
+        {installed.length > 1 && (
+          <div className="field">Agent
+            <div className="seg wrap agent-pick" role="radiogroup" data-pid="new-session-agent">
+              {installed.map((p) => {
+                const n = PROVIDER_NAMES[p.id], twin = installed.some((q) => q.id !== p.id && PROVIDER_NAMES[q.id].name === n.name)
+                return <button key={p.id} type="button" role="radio" aria-checked={provider === p.id} className={provider === p.id ? 'on' : undefined} disabled={!p.runs}
+                  onClick={() => { setProvider(p.id); setOtherModel('') }}>
+                  <AgentLogo id={p.id} />{n.name}{twin && <span className="muted"> ({n.cli})</span>}
+                </button>
+              })}
+            </div>
+            {info && <span className="muted agent-via">
+              Runs through {PROVIDER_NAMES[info.id].cli}{info.login === false ? ', which is not signed in: run it once in a terminal to sign in' : info.account ? ` on your ${info.account} sign-in` : ''}.
+            </span>}
+          </div>
+        )}
         {workspaces().length > 1 && (
           <div className="field">Workspace
             <WorkspaceField value={workspace} onChange={(w) => { setWorkspace(w); setWsPicked(true) }} />
@@ -120,7 +152,15 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
           <span className="adv-label"><ChevronIcon size={12} className={advanced ? 'open' : undefined} />Advanced settings{!advanced && summary && <span className="muted"> · {summary}</span>}</span>
         </button>
         {advanced && <>
-          <div className={family ? 'two three' : 'two'}>
+          {!claude && <div className="two">
+            <label>Model
+              <select value={otherModel} onChange={(e) => setOtherModel(e.target.value)}>
+                <option value="">Default{info?.defaultModel ? ` (${info.models.find((x) => x.id === info.defaultModel)?.label ?? info.defaultModel})` : ''}</option>
+                {info?.models.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+              </select>
+            </label>
+          </div>}
+          {claude && <><div className={family ? 'two three' : 'two'}>
             <label>Model
               <select value={family} onChange={(e) => { setFamily(e.target.value); setVersion('') }}>
                 <option value="">Default{ran['']?.includes('-') ? ` (${modelLabel(ran[''])})` : ''}</option>
@@ -144,7 +184,7 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
           </div>
           <div className="field">MCP servers
             <McpPicker cwd={cwd} machine={machine} value={mcp} onChange={setMcp} startOff={mcpOff} always={state.machines[machine]?.settings.mcpAlways} />
-          </div>
+          </div></>}
           <div className="field">Sub-task of
             <SessionPicker sessions={state.sessions.filter((s) => s.kind === 'worker' && !s.archived && machineOf(s.id) === machine)} value={parentId} onChange={setParentId} placeholder="None. Type to search sessions" />
           </div>

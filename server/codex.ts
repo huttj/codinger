@@ -1,0 +1,191 @@
+// Sessions on Codex, through `codex app-server`: the JSON-RPC protocol Codex's IDE
+// extension uses. One process holds one Codex thread. Types: `codex app-server
+// generate-ts`. See server/bridge.ts for how it meets Session.
+
+import type { PermissionMode } from '../shared/types.ts'
+import { Bridge, registerDriver, userParts, type BridgeOpts, type BridgeState } from './bridge.ts'
+import type { Proc } from './proc.ts'
+
+type Extra = { waiting?: unknown[]; compact?: boolean }
+
+// Codinger's permission modes as Codex approval and sandbox settings. Auto mode sends
+// approvals to Codex's own reviewer, as Claude Code's auto mode uses a classifier.
+function policy(mode: PermissionMode, dirs: string[]) {
+  const write = { type: 'workspaceWrite', writableRoots: dirs, networkAccess: true, excludeTmpdirEnvVar: false, excludeSlashTmp: false }
+  switch (mode) {
+    case 'bypassPermissions': return { approvalPolicy: 'never', approvalsReviewer: 'user', sandbox: 'danger-full-access', sandboxPolicy: { type: 'dangerFullAccess' } }
+    case 'plan': return { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'read-only', sandboxPolicy: { type: 'readOnly', networkAccess: false } }
+    case 'default': return { approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: 'workspace-write', sandboxPolicy: write }
+    case 'acceptEdits': return { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'workspace-write', sandboxPolicy: write }
+    default: return { approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', sandbox: 'workspace-write', sandboxPolicy: write }
+  }
+}
+
+class Codex extends Bridge {
+  private get x(): Extra { return (this.st.extra ??= {}) as Extra }
+
+  protected open() {
+    this.request('initialize', { clientInfo: { name: 'codinger', title: 'Codinger', version: '0.1.0' }, capabilities: null })
+  }
+
+  private threadParams() {
+    const { approvalPolicy, approvalsReviewer, sandbox } = policy(this.st.mode, this.o.dirs)
+    return {
+      ...(this.o.meta.model ? { model: this.o.meta.model } : {}),
+      cwd: this.o.meta.cwd, approvalPolicy, approvalsReviewer, sandbox,
+      developerInstructions: this.o.prompt,
+      config: {
+        // Codinger's tools, which it approves itself.
+        ...(this.o.mcpUrl ? { mcp_servers: { codinger: { url: this.o.mcpUrl, default_tools_approval_mode: 'approve' } } } : {}),
+        sandbox_workspace_write: { writable_roots: this.o.dirs, network_access: true },
+      },
+    }
+  }
+
+  protected fromAgent(msg: any) {
+    if (msg.id != null && !msg.method) return this.response(this.answered(msg.id), msg)
+    const p = msg.params ?? {}
+    if (msg.id != null) return this.serverRequest(msg.id, msg.method, p)
+    switch (msg.method) {
+      case 'turn/started': this.st.turn = p.turn?.id ?? this.st.turn; this.turnStart(); return
+      case 'item/agentMessage/delta': this.delta(p.delta ?? ''); return
+      case 'item/reasoning/summaryTextDelta': this.think(p.delta ?? ''); return
+      case 'item/reasoning/summaryPartAdded': this.think('\n\n'); return
+      case 'item/started': return this.itemStarted(p.item ?? {})
+      case 'item/completed': return this.itemCompleted(p.item ?? {})
+      case 'thread/tokenUsage/updated': {
+        const u = p.tokenUsage ?? {}
+        if (u.last) this.context(u.last.totalTokens ?? (u.last.inputTokens ?? 0) + (u.last.outputTokens ?? 0), u.modelContextWindow)
+        return
+      }
+      case 'model/rerouted': if (p.toModel ?? p.model) this.st.model = p.toModel ?? p.model; return
+      case 'turn/completed': {
+        const t = p.turn ?? {}
+        this.st.turn = null
+        this.st.busy = 0
+        this.done(t.status === 'failed' ? (t.error?.message ?? 'The turn failed.') : undefined, t.status === 'interrupted')
+        const next = this.x.waiting?.shift()
+        if (next) this.startTurn(next as unknown[])
+        return
+      }
+    }
+  }
+
+  private itemStarted(item: any) {
+    switch (item.type) {
+      case 'commandExecution': return this.toolUse(item.id, 'Bash', { command: item.command, ...(item.cwd && item.cwd !== this.o.meta.cwd ? { cwd: item.cwd } : {}) })
+      case 'fileChange': return this.toolUse(item.id, 'Edit', { file_path: (item.changes ?? []).map((c: any) => c.path).join(', '), changes: (item.changes ?? []).map((c: any) => ({ path: c.path, kind: c.kind })) })
+      case 'mcpToolCall': return this.toolUse(item.id, `mcp__${item.server}__${item.tool}`, item.arguments ?? {})
+      case 'dynamicToolCall': return this.toolUse(item.id, item.tool, item.arguments ?? {})
+      case 'webSearch': return this.toolUse(item.id, 'WebSearch', { query: item.query ?? '' })
+    }
+  }
+
+  private itemCompleted(item: any) {
+    switch (item.type) {
+      case 'agentMessage':
+        // No deltas came (an older Codex, or a message sent whole): the text is here.
+        if (!this.st.text && item.text) this.delta(item.text)
+        this.flush()
+        return
+      case 'reasoning':
+        if (!this.st.thinking) this.think([...(item.summary ?? []), ...(item.summary?.length ? [] : item.content ?? [])].join('\n\n'))
+        return
+      case 'commandExecution':
+        return this.toolResult(item.id, item.aggregatedOutput ?? '', item.status === 'failed' || item.status === 'declined' || (item.exitCode != null && item.exitCode !== 0))
+      case 'fileChange':
+        return this.toolResult(item.id, `${item.status}: ${(item.changes ?? []).map((c: any) => `${c.kind?.type ?? c.kind ?? ''} ${c.path}`).join(', ')}`, item.status !== 'completed')
+      case 'mcpToolCall': {
+        const text = item.error ? String(item.error.message ?? JSON.stringify(item.error)) : (item.result?.content ?? []).map((c: any) => c.type === 'text' ? c.text : `[${c.type}]`).join('\n')
+        return this.toolResult(item.id, text, !!item.error)
+      }
+      case 'dynamicToolCall':
+        return this.toolResult(item.id, (item.contentItems ?? []).map((c: any) => c.text ?? `[${c.type}]`).join('\n'), item.success === false)
+      case 'webSearch': return this.toolResult(item.id, '')
+      case 'contextCompaction':
+        this.emit({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: this.x.compact ? 'manual' : 'auto' } })
+        this.x.compact = false
+        return
+    }
+  }
+
+  // Codex asks before a command or a file change, as claude asks for a permission.
+  private serverRequest(id: string | number, method: string, p: any) {
+    const key = `cx-${id}`
+    switch (method) {
+      case 'item/commandExecution/requestApproval':
+        return this.ask(key, { rpc: id, kind: 'cmd' }, 'Bash', { command: p.command ?? '', ...(p.cwd ? { cwd: p.cwd } : {}) }, { toolUseId: p.itemId, canAlways: true, description: p.reason ?? undefined })
+      case 'item/fileChange/requestApproval':
+        return this.ask(key, { rpc: id, kind: 'file' }, 'Edit', { file_path: p.grantRoot ?? '', ...(p.reason ? { description: p.reason } : {}) }, { toolUseId: p.itemId, canAlways: true, description: p.reason ?? undefined })
+      case 'mcpServer/elicitation/request':
+        return this.ask(key, { rpc: id, kind: 'elicit' }, `MCP ${p.serverName ?? ''}`.trim(), { description: p.message ?? '' }, { description: p.message ?? undefined })
+      default:
+        return this.fail(id, `Codinger does not handle ${method}`)
+    }
+  }
+
+  private response(method: string | undefined, msg: any) {
+    const r = msg.result ?? {}
+    if (msg.error) {
+      const text = String(msg.error.message ?? 'error')
+      if (method === 'turn/start') { this.st.busy = 0; this.done(text); return }
+      if (method === 'turn/interrupt') return
+      this.st.queue = []
+      this.done(text)
+      return
+    }
+    switch (method) {
+      case 'initialize':
+        this.notify('initialized', {})
+        if (this.st.sid) this.request('thread/resume', { threadId: this.st.sid, excludeTurns: true, ...this.threadParams() })
+        else this.request('thread/start', this.threadParams())
+        return
+      case 'thread/start': case 'thread/resume':
+        this.opened(r.thread?.id ?? this.st.sid, r.model ?? null)
+        return
+      case 'turn/start': this.st.turn = r.turn?.id ?? this.st.turn; return
+    }
+  }
+
+  protected prompt(content: any) {
+    const { text, images } = userParts(content)
+    // /compact compacts the thread; Codex's other slash commands belong to its terminal UI.
+    if (text.length === 1 && /^\/compact\b/.test(text[0].trim()) && !images.length) {
+      this.x.compact = true
+      this.turnStart()
+      this.request('thread/compact/start', { threadId: this.st.sid })
+      return
+    }
+    const input: unknown[] = [
+      ...text.map((t) => ({ type: 'text', text: t, text_elements: [] })),
+      ...images.map((i) => ({ type: 'image', url: `data:${i.mediaType};base64,${i.data}` })),
+    ]
+    if (this.st.turn || this.st.busy) { (this.x.waiting ??= []).push(input); return }
+    this.startTurn(input)
+  }
+
+  private startTurn(input: unknown[]) {
+    const { approvalPolicy, approvalsReviewer, sandboxPolicy } = policy(this.st.mode, this.o.dirs)
+    this.st.busy = 1
+    this.turnStart()
+    this.request('turn/start', { threadId: this.st.sid, input, approvalPolicy, approvalsReviewer, sandboxPolicy })
+  }
+
+  protected interrupt() {
+    this.x.waiting = []
+    if (this.st.sid && this.st.turn) this.request('turn/interrupt', { threadId: this.st.sid, turnId: this.st.turn })
+  }
+
+  // The next turn starts with the new mode (turn/start carries it).
+  protected setMode(_mode: PermissionMode) {}
+
+  protected answer(key: string, allow: boolean, always: boolean) {
+    const a = this.st.asks[key]
+    if (!a) return
+    delete this.st.asks[key]
+    if (a.kind === 'elicit') this.respond(a.rpc, { action: allow ? 'accept' : 'decline', content: allow ? {} : null, _meta: null })
+    else this.respond(a.rpc, { decision: allow ? (always ? 'acceptForSession' : 'accept') : 'decline' })
+  }
+}
+
+registerDriver('codex', { args: () => ['app-server'], make: (proc: Proc, o: BridgeOpts, state?: BridgeState) => new Codex(proc, o, state) })

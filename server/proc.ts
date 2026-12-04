@@ -33,12 +33,13 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch
 const WIN = process.platform === 'win32'
 const RELAY = path.join(import.meta.dirname, 'proc-relay.ts')
 const pipeName = (key: string) => `\\\\.\\pipe\\codinger-${key}`
-// The pid is still the claude process (or relay) Codinger started, not a new process given the same pid.
+// The pid is still the claude process (or another agent CLI's server, or the relay) Codinger started, not a new process given the same pid.
 const ours = (pid: number) => {
   try {
     return alive(pid) && (WIN
       ? execFileSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { encoding: 'utf8', windowsHide: true }).includes(RELAY)
-      : execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).includes('--input-format stream-json'))
+      : execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })
+        .match(/--input-format stream-json| app-server\b| acp\b| --acp\b/) != null)
   } catch { return false }
 }
 

@@ -22,6 +22,11 @@ import type { Block, Event, Part, PermissionMode, SessionMeta, Status, Usage } f
 import { AUTH_ERROR, CLAUDE, childEnv } from './auth.ts'
 import { entryBefore } from './history.ts'
 import { Proc } from './proc.ts'
+import { adoptBridge, fromClaudeArgs, spawnBridge, type BridgeState, type Channel } from './bridge.ts'
+import './acp.ts'
+import './codex.ts'
+import { findBin } from './providers.ts'
+import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
 import { keepMediaIn } from './media.ts'
 import { addSpend, costOf } from '../shared/prices.ts'
 import { appendEvent, flushEvents, imageFile, keptPrompt, knownWindow, learnModel, learnWindow, promptFile, promptHash, readEvents, writeEvents } from './store.ts'
@@ -59,7 +64,7 @@ export function slashCommand(parts: Part[]): string {
 export class Session {
   meta: SessionMeta
   private events: Event[] | null = null
-  private proc: Proc | null = null
+  private proc: Channel | null = null
   private outstanding = 0        // turns sent but not yet finished
   private background = 0         // background tasks (shells, agents) the process is running
   private sleepTimer: NodeJS.Timeout | null = null
@@ -98,6 +103,19 @@ export class Session {
     // A status saved by an older version can disagree with what it rests on (an old reset once left 'asking' with no asks).
     if (meta.status === 'asking' && !meta.pendingAsks) meta.status = meta.unread ? 'waiting' : 'idle'
     if (meta.status === 'waiting' && !meta.unread) meta.status = 'idle'
+  }
+
+  // The session runs on Claude Code (not on another agent CLI through a Bridge).
+  private get claude() { return providerOf(this.meta) === 'claude' }
+
+  // Another agent CLI's process, through its driver (server/bridge.ts). state: from a handoff.
+  private bridgeOpts(): Parameters<typeof spawnBridge>[1] {
+    const m = this.meta
+    const id = providerOf(m)
+    const bin = findBin(id)
+    if (!bin) throw new Error(`${PROVIDER_NAMES[id].cli} is not installed on this machine`)
+    const { args, prompt } = this.launch()
+    return { meta: m, bin, prompt: fs.readFileSync(this.promptFile(prompt, true), 'utf8'), ...fromClaudeArgs(args), env: childEnv() }
   }
 
   // Claude Code runs background work (shells, agents) that starts a turn when it ends.
@@ -170,8 +188,16 @@ export class Session {
     if (this.proc && !this.stopping) return
     this.stopping = false
     this.newPrompt = false   // this process starts with the newest prompt file
-    const { args, prompt } = this.launch()
     const m = this.meta
+    if (!this.claude) {
+      if (!fs.existsSync(m.cwd)) throw new Error(`Directory not found: ${m.cwd}`)
+      const b = spawnBridge(providerOf(m), this.bridgeOpts())
+      this.proc = b
+      this.listen(b)
+      this.refresh()
+      return
+    }
+    const { args, prompt } = this.launch()
     const full = [
       '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
       '--include-partial-messages', '--permission-prompt-tool', 'stdio',
@@ -197,7 +223,7 @@ export class Session {
     this.refresh()
   }
 
-  private listen(p: Proc) {
+  private listen(p: Channel) {
     const m = this.meta
     p.start((line) => {
       if (this.proc !== p || !line.trim()) return // let go of by a rewind
@@ -220,10 +246,10 @@ export class Session {
         // Asleep or closed: nothing to report.
       } else if (code && signal !== 'SIGTERM') {
         const tail = p.stderrTail().trim().split('\n').slice(-6).join('\n')
-        this.meta.error = `claude exited with code ${code}${tail ? `: ${tail}` : ''}`
+        this.meta.error = `${this.claude ? 'claude' : PROVIDER_NAMES[providerOf(this.meta)].bin} exited with code ${code}${tail ? `: ${tail}` : ''}`
         this.notice(this.meta.error, 'error')
       } else if (wasBusy) {
-        this.notice('The Claude process stopped before the end of its turn.', 'warn', { cut: true })
+        this.notice(`The ${this.claude ? 'Claude' : PROVIDER_NAMES[providerOf(this.meta)].cli} process stopped before the end of its turn.`, 'warn', { cut: true })
       }
       this.hooks.delta(this, '', true)
       this.refresh()
@@ -248,8 +274,12 @@ export class Session {
     const r = Proc.adopt(this.meta.id)
     if (!r) return null
     this.cut = false
-    const st = r.state as { outstanding: number; background: number; interrupted: boolean; compacting: boolean; pending: [string, { input: any; suggestions: any[] }][]; callFrom: number; callStart: number }
-    this.proc = r.proc
+    const st = r.state as { outstanding: number; background: number; interrupted: boolean; compacting: boolean; pending: [string, { input: any; suggestions: any[] }][]; callFrom: number; callStart: number; bridge?: BridgeState }
+    if (this.claude) this.proc = r.proc
+    else {
+      try { this.proc = st.bridge ? adoptBridge(providerOf(this.meta), r.proc, st.bridge, this.bridgeOpts()) : null } catch { this.proc = null }
+      if (!this.proc) { r.proc.kill(); return null }
+    }
     this.outstanding = st.outstanding
     this.background = st.background
     this.interrupted = st.interrupted
@@ -257,7 +287,7 @@ export class Session {
     this.callFrom = st.callFrom
     this.callStart = st.callStart
     this.meta.compacting = st.compacting
-    this.listen(r.proc)
+    this.listen(this.proc)
     this.refresh()
     return r.proc.key
   }
@@ -272,6 +302,7 @@ export class Session {
   // reads the same prompt cache; forked, and not saved. The prompt goes on stdin.
   forkCommand() {
     const m = this.meta
+    if (!this.claude) throw new Error(`One-off calls need Claude Code; this session runs on ${PROVIDER_NAMES[providerOf(m)].name}`)
     const { args, prompt } = this.launch()
     return {
       cmd: CLAUDE,
@@ -412,6 +443,7 @@ export class Session {
     const e = ev[i]
     if (e?.t !== 'user') throw new Error('That is not one of your messages')
     const m = this.meta
+    if (!this.claude) throw new Error(`Rewind works only in Claude Code sessions for now; this one runs on ${PROVIDER_NAMES[providerOf(m)].name}`)
     const text = e.parts.map(partText).filter((t) => t.trim()).join('\n\n').trim()
     const nth = ev.slice(0, i).filter((x) => x.t === 'user' && x.parts.map(partText).filter((t) => t.trim()).join('\n\n').trim() === text).length
     // A message sent just before a fork or a /clear is filed under the old id; look in both.
@@ -522,8 +554,8 @@ export class Session {
           // /clear starts a new conversation under a new id, and so does a fork after a rewind; resume that one next time.
           if (msg.session_id) { m.claudeSessionId = msg.session_id; m.resumeAt = null }
           if (Array.isArray(msg.terminal_slash_commands)) this.terminalOnly = new Set(msg.terminal_slash_commands)
-          if (msg.model && msg.model !== m.model) { learnModel(m.model, msg.model); m.model = msg.model; m.context.window = knownWindow(m.model) }
-          if (msg.apiKeySource && msg.apiKeySource !== 'none') this.notice(`Claude is authenticating with ${msg.apiKeySource}, which may bill per token.`, 'warn')
+          if (msg.model && msg.model !== m.model) { if (this.claude) { learnModel(m.model, msg.model); m.context.window = knownWindow(msg.model) } m.model = msg.model }
+          if (this.claude && msg.apiKeySource && msg.apiKeySource !== 'none') this.notice(`Claude is authenticating with ${msg.apiKeySource}, which may bill per token.`, 'warn')
           this.refresh()
         } else if (msg.subtype === 'background_tasks_changed') {
           this.background = Array.isArray(msg.tasks) ? msg.tasks.length : 0
@@ -549,7 +581,7 @@ export class Session {
       case 'assistant': {
         const a = msg.message ?? {}
         const synthetic = a.model === '<synthetic>'
-        if (!synthetic && a.usage) {
+        if (!synthetic && a.usage && this.claude) {
           // A message's blocks come as separate lines with the usage so far: count only what grew.
           // Subagents' calls count too: they are this session's spend.
           const id = a.id ?? msg.uuid, usd = costOf(a.usage, a.model ?? m.model), prev = this.costSeen.get(id) ?? 0
@@ -618,7 +650,7 @@ export class Session {
           this.notice('Interrupted.')
         } else if (msg.is_error) {
           m.error = String(msg.result ?? msg.subtype ?? 'error').slice(0, 500)
-          if (AUTH_ERROR.test(m.error) && this.authRetry == null) this.authError()
+          if (this.claude && AUTH_ERROR.test(m.error) && this.authRetry == null) this.authError()
         }
         if (!this.outstanding) this.interrupted = false
         if (msg.num_turns > 0 || msg.is_error) {
@@ -675,6 +707,14 @@ export class Session {
         }
         return
       }
+      // From a Bridge: the context in use now, and a note for the transcript.
+      case 'context': {
+        m.context.used = msg.used ?? m.context.used
+        if (msg.window) m.context.window = msg.window
+        this.refresh()
+        return
+      }
+      case 'codinger_notice': this.notice(String(msg.text ?? ''), 'warn'); return
       case 'rate_limit_event': {
         const i = msg.rate_limit_info ?? {}
         const w = i.unifiedWindows ?? {}
