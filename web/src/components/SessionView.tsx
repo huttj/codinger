@@ -89,11 +89,14 @@ const MODES: { v: PermissionMode; label: string }[] = [
 ]
 
 // The session's names: in Claude Code it is "codinger-<id>". A click copies that name.
+// Its id as @7ef1aff9, the address that send_message and read_session take; a click copies it so,
+// and agents know the form from their instructions (server/prompts.ts). The marks keep the @ in
+// front: .head-sub .mono runs right to left, so a long one is cut at its start.
 function IdChip({ m }: { m: SessionMeta }) {
   const [copied, setCopied] = useState(false)
-  const name = `codinger-${localId(m.id)}`
-  const copy = () => { void navigator.clipboard.writeText(name); setCopied(true); setTimeout(() => setCopied(false), 1200) }
-  return <button className="link mono head-id" title={`Codinger session ${localId(m.id)}\nClaude Code: name ${name}, session ${m.claudeSessionId}\nClick to copy the name`} onClick={copy}>{copied ? 'copied' : name}</button>
+  const id = `@${localId(m.id)}`
+  const copy = () => { void navigator.clipboard.writeText(id); setCopied(true); setTimeout(() => setCopied(false), 1200) }
+  return <button className="link mono head-id" title={`Codinger session ${id}\n${m.provider ? PROVIDER_NAMES[m.provider].cli : `Claude Code: name codinger-${localId(m.id)},`} session ${m.claudeSessionId}\nClick to copy ${id}`} onClick={copy}>{copied ? 'copied' : `\u200E${id}\u200E`}</button>
 }
 
 // How hard it thinks, after its id. A menu where the agent takes a new level mid-chat (Codex,

@@ -39,7 +39,7 @@ import { backfillSubagentSpend } from './subspend.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { answered, askTools, asksReply, cancelAsk, forgetAsks, startAsks } from './asks.ts'
 import { forgetIcon, setIcon } from './icons.ts'
-import { MAIL_TOOLS, flushMail, mailTools, release, startMail, stepped, takeMail, turnEnded, userWrote } from './mail.ts'
+import { MAIL_TOOLS, flushMail, mailTools, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey } from './mail.ts'
 import { AUTOPILOT_MODES, amount, nudge, startAutopilot, usedOf, verdict } from './autopilot.ts'
 import { blame, initFileHistory, noteEdit, record as recordVersion, versions } from './filehistory.ts'
 import { claim, refresh, toolEnded, toolStarted, whoChanged } from './changes.ts'
@@ -696,7 +696,7 @@ function workspaceTools(id: string): Tool[] {
     return { icon: String(x) }
   }
   const worker = (x: unknown) => {
-    const s = sessions.get(String(x ?? '').trim())
+    const s = sessions.get(sessionKey(x))
     if (!s || s.meta.kind !== 'worker') throw new Error(`No session "${x}". Call list_sessions.`)
     return s
   }

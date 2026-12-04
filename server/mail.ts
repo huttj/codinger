@@ -78,8 +78,11 @@ function isAncestor(id: string, m: SessionMeta): boolean {
   return false
 }
 
+// A session id as a tool got it: with or without the @ the header shows (@7ef1aff9).
+export const sessionKey = (id: unknown) => String(id ?? '').trim().replace(/^@/, '')
+
 function session(id: unknown): Session {
-  const s = ctx.sessions.get(String(id ?? ''))
+  const s = ctx.sessions.get(sessionKey(id))
   if (!s || s.meta.kind !== 'worker') throw new Error(`No session "${id}". Call list_sessions.`)
   return s
 }
@@ -348,7 +351,7 @@ export function mailTools(id: string): Tool[] {
         const m = me().meta
         if (mode === 'any') m.mailFilter = undefined
         else if (mode === 'only') {
-          const list = (Array.isArray(ids) ? ids : []).map(String)
+          const list = (Array.isArray(ids) ? ids : []).map(sessionKey)
           const unknown = list.filter((x) => !metaOf(x))
           if (unknown.length) throw new Error(`No sessions ${unknown.join(', ')}. Call list_sessions.`)
           if (!list.length) throw new Error('Give the ids')
