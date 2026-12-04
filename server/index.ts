@@ -52,7 +52,7 @@ import {
   DATA, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, resolveModel, aliasModels, foundModels, loadSessions, keptPrompt, promptFile, promptHash, loadSettings, saveImage, saveSessions, saveSettings,
 } from './store.ts'
 import { startModelCheck } from './models.ts'
-import { customLogos, knownProviders, providers } from './providers.ts'
+import { customLogos, knownProviders, providers, removeLogos } from './providers.ts'
 import { isProvider, PROVIDER_NAMES } from '../shared/providers.ts'
 import { mergeVersions } from '../shared/models.ts'
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
@@ -334,11 +334,15 @@ function expectModel(model: string | null | undefined): string | null {
 
 function newMeta(o: Partial<SessionMeta> & { cwd: string; title: string }): SessionMeta {
   const now = Date.now()
-  const expected = expectModel(o.model)
+  // Another agent's session expects the model it names, else that agent's default; Claude's
+  // guess (expectModel) is for Claude Code only.
+  const other = o.provider && o.provider !== 'claude' ? knownProviders().find((p) => p.id === o.provider) : undefined
+  const expected = o.provider && o.provider !== 'claude' ? o.model || other?.defaultModel || null : expectModel(o.model)
+  const window = other?.models.find((x) => x.id === expected)?.context
   return {
     id: randomUUID().slice(0, 8), kind: 'worker', parentId: null, model: null, permissionMode: 'auto',
     claudeSessionId: randomUUID(), started: false, createdAt: now, lastActivity: now, status: 'new',
-    running: false, unread: false, compacting: false, context: { used: 0, window: knownWindow(expected) }, pendingAsks: 0,
+    running: false, unread: false, compacting: false, context: { used: 0, window: window ?? knownWindow(expected) }, pendingAsks: 0,
     lastText: '', error: null, archived: false, ...(expected ? { expectedModel: expected } : {}), ...o,
   }
 }
@@ -1112,6 +1116,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   // The agent CLIs found on this machine (server/providers.ts); ?fresh=1 looks again at once.
   if (a === 'providers' && method === 'GET' && !id) return send(res, 200, await providers(url.searchParams.get('fresh') === '1'))
   if (a === 'agent-logos' && method === 'GET' && !id) return send(res, 200, customLogos())
+  if (a === 'agent-logos' && method === 'DELETE' && !id) { removeLogos(); return send(res, 200, customLogos()) }
 
   if (a === 'images' && method === 'GET') {
     const file = imageFile(url.pathname)

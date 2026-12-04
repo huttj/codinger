@@ -200,6 +200,20 @@ const LOGOS = path.join(DATA, 'agent-logos')
 const LOGO_TYPES: Record<string, string> = { '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
 const LOGO_NAMES: Record<string, ProviderId[]> = { claude: ['claude'], chatgpt: ['codex'], codex: ['codex'], gemini: ['gemini', 'antigravity'], antigravity: ['antigravity'], copilot: ['copilot'] }
 
+// Delete the logo files (only names and types customLogos reads); returns how many went.
+export function removeLogos(): number {
+  let n = 0
+  try {
+    for (const f of fs.readdirSync(LOGOS)) {
+      const { name, ext } = path.parse(f)
+      if (!LOGO_TYPES[ext.toLowerCase()] || !LOGO_NAMES[name.toLowerCase()]) continue
+      fs.rmSync(path.join(LOGOS, f), { force: true })
+      n++
+    }
+  } catch { /* no folder */ }
+  return n
+}
+
 // mono: the agents whose logo has no colour but black (an SVG): the page draws those in the
 // text colour even in colour mode, so they show on a dark background.
 export function customLogos(): { logos: Partial<Record<ProviderId, string>>; mono: ProviderId[] } {

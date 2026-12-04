@@ -9,6 +9,8 @@ import { api, changed, state, useStore } from '../store.ts'
 import { applyAppearance, holdAppearance, loadFonts } from '../appearance.ts'
 import { Mascot } from './Mascot.tsx'
 import { XIcon } from './Icons.tsx'
+import { removeCustomLogos, useCustomLogos } from './AgentLogos.tsx'
+import { confirmDialog } from './ConfirmDialog.tsx'
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 const SURFACE_NOTE: Record<string, [string, string?]> = { warm: ['Paper'], neutral: ['Grey'], cool: ['Blue-grey'], black: ['Black', 'Pure black in dark mode (for OLED); grey in light mode'] }
@@ -53,6 +55,31 @@ export function AppearanceDialog({ welcome, onClose }: { welcome?: boolean; onCl
           <button className="primary" onClick={close}>{welcome ? 'Start' : 'Done'}</button>
         </div>
       </div>
+    </div>
+  )
+}
+
+// Logo files you added for the agents (~/.codinger/agent-logos/): off, in colour or desaturated,
+// and a button that deletes them. With none, where to put them.
+function LogoRow({ a }: { a: Appearance }) {
+  const { logos } = useCustomLogos()
+  const n = new Set(Object.values(logos)).size
+  const pick = a.logos ?? 'color'
+  const remove = async () => {
+    if (!await confirmDialog({ title: 'Remove the brand logos?', body: `Codinger deletes the ${n === 1 ? 'logo file' : `${n} logo files`} in ~/.codinger/agent-logos/ and shows its own marks again.`, action: 'Remove', danger: true })) return
+    await removeCustomLogos()
+  }
+  return (
+    <div className="appearance-row">
+      <span className="appearance-label">Logos</span>
+      {n ? <>
+        <div className="seg" data-pid="appearance-logos">
+          <button className={pick === 'off' ? 'on' : ''} onClick={() => setAppearance({ logos: 'off' })}>Codinger marks</button>
+          <button className={pick === 'color' ? 'on' : ''} onClick={() => setAppearance({ logos: 'color' })}>Brand, color</button>
+          <button className={pick === 'mono' ? 'on' : ''} onClick={() => setAppearance({ logos: 'mono' })}>Brand, desaturated</button>
+        </div>
+        <button className="link danger" data-pid="appearance-logos-remove" onClick={() => void remove()}>Remove logo files</button>
+      </> : <span className="muted appearance-hint">Codinger's own marks. To show brand logos, put files named claude, chatgpt, gemini or copilot (.svg, .png, .jpg or .webp) in <code>~/.codinger/agent-logos/</code>.</span>}
     </div>
   )
 }
@@ -112,13 +139,7 @@ export function AppearancePanel() {
           ))}
         </div>
       </div>
-      <div className="appearance-row">
-        <span className="appearance-label">Agent logos</span>
-        <div className="seg" data-pid="appearance-logos">
-          <button className={a.logos !== 'mono' ? 'on' : ''} onClick={() => set({ logos: 'color' })}>Color</button>
-          <button className={a.logos === 'mono' ? 'on' : ''} onClick={() => set({ logos: 'mono' })}>Desaturated</button>
-        </div>
-      </div>
+      <LogoRow a={a} />
       <div className="appearance-checks">
         <label className="settings-check">
           <input type="checkbox" checked={!!a.compact} onChange={(e) => set({ compact: e.target.checked })} />

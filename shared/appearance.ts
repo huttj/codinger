@@ -22,8 +22,9 @@ export type Appearance = {
   textSize?: keyof typeof TEXT_SIZES
   compact?: boolean         // one-line rows in the sidebar
   calm?: boolean            // critters keep still
-  // Logo files you added for the agents (~/.codinger/agent-logos/): in their own colours, or 'mono' in the text colour.
-  logos?: 'color' | 'mono'
+  // Logo files you added for the agents (~/.codinger/agent-logos/): in their own colours, 'mono' in the
+  // text colour, or 'off': Codinger's own marks.
+  logos?: 'color' | 'mono' | 'off'
 }
 
 export const DEFAULT_APPEARANCE: Appearance = { theme: 'system', accent: 'teal', surface: 'warm' }
@@ -45,7 +46,7 @@ export function cleanAppearance(x: unknown): Appearance {
     ...(textSize !== 'medium' ? { textSize } : {}),
     ...(a.compact === true ? { compact: true } : {}),
     ...(a.calm === true ? { calm: true } : {}),
-    ...(a.logos === 'mono' ? { logos: 'mono' as const } : {}),
+    ...(a.logos === 'mono' || a.logos === 'off' ? { logos: a.logos } : {}),
   }
 }
 

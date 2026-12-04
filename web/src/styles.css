@@ -241,9 +241,11 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
 .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-sub { display: flex; align-items: center; font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); white-space: nowrap; overflow: hidden; }
 .row-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.row-model { flex: none; display: inline-flex; align-items: baseline; gap: 3px; margin-right: 6px; }
+.row-model { flex: none; display: inline-flex; align-items: baseline; gap: 3px; margin-right: 4px; }
+.row-sep { margin-left: 1px; }
 /* On the baseline, then down by half of what it is taller than the capitals (about .7em), so it centres on them at any text size. */
-.row-model .agent-logo, .row-model .agent-logo.own { flex: none; width: .95em; height: .95em; position: relative; top: .125em; }
+/* Whole pixels, so every row rounds the same way. */
+.row-model .agent-logo, .row-model .agent-logo.own { flex: none; width: round(.95em, 1px); height: round(.95em, 1px); position: relative; top: round(.125em, 1px); }
 .agent-logo.own { display: inline-block; width: var(--s); height: var(--s); background: var(--logo) center / contain no-repeat; }
 .agent-logo.own.mono, .mono-logos .agent-logo.own { background: currentColor; -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
 .row-sub > .cache-hint { flex: none; white-space: pre; }
@@ -906,7 +908,7 @@ button.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); w
 .mail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: calc(12px * var(--fs, 1)); color: var(--codinger); margin-bottom: 3px; }
 .mail-head .link.mail-who { color: inherit; font-weight: 600; padding: 0; }
 .mail-head .mail-quote { flex-basis: 100%; margin: 0; }
-.row-from { color: var(--muted); font-weight: 400; }
+.row-child { display: inline-flex; vertical-align: -1px; margin-left: 5px; color: var(--muted); }
 .mail-text { white-space: pre-wrap; max-height: 8em; overflow: auto; font-size: calc(12.5px * var(--fs, 1)); margin: 0 -10px; padding: 2px 10px; }
 .task-mark-btn { align-items: center; cursor: pointer; padding: 2px; margin: -2px; border-radius: 4px; } .task-mark-btn:hover { background: rgba(127, 127, 127, .15); }
 .log-tail { margin-top: 6px; } .log-tail > summary { color: var(--muted); font-size: calc(12.5px * var(--fs, 1)); } .log-tail > summary:hover { color: var(--text); }
@@ -1347,6 +1349,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .row-artifacts { color: var(--muted); }
 .row-spend { color: var(--muted); }
 .tip { position: fixed; z-index: 100; max-width: min(380px, 90vw); padding: 7px 10px; border-radius: 8px; background: light-dark(var(--card), var(--text)); color: light-dark(var(--text), var(--bg)); border: 1px solid light-dark(var(--line), transparent); font-size: calc(12.5px * var(--fs, 1)); line-height: 1.4; white-space: pre-line; pointer-events: none; opacity: 0; transition: opacity .1s; box-shadow: 0 4px 16px light-dark(rgba(0, 0, 0, .12), rgba(0, 0, 0, .25)); }
+.appearance-row:has([data-pid="appearance-logos"]), .appearance-row:has(.appearance-hint) { flex-wrap: wrap; row-gap: 6px; }
+.appearance-row .link.danger { color: var(--bad); font-size: calc(12.5px * var(--fs, 1)); }
+.appearance-hint { flex: 1; min-width: 200px; font-size: calc(12.5px * var(--fs, 1)); }
 .tip.on { opacity: 1; }
 .emoji-peek { position: fixed; z-index: 101; display: flex; align-items: center; justify-content: center; min-width: calc(1em + 12px); min-height: calc(1em + 12px); padding: 6px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0, 0, 0, .2); font-size: 40px; line-height: 1; pointer-events: none; opacity: 0; }
 .emoji-peek.on { opacity: 1; }

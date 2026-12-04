@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from 'react'
 import type { ProviderId } from '../../../shared/providers.ts'
-import { api } from '../store.ts'
+import { api, useStore } from '../store.ts'
 
 // The logo files of this machine, asked for once.
 type Custom = { logos: Partial<Record<ProviderId, string>>; mono: ProviderId[] }
@@ -15,10 +15,21 @@ function subscribe(f: () => void) {
   subs.add(f)
   if (!asked) {
     asked = true
-    void api<Custom>('/api/agent-logos', 'GET').then((r) => { if (r?.logos) { custom = { logos: r.logos, mono: r.mono ?? [] }; for (const g of subs) g() } }).catch(() => {})
+    void api<Custom>('/api/agent-logos', 'GET').then(setCustom).catch(() => {})
   }
   return () => { subs.delete(f) }
 }
+function setCustom(r: Custom | undefined) {
+  if (!r?.logos) return
+  custom = { logos: r.logos, mono: r.mono ?? [] }
+  for (const g of subs) g()
+}
+
+// The logo files there are, for Settings.
+export const useCustomLogos = (): Custom => useSyncExternalStore(subscribe, () => custom)
+
+// Delete the logo files: Codinger's own marks show again.
+export async function removeCustomLogos() { setCustom(await api<Custom>('/api/agent-logos', 'DELETE')) }
 
 const ray = (deg: number, r0: number, r1: number) => {
   const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a)
@@ -43,8 +54,8 @@ const copilot = <>
 const MARKS: Record<ProviderId, React.ReactNode> = { claude, codex: chatgpt, antigravity: gemini, gemini, copilot }
 
 export function AgentLogo({ id, size = 14, className }: { id: ProviderId; size?: number; className?: string }) {
-  const c = useSyncExternalStore(subscribe, () => custom)
-  const own = c.logos[id]
+  const c = useCustomLogos()
+  const own = useStore().settings.appearance?.logos === 'off' ? undefined : c.logos[id]
   // A logo file: as a background in colour mode, as a mask filled with the text colour in
   // Desaturated mode (html.mono-logos) or when it is black only (styles.css).
   if (own) return <span className={`icon agent-logo own${c.mono.includes(id) ? ' mono' : ''}${className ? ' ' + className : ''}`} style={{ '--s': `${size}px`, '--logo': `url("${own}")` } as React.CSSProperties} aria-hidden />

@@ -9,7 +9,7 @@ import { WorkspaceSelect, sendGroupItems, sendItems, workspaceAt, workspaceDragE
 import { fatigue, timeAgo } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { NewSession } from './NewSession.tsx'
-import { ArchiveIcon, ChevronIcon, CloudIcon, DesktopIcon, GearIcon, LaptopIcon, PlusIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
+import { ArchiveIcon, ChevronIcon, ChildIcon, CloudIcon, DesktopIcon, GearIcon, LaptopIcon, PlusIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
 import { TasksDialog } from './TasksDialog.tsx'
 import { ArtifactIcon } from './Artifacts.tsx'
 import type { Artifact } from '../../../shared/artifacts.ts'
@@ -771,7 +771,7 @@ const SnowIcon = ({ size = 11 }: { size?: number }) => (
 // The agent and the model a session runs: its mark, and the model's short name.
 function RowModel({ s }: { s: SessionMeta }) {
   const model = s.model ?? s.expectedModel
-  return <span className="row-model"><AgentLogo id={s.provider ?? 'claude'} size={11} />{model && <span>{modelLabel(model)}</span>}</span>
+  return <span className="row-model"><AgentLogo id={s.provider ?? 'claude'} size={11} />{model && <span>{modelLabel(model)}</span>}<span className="row-sep">·</span></span>
 }
 
 function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu }: { s: SessionMeta; depth?: number; active: boolean; label?: string; folder?: boolean; onPointerDown?(e: React.PointerEvent): void; onMenu?(e: React.MouseEvent, items: MenuItem[]): void }) {
@@ -783,7 +783,8 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
     <button className={`row${active ? ' active' : ''}${s.unread ? ' unread' : ''}${alertOf(s) ? ' alert' : ''}${s.status === 'error' ? ' error' : ''}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={() => select(s.id)} onPointerDown={onPointerDown} onContextMenu={onMenu && ((e) => onMenu(e, rowItems(s)))}>
       <span className="critter"><Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={26} title={STATUS_LABEL[s.status]} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} /><RemoteMark s={s} /></span>
       <span className="row-main">
-        <span className="row-title">{label ?? s.title}{parent && <span className="row-from"> (from {parent.title})</span>}</span>
+        {/* A child session: a mark after its title; its parent's name on the mark. */}
+        <span className="row-title">{label ?? s.title}{parent && <span className="row-child" data-tip={`Started by ${parent.title}`} data-tip-at="right" aria-label={`Started by ${parent.title}`}><ChildIcon size={11} /></span>}</span>
         {/* The text gets cut at the end when it is too long; the small icons after it stay. */}
         <span className="row-sub"><RowModel s={s} /><span className="row-sub-text">{[s.compacting && 'compacting', folder && nameOf(s.cwd), timeAgo(s.lastActivity).replace(/ ago$/, '')].filter(Boolean).join(' · ')}<SpendHint s={s} /></span><CacheHint s={s} />
           {made > 0 && <span className="row-icon row-artifacts" data-tip={made === 1 ? 'It worked on an artifact' : `It worked on ${made} artifacts`} data-tip-at="right"><ArtifactIcon size={11} /></span>}</span>
