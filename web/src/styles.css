@@ -634,9 +634,9 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .title-edit { font-size: calc(16px * var(--fs, 1)); font-weight: 600; width: 100%; }
 .head-sub { display: flex; gap: 10px; align-items: center; font-size: calc(12px * var(--fs, 1)); min-width: 0; }
 .head-sub .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; min-width: 0; }
-.head-sub > .status-pill, .head-sub > .head-model { flex: none; }
+.head-sub > .status-pill, .head-sub > .head-model, .head-sub > .head-effort { flex: none; }
 /* In a narrow head the items after the status shrink with an ellipsis instead of going under the gauges. */
-.head-sub > :not(.mono):not(.status-pill):not(.head-model) { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.head-sub > :not(.mono):not(.status-pill):not(.head-model):not(.head-effort) { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .head-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 0; }
 .head-actions { display: flex; gap: 6px; align-items: center; }
 .head-actions select, .head-actions button { font-size: calc(12.5px * var(--fs, 1)); padding: 3px 8px; height: 28px; }
@@ -1383,6 +1383,11 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .agent-pick button:disabled { opacity: .5; }
 .agent-via { display: block; font-size: .85em; margin-top: 4px; }
 .head-agent { display: inline-flex; align-items: center; }
+.head-effort { flex: none; white-space: nowrap; position: relative; display: inline-flex; align-items: center; gap: 3px; font-size: calc(12px * var(--fs, 1)); }
+.head-effort.live { cursor: pointer; }
+.head-effort.live:hover { color: var(--text); }
+/* The menu covers the chip, unseen: a click opens the browser's own list. */
+.head-effort select { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 14px; }
 .seg .font-hyperlegible { font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; }
 .seg .font-dyslexic { font-family: 'OpenDyslexic', system-ui, sans-serif; }
 .seg .font-rounded { font-family: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif; }

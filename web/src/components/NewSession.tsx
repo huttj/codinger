@@ -10,7 +10,7 @@ import { focusField, RichInput } from './Inputs.tsx'
 import { ChevronIcon } from './Icons.tsx'
 import { WorkspaceField } from './Workspaces.tsx'
 import { FAMILIES, modelLabel, parseModel, VERSIONS } from '../../../shared/models.ts'
-import { PROVIDER_NAMES, type ModelFamily, type ModelVersion, type ProviderId, type ProviderInfo } from '../../../shared/providers.ts'
+import { effortLabel, PROVIDER_NAMES, type ModelFamily, type ModelVersion, type ProviderId, type ProviderInfo } from '../../../shared/providers.ts'
 import { AgentLogo } from './AgentLogos.tsx'
 
 // machine: where it runs; the current session's by default.
@@ -224,5 +224,3 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   )
 }
 
-// A thinking level as the menu shows it.
-const effortLabel = (e: string) => ({ xhigh: 'Extra high', minimal: 'Minimal', ultra: 'Ultra' } as Record<string, string>)[e] ?? e[0].toUpperCase() + e.slice(1)

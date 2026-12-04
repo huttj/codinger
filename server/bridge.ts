@@ -102,6 +102,8 @@ export abstract class Bridge implements Channel {
   protected abstract interrupt(): void
   protected abstract setMode(mode: PermissionMode): void
   protected abstract answer(key: string, allow: boolean, always: boolean): void
+  // A new thinking level (Session.setEffort). Codex reads meta.effort at each turn, so by default nothing.
+  protected setEffort(_effort: string | undefined) {}
 
   private fromSession(msg: any) {
     if (msg.type === 'user') { this.prompt(msg.message?.content ?? ''); return }
@@ -109,6 +111,7 @@ export abstract class Bridge implements Channel {
       const r = msg.request ?? {}
       if (r.subtype === 'interrupt') this.interrupt()
       else if (r.subtype === 'set_permission_mode') { this.st.mode = r.mode; this.setMode(r.mode) }
+      else if (r.subtype === 'set_effort') this.setEffort(r.effort)
       // initialize (the command list comes with the session) and mcp_set_servers: nothing to do yet.
       return
     }

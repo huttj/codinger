@@ -53,7 +53,7 @@ import {
 } from './store.ts'
 import { startModelCheck } from './models.ts'
 import { customLogos, knownProviders, providers, removeLogos } from './providers.ts'
-import { isProvider, PROVIDER_NAMES } from '../shared/providers.ts'
+import { isProvider, LIVE_EFFORT, providerOf, PROVIDER_NAMES } from '../shared/providers.ts'
 import { mergeVersions } from '../shared/models.ts'
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
 import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
@@ -1520,6 +1520,12 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     }
     if (typeof body.starred === 'boolean' && s.meta.kind === 'worker') s.meta.starred = body.starred || undefined
     if (typeof body.archived === 'boolean' && s.meta.kind === 'worker') { s.meta.archived = body.archived; if (body.archived) s.stop() }
+    // A thinking level mid-chat: only agents that take one (LIVE_EFFORT); Default is set at the start only.
+    if (typeof body.effort === 'string') {
+      if (!LIVE_EFFORT.includes(providerOf(s.meta))) throw new HttpError(400, `${PROVIDER_NAMES[providerOf(s.meta)].cli} takes its thinking level only when it starts`)
+      if (!/^[a-z]{2,12}$/.test(body.effort)) throw new HttpError(400, 'No such thinking level')
+      s.setEffort(body.effort)
+    }
     if (MODES.includes(body.permissionMode)) {
       s.setPermissionMode(body.permissionMode)
       if (!AUTOPILOT_MODES.includes(body.permissionMode)) endAutopilot(s, 'you changed the permission mode')

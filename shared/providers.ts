@@ -47,4 +47,21 @@ export type ProviderInfo = {
 }
 
 export const providerOf = (m: { provider?: ProviderId }): ProviderId => m.provider ?? 'claude'
+
+// The agents whose thinking level can change in a running session: Codex takes one with each
+// turn, Antigravity has a thought_level option. Claude Code and Copilot CLI take it only at start.
+export const LIVE_EFFORT: ProviderId[] = ['codex', 'antigravity']
+
+// A thinking level as menus show it.
+export const effortLabel = (e: string) => ({ xhigh: 'Extra high' } as Record<string, string>)[e] ?? e[0].toUpperCase() + e.slice(1)
+
+// The thinking levels of the model a session runs, and the level its CLI uses by default.
+export function effortsFor(info: ProviderInfo | undefined, model: string | null | undefined): { levels: string[]; fallback?: string } {
+  if (!info) return { levels: [] }
+  const fams = info.families ?? []
+  const all = fams.flatMap((f) => f.versions)
+  const v = all.find((x) => x.id === model) ?? fams.find((f) => f.id === model)?.versions[0]
+    ?? all.find((x) => x.id === info.defaultModel) ?? (fams.length === 1 ? fams[0].versions[0] : undefined)
+  return { levels: v?.efforts ?? info.efforts ?? [], fallback: info.defaultEffort ?? v?.defaultEffort }
+}
 export const isProvider = (v: unknown): v is ProviderId => PROVIDERS.includes(v as ProviderId)

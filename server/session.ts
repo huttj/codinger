@@ -513,6 +513,13 @@ export class Session {
     this.write({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } })
   }
 
+  // A new thinking level for the next turn, where the agent takes one mid-chat (LIVE_EFFORT).
+  setEffort(effort: string | undefined) {
+    this.meta.effort = effort
+    if (this.proc && !this.claude) this.write({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'set_effort', effort } })
+    this.refresh()
+  }
+
   setPermissionMode(mode: PermissionMode) {
     this.meta.permissionMode = mode
     if (this.proc) this.write({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'set_permission_mode', mode } })

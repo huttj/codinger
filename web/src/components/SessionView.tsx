@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AgentLogo } from './AgentLogos.tsx'
-import { PROVIDER_NAMES } from '../../../shared/providers.ts'
+import { effortLabel, effortsFor, LIVE_EFFORT, PROVIDER_NAMES, providerOf } from '../../../shared/providers.ts'
+import { useProviders } from '../providers.ts'
 import type { Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
@@ -15,7 +16,7 @@ import { hasPreview } from './Artifacts.tsx'
 import { SidePanel } from './SidePanel.tsx'
 import { revealItem, useItems } from '../items.ts'
 import { confirmDialog } from './ConfirmDialog.tsx'
-import { CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, MailIcon, MoreIcon, PanelIcon, SendIcon, StarIcon, StopIcon, UndoIcon, XIcon } from './Icons.tsx'
+import { BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, MailIcon, MoreIcon, PanelIcon, SendIcon, StarIcon, StopIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { renderInline } from '../util.ts'
 import { isReaction } from '../emoji.ts'
 import { Splitter, useWidth } from './Splitter.tsx'
@@ -95,6 +96,27 @@ function IdChip({ m }: { m: SessionMeta }) {
   return <button className="link mono head-id" title={`Codinger session ${localId(m.id)}\nClaude Code: name ${name}, session ${m.claudeSessionId}\nClick to copy the name`} onClick={copy}>{copied ? 'copied' : name}</button>
 }
 
+// How hard it thinks, after its id. A menu where the agent takes a new level mid-chat (Codex,
+// Antigravity: the next turn uses it); elsewhere the level it started with.
+function EffortChip({ m }: { m: SessionMeta }) {
+  const id = providerOf(m)
+  const info = useProviders(machineOf(m.id))?.find((p) => p.id === id)
+  const { levels, fallback } = effortsFor(info, m.model ?? m.expectedModel)
+  if (!levels.length && !m.effort) return null
+  const label = m.effort ? effortLabel(m.effort) : fallback ? effortLabel(fallback) : 'Default'
+  const live = LIVE_EFFORT.includes(id) && levels.length > 0 && m.kind === 'worker'
+  if (!live) return <span className="muted head-effort" data-tip={`Thinking: ${label}. ${PROVIDER_NAMES[id].cli} takes it only when the session starts.`}><BrainIcon size={13} />{label}</span>
+  return (
+    <label className="muted head-effort live" data-pid="head-effort">
+      <BrainIcon size={13} />{label}
+      <select aria-label="Thinking" value={m.effort ?? ''} onChange={(e) => void api(`/api/sessions/${m.id}`, 'PATCH', { effort: e.target.value })}>
+        {!m.effort && <option value="">{label} (default)</option>}
+        {levels.map((l) => <option key={l} value={l}>{effortLabel(l)}</option>)}
+      </select>
+    </label>
+  )
+}
+
 export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React.ReactNode; end?: React.ReactNode }) {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(m.title)
@@ -140,8 +162,9 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
           {m.compacting && <span className={`status-pill st-${m.status}`}>compacting</span>}
           <span className="muted mono path" title={m.cwd}>{'\u200E' + shortPath(m.cwd) + '\u200E'}</span>
           {m.provider && m.provider !== 'claude' && <span className="muted head-agent" data-tip={`${PROVIDER_NAMES[m.provider].name}, through ${PROVIDER_NAMES[m.provider].cli}`}><AgentLogo id={m.provider} /></span>}
-          <IdChip m={m} />
           {model && <span className="muted head-model" title={m.model?.includes('-') ? undefined : 'Model used for this choice last time'}>{model}</span>}
+          <EffortChip m={m} />
+          <IdChip m={m} />
           {parent && <button className="link head-parent" title="Show the session that started this one" onClick={() => select(parent.id)}>from {parent.title}</button>}
           {/* Its transcript is public: say so, one click from its link. */}
           {m.share && <button className="link head-published" onClick={() => setPublishing(true)}>published</button>}

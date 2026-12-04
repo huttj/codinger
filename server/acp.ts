@@ -14,6 +14,7 @@ type Extra = {
   waiting?: unknown[]                 // prompts sent while one runs
   instruct?: boolean                  // the agent cannot take a system prompt: send it with the first prompt
   perms?: { id: string; values: string[] }  // a config option for approvals (Copilot: allow_all off|auto|on)
+  thought?: { id: string; values: string[] }  // a config option for the thinking level (Antigravity: thought_level)
 }
 
 // Codinger's permission modes, as the mode ids ACP agents use, best first.
@@ -194,11 +195,17 @@ class Acp extends Bridge {
     const opt = (cat: string) => opts.find((o) => o.category === cat && o.type === 'select')
     const has = (o: any, v: string) => (o?.options ?? []).some((x: any) => x.value === v)
     const m = opt('model'), t = opt('thought_level')
+    if (t) this.x.thought = { id: t.id, values: (t.options ?? []).map((o: any) => o.value) }
     if (model) {
       if (has(m, model)) { if (m.currentValue !== model) this.request('session/set_config_option', { sessionId: sid, configId: m.id, value: model }) }
       else if (r.models?.currentModelId !== model) this.request('session/set_model', { sessionId: sid, modelId: model })
     }
     if (effort && has(t, effort) && t.currentValue !== effort) this.request('session/set_config_option', { sessionId: sid, configId: t.id, value: effort })
+  }
+
+  protected setEffort(effort: string | undefined) {
+    const t = this.x.thought
+    if (effort && t?.values.includes(effort) && this.st.ready) this.request('session/set_config_option', { sessionId: this.st.sid, configId: t.id, value: effort })
   }
 
   private permValue(mode: PermissionMode): string | undefined {
