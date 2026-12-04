@@ -47,8 +47,14 @@ export const windowUrl = (name: string, v?: number) => `${location.pathname}?win
 
 const showIn = (sid: string, target: PreviewTarget) => { state.preview = { ...state.preview, [sid]: { target, at: Date.now() } }; changed() }
 
+// The page beside the chat of a session (ChatBody), by the session's id: a click on an artifact in
+// that chat shows it on that page, as the preview pane does in the session view.
+const hosts = new Map<string, (name: string, v?: number) => void>()
+
 // Show an artifact in a session's preview pane (a click on a comment on it); one already on view stays as it is.
 export function showArtifactIn(sid: string, artifact: string, v?: number) {
+  const host = hosts.get(sid)
+  if (host) return host(artifact, v)
   const cur = state.preview[sid]?.target
   if (!cur || !('artifact' in cur) || cur.artifact !== artifact || cur.v !== v) showIn(sid, { artifact, v })
   setPanel(sid, { tab: 'preview' })
@@ -77,6 +83,7 @@ export function ArtifactCard({ sid, name, v, caption }: { sid: string; name: str
   const title = caption.trim() || a?.title || name
   // A published transcript has no preview pane.
   const pane = !st.share && !!a
+  const host = hosts.has(sid)
   return (
     <div className={`artifact-card${a ? '' : ' missing'}`}>
       <button className="artifact-card-main" disabled={!pane} onClick={() => showArtifactIn(sid, name, v)}>
@@ -87,7 +94,7 @@ export function ArtifactCard({ sid, name, v, caption }: { sid: string; name: str
             {!a ? `There is no artifact “${name}” now.` : <>{caption.trim() && a.title !== title ? `${a.title} · ` : ''}{v != null ? `version ${v}${v === a.latest ? ' (latest)' : ''}` : 'latest version'}</>}
           </span>
         </span>
-        {pane && <span className="artifact-card-act">Open in the pane</span>}
+        {pane && <span className="artifact-card-act">{host ? 'Show it' : 'Open in the pane'}</span>}
       </button>
       {tab && <a className="icon-btn" data-tip="Open in a new window" aria-label="Open in a new window" href={tab} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>}
     </div>
@@ -118,7 +125,7 @@ export function ArtifactLine({ sid, b, result }: { sid: string; b: Extract<Block
   const t = a?.edits.find((e) => e.tool === b.id)
   const first = a?.edits.find((e) => e.show) === t && !!t
   const failed = !!result && (result.isError || !result.text.startsWith('Shown'))
-  const open = () => showIn(sid, url ? { url } : { artifact: name, v: t?.v })
+  const open = () => { const host = !url && hosts.get(sid); if (host) host(name, t?.v); else showIn(sid, url ? { url } : { artifact: name, v: t?.v }) }
   return (
     <div className={`tool codinger-line artifact-line${failed ? ' err' : ''}${result ? '' : ' running'}`}>
       {/* A published transcript has no preview pane. */}
@@ -480,7 +487,8 @@ export function ArtifactsView() {
             </div>
           )}
           {v != null && <VersionBar a={a} v={v} onLatest={() => setV(undefined)} />}
-          <ChatBody a={a} name={a.name} v={v} comment={[commenting, setCommenting]} onV={setV} />
+          <ChatBody a={a} name={a.name} v={v} comment={[commenting, setCommenting]} onV={setV}
+            onOpen={(n, ver) => { state.artifact = n; state.artifactV = ver; changed() }} />
         </div>
       )}
     </div>
@@ -501,7 +509,8 @@ export function ArtifactWindow({ name, v: first }: { name: string; v?: number })
   return (
     <div className="artifact-window">
       {a && v != null && <VersionBar a={a} v={v} onLatest={() => setV(undefined)} />}
-      <ChatBody a={a} name={name} v={v} onV={setV} versions={a && <VersionPicker a={a} v={v} onPick={setV} />} />
+      <ChatBody a={a} name={name} v={v} onV={setV} versions={a && <VersionPicker a={a} v={v} onPick={setV} />}
+        onOpen={(n, ver) => location.assign(windowUrl(n, ver))} />
     </div>
   )
 }
@@ -515,7 +524,8 @@ export function ArtifactWindow({ name, v: first }: { name: string; v?: number })
 // onV: shows another version. When the chat's session makes a new version while an old one shows,
 // the new one shows; a new version from another session shows only the bar (VersionBar).
 // versions: the version menu, in the chat's head (the tab with only the artifact).
-function ChatBody({ a, name, v, comment, onV, versions }: { a?: Artifact; name: string; v?: number; comment?: [boolean, (on: boolean) => void]; onV?(v?: number): void; versions?: React.ReactNode }) {
+// onOpen: shows another artifact (a click on it in the chat); this one, it shows with onV.
+function ChatBody({ a, name, v, comment, onV, versions, onOpen }: { a?: Artifact; name: string; v?: number; comment?: [boolean, (on: boolean) => void]; onV?(v?: number): void; versions?: React.ReactNode; onOpen?(name: string, v?: number): void }) {
   const st = useStore()
   const chat = !!a && chatOpen() && !st.share
   const [sid, pick] = useChatSession(name)
@@ -529,6 +539,16 @@ function ChatBody({ a, name, v, comment, onV, versions }: { a?: Artifact; name: 
   // With the chat closed, comments stop.
   useEffect(() => { if (!chat) setCommenting(false) }, [chat])
   const key = `${name}@${v ?? ''}`
+  // A click on an artifact in the chat shows it here, at the version clicked (the latest: the page as it is now).
+  // Set as it renders, so the chat's cards say so at once.
+  const host = m && chat && (onV || onOpen) ? m.id : undefined
+  const openHere = (n: string, ver?: number) => {
+    const art = st.artifacts.find((x) => x.name === n)
+    const at = ver != null && ver !== art?.latest ? ver : undefined
+    if (n === name) onV?.(at); else onOpen?.(n, at)
+  }
+  if (host) hosts.set(host, openHere)
+  useEffect(() => { if (!host) return; hosts.set(host, openHere); return () => { hosts.delete(host) } })
   const last = useRef(a?.latest)
   useEffect(() => {
     const was = last.current
