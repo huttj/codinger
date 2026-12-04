@@ -266,3 +266,17 @@ from there goes without it. When the user asks you to reorganize their workspace
 list_workspaces, create_workspace, update_workspace, remove_workspace and
 move_sessions_to_workspace.
 `
+
+// The prompt for a session on another agent CLI: the same, without what only Claude Code has
+// (subagents, run_in_background, its Edit and Write tool names), and without what Codinger does
+// only for Claude Code sessions yet (notes from the conversation). Claude Code sessions get the
+// text unchanged: a change to it would write their whole conversation to the cache again.
+export function forAgent(prompt: string, cli: string): string {
+  return prompt
+    .replace('a web UI over Claude Code', `a web UI over agent CLIs. This session runs on ${cli}`)
+    .replace('use the start_task tool, not Bash with run_in_background.', 'use the start_task tool, not a shell command in the background.')
+    .replace('each a full Claude Code session with a name', 'each a full agent session (Claude Code or another agent CLI) with a name')
+    .replace(/spawn_session; for a quick search,\s+use your own subagents\./, 'spawn_session.')
+    .replace('with Edit. Do not rewrite the whole file. Create it with Write if it does not exist.', 'with a file edit. Do not rewrite the whole file. Create it if it does not exist.')
+    .replace('When the session is quiet, Codinger also brings the notes up to date from the conversation. ', '')
+}

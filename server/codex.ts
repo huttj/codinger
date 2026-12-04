@@ -6,7 +6,7 @@ import type { PermissionMode } from '../shared/types.ts'
 import { Bridge, registerDriver, userParts, type BridgeOpts, type BridgeState } from './bridge.ts'
 import type { Proc } from './proc.ts'
 
-type Extra = { waiting?: unknown[]; compact?: boolean }
+type Extra = { waiting?: unknown[]; compact?: boolean; files?: Record<string, number> }
 
 // Codinger's permission modes as Codex approval and sandbox settings. Auto mode sends
 // approvals to Codex's own reviewer, as Claude Code's auto mode uses a classifier.
@@ -75,7 +75,15 @@ class Codex extends Bridge {
   private itemStarted(item: any) {
     switch (item.type) {
       case 'commandExecution': return this.toolUse(item.id, 'Bash', { command: item.command, ...(item.cwd && item.cwd !== this.o.meta.cwd ? { cwd: item.cwd } : {}) })
-      case 'fileChange': return this.toolUse(item.id, 'Edit', { file_path: (item.changes ?? []).map((c: any) => c.path).join(', '), changes: (item.changes ?? []).map((c: any) => ({ path: c.path, kind: c.kind })) })
+      // One Edit for each file, as Claude Code edits one file in each call: Codinger reads file_path.
+      case 'fileChange': {
+        const changes: any[] = item.changes?.length ? item.changes : [{ path: '', kind: { type: 'update' } }]
+        ;(this.x.files ??= {})[item.id] = changes.length
+        changes.forEach((c, i) => this.toolUse(fileUseId(item.id, i), c.kind?.type === 'delete' ? 'Delete' : 'Edit', {
+          file_path: c.path, ...(c.kind?.move_path ? { move_to: c.kind.move_path } : {}), ...(c.diff ? { diff: c.diff } : {}),
+        }))
+        return
+      }
       case 'mcpToolCall': return this.toolUse(item.id, `mcp__${item.server}__${item.tool}`, item.arguments ?? {})
       case 'dynamicToolCall': return this.toolUse(item.id, item.tool, item.arguments ?? {})
       case 'webSearch': return this.toolUse(item.id, 'WebSearch', { query: item.query ?? '' })
@@ -94,8 +102,13 @@ class Codex extends Bridge {
         return
       case 'commandExecution':
         return this.toolResult(item.id, item.aggregatedOutput ?? '', item.status === 'failed' || item.status === 'declined' || (item.exitCode != null && item.exitCode !== 0))
-      case 'fileChange':
-        return this.toolResult(item.id, `${item.status}: ${(item.changes ?? []).map((c: any) => `${c.kind?.type ?? c.kind ?? ''} ${c.path}`).join(', ')}`, item.status !== 'completed')
+      case 'fileChange': {
+        const n = this.x.files?.[item.id] ?? 1
+        if (this.x.files) delete this.x.files[item.id]
+        const changes: any[] = item.changes ?? []
+        for (let i = 0; i < n; i++) this.toolResult(fileUseId(item.id, i), `${item.status}${changes[i] ? `: ${changes[i].kind?.type ?? ''} ${changes[i].path}` : ''}`, item.status !== 'completed')
+        return
+      }
       case 'mcpToolCall': {
         const text = item.error ? String(item.error.message ?? JSON.stringify(item.error)) : (item.result?.content ?? []).map((c: any) => c.type === 'text' ? c.text : `[${c.type}]`).join('\n')
         return this.toolResult(item.id, text, !!item.error)
@@ -117,7 +130,7 @@ class Codex extends Bridge {
       case 'item/commandExecution/requestApproval':
         return this.ask(key, { rpc: id, kind: 'cmd' }, 'Bash', { command: p.command ?? '', ...(p.cwd ? { cwd: p.cwd } : {}) }, { toolUseId: p.itemId, canAlways: true, description: p.reason ?? undefined })
       case 'item/fileChange/requestApproval':
-        return this.ask(key, { rpc: id, kind: 'file' }, 'Edit', { file_path: p.grantRoot ?? '', ...(p.reason ? { description: p.reason } : {}) }, { toolUseId: p.itemId, canAlways: true, description: p.reason ?? undefined })
+        return this.ask(key, { rpc: id, kind: 'file' }, 'Edit', { file_path: p.grantRoot ?? '', ...(p.reason ? { description: p.reason } : {}) }, { toolUseId: p.itemId ? fileUseId(p.itemId, 0) : undefined, canAlways: true, description: p.reason ?? undefined })
       case 'mcpServer/elicitation/request':
         return this.ask(key, { rpc: id, kind: 'elicit' }, `MCP ${p.serverName ?? ''}`.trim(), { description: p.message ?? '' }, { description: p.message ?? undefined })
       default:
@@ -188,5 +201,8 @@ class Codex extends Bridge {
     else this.respond(a.rpc, { decision: allow ? (always ? 'acceptForSession' : 'accept') : 'decline' })
   }
 }
+
+// The tool use id of the i-th file of a Codex file change: the first keeps the item's id.
+const fileUseId = (item: string, i: number) => i ? `${item}:${i}` : item
 
 registerDriver('codex', { args: () => ['app-server'], make: (proc: Proc, o: BridgeOpts, state?: BridgeState) => new Codex(proc, o, state) })

@@ -81,6 +81,9 @@ export type SessionMeta = {
   // chose to ignore a change (server/session.ts). promptChanged: Codinger builds another one now.
   promptBase?: string
   promptChanged?: boolean
+  // An agent CLI that takes no system prompt (Copilot, Gemini CLI) gets Codinger's instructions in
+  // a message (server/acp.ts): a hash of the ones it got last, so it gets them again only when they change.
+  promptSent?: string
   // Set by a rewind: the next start resumes claudeSessionId cut at this entry, as a fork.
   resumeAt?: string | null
   autopilot?: Autopilot

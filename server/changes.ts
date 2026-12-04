@@ -23,7 +23,7 @@ type Version = { ts: number; who: string; text: string; claim?: [number, number]
 const DIR = path.join(DATA, 'changes')
 fs.mkdirSync(DIR, { recursive: true })
 const MAX = 1024 * 1024   // a longer file keeps no versions
-const TOOLS = /^(Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Task)$/   // the tool calls that can change files
+const TOOLS = /^(Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Task|Delete|Move)$/   // the tool calls that can change files (Delete, Move: ACP agents)
 
 const fileOf = (p: string) => path.join(DIR, `${createHash('sha1').update(p).digest('hex').slice(0, 16)}.jsonl`)
 const cache = new Map<string, Version[]>()

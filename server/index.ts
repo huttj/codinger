@@ -18,7 +18,7 @@ import os from 'node:os'
 import { Session, pushBody, slashCommand, type Hooks, type Launch, type SlashCommand } from './session.ts'
 import { Proc } from './proc.ts'
 import { findHistory, importTranscript, lastCache, listDirs, listHistory } from './history.ts'
-import { LOOK_NOTE, WORKER_PROMPT, lookPrompt, workerNotesPrompt } from './prompts.ts'
+import { LOOK_NOTE, WORKER_PROMPT, forAgent, lookPrompt, workerNotesPrompt } from './prompts.ts'
 import { LOOK_OPTIONS, LOOK_SLOTS, cleanLook, describeLook } from '../shared/looks.ts'
 import { cleanAppearance } from '../shared/appearance.ts'
 import { bumpEmoji, bumpSessionEmoji, cleanEmojiUse } from '../shared/emoji.ts'
@@ -53,7 +53,7 @@ import {
 } from './store.ts'
 import { startModelCheck } from './models.ts'
 import { customLogos, knownProviders, providers, removeLogos } from './providers.ts'
-import { isProvider, LIVE_EFFORT, providerOf, PROVIDER_NAMES } from '../shared/providers.ts'
+import { isProvider, LIVE_EFFORT, providerOf, PROVIDER_NAMES, type ProviderId } from '../shared/providers.ts'
 import { mergeVersions } from '../shared/models.ts'
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
 import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
@@ -168,7 +168,13 @@ function runWindows(sid: string, cwd: string, cmd: string): string {
     { cwd, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore', detached: true }).on('error', (e) => console.error('run', e.message)).unref()
   return token
 }
-let lastCommands: SlashCommand[] = readSafe(COMMANDS_FILE) ?? []
+let lastCommands: SlashCommand[] = readSafe(COMMANDS_FILE) ?? []   // Claude Code's
+// Other agent CLIs' commands, by agent, for a session that has not sent its own list yet. An ACP
+// agent sends its list when a session opens; Codex sends none, and its bridge maps only /compact.
+const otherCommands: Partial<Record<ProviderId, SlashCommand[]>> = {
+  codex: [{ name: 'compact', description: 'Summarize the conversation to free context', argumentHint: '' }],
+}
+const commandsFor = (m: SessionMeta) => providerOf(m) === 'claude' ? lastCommands : otherCommands[providerOf(m)] ?? []
 
 const metas = () => [...sessions.values()].map((s) => s.meta)
 
@@ -268,7 +274,8 @@ const hooks: Hooks = {
   usage: (u) => { meter.limit(u); costs.limit(u); usage = { ...u, rate: costs.bestRate(), noFiveHour: meter.noFiveHour() }; broadcast({ type: 'usage', usage }) },
   commands: (s, list) => {
     commands.set(s.meta.id, list)
-    if (s.meta.kind === 'worker') { lastCommands = list; writeSafeQuiet(COMMANDS_FILE, JSON.stringify(list)) }
+    if (providerOf(s.meta) !== 'claude') otherCommands[providerOf(s.meta)] = list
+    else if (s.meta.kind === 'worker') { lastCommands = list; writeSafeQuiet(COMMANDS_FILE, JSON.stringify(list)) }
   },
   mcpServers: (s) => s.meta.mcp ? configsFor(s.meta.cwd, s.meta.mcp.on) : null,
 }
@@ -276,8 +283,11 @@ const hooks: Hooks = {
 // The system prompt Codinger builds for a session now. A session keeps the one it started
 // with (Session.promptFile), so nothing here may change with the session's own state.
 function promptOf(meta: SessionMeta): string {
-  return WORKER_PROMPT + (settings.estimates !== false ? estimatesPrompt() : '') + lookPrompt() + titlePrompt() + mcpPrompt(meta) + artifactsPrompt()
+  const claude = providerOf(meta) === 'claude'
+  // Estimates need the spend of a session, which Codinger reads only from Claude Code's transcripts yet.
+  const p = WORKER_PROMPT + (settings.estimates !== false && claude ? estimatesPrompt() : '') + lookPrompt() + titlePrompt() + mcpPrompt(meta) + artifactsPrompt()
     + (settings.notes !== false ? workerNotesPrompt(notesFile(meta.id)) : '') + agentsPrompt()
+  return claude ? p : forAgent(p, PROVIDER_NAMES[providerOf(meta)].cli)
 }
 
 // A session whose prompt differs from the one Codinger builds now shows a notice, with Update
@@ -353,7 +363,7 @@ for (const m of loadSessions()) {
   // The window used to default to 200k until a turn finished; trust what the model reports.
   if (meta.context.window === 200_000 || meta.context.used > meta.context.window) meta.context.window = Math.max(knownWindow(meta.model ?? meta.expectedModel), meta.context.used)
   // Sessions from before Codinger kept a cache record: the transcript has one.
-  if (!meta.cache && meta.started) meta.cache = lastCache(meta.cwd, meta.claudeSessionId) ?? undefined
+  if (!meta.cache && meta.started && !meta.provider) meta.cache = lastCache(meta.cwd, meta.claudeSessionId) ?? undefined
   adopt(meta)
 }
 checkPrompts()
@@ -540,7 +550,8 @@ function createSession(o: { cwd: string; title?: string; provider?: string | nul
     // Only the MCP servers picked in the new session dialog. With no pick: none when you start
     // sessions with them off (that setting wins over the ones kept on for every new session),
     // else the ones kept on for every new session, or all of them if you never chose those.
-    ...(Array.isArray(o.mcp) ? { mcp: { strict: true as const, on: [...new Set(o.mcp.map(String))] } }
+    // Another agent CLI uses its own MCP settings: Codinger cannot turn your servers on or off there yet.
+    ...(provider ? {} : Array.isArray(o.mcp) ? { mcp: { strict: true as const, on: [...new Set(o.mcp.map(String))] } }
       : settings.mcpStartOff !== false ? { mcp: { strict: true as const, on: [] } }
       : settings.mcpAlways ? { mcp: { strict: true as const, on: [...settings.mcpAlways] } } : {}),
   }))
@@ -816,7 +827,7 @@ function titlePrompt(): string {
 
 // A session that started with your MCP servers off is told their names, and may turn one on.
 function mcpPrompt(meta: SessionMeta): string {
-  if (!meta.mcp) return ''
+  if (!meta.mcp || providerOf(meta) !== 'claude') return ''
   const names = serversFor(meta.cwd).map((s) => s.name)
   const may = settings.mcpClaude !== false
   return `\n\n## MCP servers\nThis session started with the user's MCP servers off, to keep its context small.`
@@ -831,6 +842,7 @@ function mcpTool(id: string): Tool {
     inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'The server name, as listed' } } },
     run: async (args) => {
       const s = get(id), m = s.meta
+      if (providerOf(m) !== 'claude') return `Codinger cannot turn on MCP servers in a ${PROVIDER_NAMES[providerOf(m)].cli} session yet. It has the MCP servers in ${PROVIDER_NAMES[providerOf(m)].cli}'s own settings.`
       if (!m.mcp) return 'This session has all of the user\'s MCP servers on already.'
       const want = String(args?.name ?? '').trim().toLowerCase().replace(/^claude\.ai /, '')
       const find = () => serversFor(m.cwd).find((x) => x.name.toLowerCase().replace(/^claude\.ai /, '') === want)
@@ -1554,7 +1566,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     metaChanged()
     return send(res, 200, s.meta)
   }
-  if (b === 'commands' && method === 'GET') return send(res, 200, commands.get(id) ?? lastCommands)
+  if (b === 'commands' && method === 'GET') return send(res, 200, commands.get(id) ?? commandsFor(s.meta))
   if (b === 'mcp' && method === 'GET') {
     return send(res, 200, { servers: serversFor(s.meta.cwd), on: s.meta.mcp?.on ?? null })
   }
@@ -1747,7 +1759,7 @@ const server = http.createServer(async (req, res) => {
     // this machine's token (a caller would then act as this machine there).
     if (req.headers['x-codinger-remote'] && (url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/'))) throw new HttpError(403, 'Not through web.codinger.app')
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
-    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), mcpTool(look), artifactTool(look), fileTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta)] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look), ...askTools(look)])
+    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), ...(settings.estimates !== false && providerOf(get(look).meta) === 'claude' ? [spendTool(look), ...estimateTools(look, () => get(look).meta)] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look), ...askTools(look)])
     // The web UI asks this first; here it is a machine's own page.
     if (url.pathname === '/_remote/whoami') return send(res, 200, { web: false })
     if (url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || /^\/api\/remote\/push\/(key|subscribe|unsubscribe)$/.test(url.pathname)) return await remoteProxy(req, res, url)

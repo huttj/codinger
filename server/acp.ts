@@ -2,7 +2,9 @@
 // (`agy acp`), Gemini CLI (`gemini --acp`) and Copilot CLI (`copilot --acp --stdio`).
 // One JSON-RPC process holds one ACP session. See server/bridge.ts for how it meets Session.
 
+import { createHash } from 'node:crypto'
 import type { PermissionMode } from '../shared/types.ts'
+import { PROVIDER_NAMES } from '../shared/providers.ts'
 import { Bridge, registerDriver, userParts, type BridgeOpts, type BridgeState } from './bridge.ts'
 import type { Proc } from './proc.ts'
 
@@ -10,9 +12,10 @@ type Extra = {
   caps?: any                          // the agent's capabilities, from initialize
   modes?: string[]                    // the mode ids it offers
   loading?: boolean                   // session/load replays the history: ignore it
-  tools?: Record<string, true>        // tool calls shown already
+  tools?: Record<string, string>      // tool calls shown already: id → the name they showed with
   waiting?: unknown[]                 // prompts sent while one runs
-  instruct?: boolean                  // the agent cannot take a system prompt: send it with the first prompt
+  instruct?: boolean                  // the agent cannot take a system prompt: send it with the next prompt
+  compact?: boolean                   // the running prompt is a compaction
   perms?: { id: string; values: string[] }  // a config option for approvals (Copilot: allow_all off|auto|on)
   thought?: { id: string; values: string[] }  // a config option for the thinking level (Antigravity: thought_level)
 }
@@ -66,12 +69,13 @@ class Acp extends Bridge {
       const p = msg.params ?? {}
       if (msg.method === 'session/request_permission') {
         const tc = p.toolCall ?? {}
-        this.showTool(tc)
+        // Its name as the tool call showed it: Copilot's request names a Codinger tool set_title, its tool call codinger-set_title.
+        const name = this.showTool(tc)
         const options = (p.options ?? []).map((o: any) => ({ optionId: o.optionId, kind: o.kind }))
         // Codinger's own tools that Claude Code sessions get approved in advance (launchFor's --allowedTools).
         const once = options.find((o: any) => o.kind === 'allow_once')
-        if (once && this.o.allowed.includes(claudeName(tc.name ?? ''))) { this.respond(msg.id, { outcome: { outcome: 'selected', optionId: once.optionId } }); return }
-        this.ask(`acp-${msg.id}`, { rpc: msg.id, kind: 'perm', options }, toolName(tc), toolInput(tc),
+        if (once && this.o.allowed.includes(name)) { this.respond(msg.id, { outcome: { outcome: 'selected', optionId: once.optionId } }); return }
+        this.ask(`acp-${msg.id}`, { rpc: msg.id, kind: 'perm', options }, name, toolInput(tc),
           { toolUseId: tc.toolCallId, canAlways: options.some((o: any) => o.kind === 'allow_always'), description: tc.title })
       } else this.fail(msg.id, `Codinger does not handle ${msg.method}`)
       return
@@ -101,11 +105,15 @@ class Acp extends Bridge {
   }
 
   // A tool call, shown once as claude shows a tool use.
-  private showTool(tc: any) {
+  private showTool(tc: any): string {
     const id = tc.toolCallId
-    if (!id || this.x.tools?.[id]) return
-    ;(this.x.tools ??= {})[id] = true
-    this.toolUse(id, toolName(tc), toolInput(tc))
+    if (!id) return toolName(tc)
+    const shown = this.x.tools?.[id]
+    if (shown) return typeof shown === 'string' ? shown : toolName(tc)   // true: state from an older version
+    const name = toolName(tc)
+    ;(this.x.tools ??= {})[id] = name
+    this.toolUse(id, name, toolInput(tc))
+    return name
   }
 
   private response(method: string | undefined, msg: any) {
@@ -126,7 +134,10 @@ class Acp extends Bridge {
         const sid = this.st.sid
         if (sid && this.x.caps.sessionCapabilities?.resume) this.request('session/resume', { sessionId: sid, ...this.sessionParams() })
         else if (sid && this.x.caps.loadSession) { this.x.loading = true; this.request('session/load', { sessionId: sid, ...this.sessionParams() }) }
-        else this.request('session/new', this.sessionParams())
+        else {
+          if (sid) this.notice(`${PROVIDER_NAMES[this.o.meta.provider ?? 'claude'].cli} cannot resume a conversation, so this message starts a new one. It does not know what was said above.`)
+          this.request('session/new', this.sessionParams())
+        }
         return
       }
       case 'session/new': case 'session/resume': case 'session/load': {
@@ -143,14 +154,16 @@ class Acp extends Bridge {
           const v = this.permValue(this.st.mode)
           if (v && v !== perms.currentValue) this.request('session/set_config_option', { sessionId: sid, configId: perms.id, value: v })
         }
-        // A resumed session had the instructions in its first prompt.
-        if (method !== 'session/new') this.x.instruct = false
+        // A resumed session has the instructions from an earlier prompt: it gets them again only when they changed.
+        if (method !== 'session/new' && this.o.meta.promptSent === promptHash(this.o.prompt)) this.x.instruct = false
         this.opened(sid, model ?? r.models?.currentModelId ?? null)
         return
       }
       case 'session/prompt': {
         this.st.busy = Math.max(0, this.st.busy - 1)
         const stop = r.stopReason
+        if (this.x.compact && stop === 'end_turn') this.emit({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } })
+        this.x.compact = false
         this.done(stop === 'refusal' ? 'The agent refused this request.' : stop === 'max_tokens' ? 'The reply reached the token limit.' : undefined, stop === 'cancelled')
         this.sendWaiting()
         return
@@ -161,9 +174,23 @@ class Acp extends Bridge {
   protected prompt(content: any) {
     const { text, images } = userParts(content)
     const blocks: any[] = []
-    if (this.x.instruct) { blocks.push({ type: 'text', text: `<instructions from="Codinger">\n${this.o.prompt}\n</instructions>` }); this.x.instruct = false }
-    for (const t of text) blocks.push({ type: 'text', text: t })
+    // A command goes alone, as the agent's slash command. Gemini CLI calls /compact /compress.
+    const command = text.length === 1 && !images.length && /^\/\S/.test(text[0].trim())
+    if (command) {
+      const t = this.o.meta.provider === 'gemini' ? text[0].trim().replace(/^\/compact\b/, '/compress') : text[0].trim()
+      this.x.compact = /^\/(compact|compress)\b/.test(t)
+      blocks.push({ type: 'text', text: t })
+    } else {
+      if (this.x.instruct) {
+        const again = !!this.o.meta.promptSent
+        blocks.push({ type: 'text', text: `<instructions from="Codinger"${again ? ' replace="earlier instructions"' : ''}>\n${this.o.prompt}\n</instructions>` })
+        this.o.meta.promptSent = promptHash(this.o.prompt)
+        this.x.instruct = false
+      }
+      for (const t of text) blocks.push({ type: 'text', text: t })
+    }
     if (this.x.caps?.promptCapabilities?.image) for (const i of images) blocks.push({ type: 'image', mimeType: i.mediaType, data: i.data })
+    else if (images.length) this.notice(`${PROVIDER_NAMES[this.o.meta.provider ?? 'claude'].cli} cannot take images, so it got only their file paths.`)
     // One prompt at a time: the next goes when this one ends.
     if (this.st.busy) { (this.x.waiting ??= []).push(blocks); return }
     this.sendPrompt(blocks)
@@ -232,10 +259,19 @@ class Acp extends Bridge {
   }
 }
 
-// A tool's name: its own, else its ACP kind as Claude Code names that kind of tool (Copilot sends
-// only a title, which is the command itself).
+// A tool's name as Claude Code names it, because Codinger reads the names (the transcript's cards,
+// who changed a file, the tools approved in advance). Codinger's MCP tools: Antigravity names
+// them mcp_codinger_set_title, Copilot codinger-set_title (in the title). Other tools: their ACP
+// kind as Claude Code names that kind of tool (Antigravity's run_command is Bash), else their own name.
 const KINDS: Record<string, string> = { execute: 'Bash', edit: 'Edit', read: 'Read', search: 'Grep', fetch: 'WebFetch', delete: 'Delete', move: 'Move' }
-const toolName = (tc: any): string => tc.name ?? KINDS[tc.kind] ?? tc.title ?? tc.kind ?? 'tool'
+const MCP = /^(?:mcp_+)?(codinger)(?:-|_+)([a-z][a-z0-9_]*)$/i
+function toolName(tc: any): string {
+  if (tc.kind !== 'execute') for (const n of [tc.name, tc.title]) {
+    const m = typeof n === 'string' ? n.match(MCP) : null
+    if (m) return `mcp__${m[1].toLowerCase()}__${m[2]}`
+  }
+  return KINDS[tc.kind] ?? tc.name ?? tc.title ?? tc.kind ?? 'tool'
+}
 
 // A tool call's input for the transcript: what it does first (toolSummary reads command, file_path, description).
 function toolInput(tc: any): Record<string, unknown> {
@@ -244,8 +280,7 @@ function toolInput(tc: any): Record<string, unknown> {
   return { ...(tc.kind === 'execute' && tc.title ? { command: tc.title } : {}), ...(file ? { file_path: file } : {}), ...(tc.title ? { description: tc.title } : {}), ...raw }
 }
 
-// An ACP agent's name for an MCP tool (mcp_codinger_set_title) as Claude Code names it (mcp__codinger__set_title).
-const claudeName = (name: string) => name.replace(/^mcp_+([a-z0-9-]+?)_+/i, 'mcp__$1__')
+const promptHash = (p: string) => createHash('sha1').update(p).digest('hex').slice(0, 16)
 
 function contentText(content: any): string {
   if (!Array.isArray(content)) return ''

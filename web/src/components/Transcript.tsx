@@ -739,7 +739,8 @@ function UserTurn({ sid, e }: { sid: string; e: Extract<Event, { t: 'user' }> })
       </div></div>
       {long && <button className="link user-more" onClick={() => setMore(!more)}>{more ? 'Show less' : 'Show more'}</button>}
     </div>
-      {!state.share && <div className="user-actions">
+      {/* Edit and Delete rewind the agent's conversation: only Claude Code can do that yet. */}
+      {!state.share && !state.sessions.find((x) => x.id === sid)?.provider && <div className="user-actions">
         <button className="icon-btn" title="Edit" disabled={busy} onClick={() => setEditing(true)}><PencilIcon size={13} /></button>
         {confirm
           ? <button className="link danger" disabled={busy} onClick={() => run(() => rewind(sid, e.seq))}>Delete from here</button>
@@ -974,6 +975,7 @@ function AnyTool({ b, result, resolution }: { b: Extract<Block, { type: 'tool_us
         <div className="tool-body">
           {b.name === 'Edit' && b.input?.old_string != null
             ? <Diff path={b.input.file_path} del={b.input.old_string} add={b.input.new_string} />
+            : typeof b.input?.diff === 'string' ? <Code code={b.input.diff} lang="diff" />
             : b.name === 'Write' ? <Code code={b.input?.content ?? ''} lang={langOfPath(b.input?.file_path)} />
             : b.name === 'Bash' ? <Code code={b.input?.command ?? ''} lang="bash" prompt />
             : <pre>{JSON.stringify(b.input, null, 2)}</pre>}

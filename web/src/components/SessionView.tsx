@@ -299,7 +299,7 @@ function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Me
     worker && <button key="publish" onClick={act(onPublish)}>{m.share ? 'Published transcript' : 'Publish transcript'}</button>,
     worker && !m.archived && <button key="close" title="Archive session" onClick={act(() => closeSession(m.id))}>Close</button>,
     worker && m.archived && <button key="reopen" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: false }))}>Reopen</button>,
-    worker && m.archived && <button key="delete" className="danger" title="Remove from Codinger (it stays in Resume)" onClick={act(async () => { if (await confirmDialog({ title: `Delete “${m.title}” from Codinger?`, body: 'Claude Code keeps its own transcript, so you can still find it under Resume.', action: 'Delete', danger: true })) return api(`/api/sessions/${m.id}`, 'DELETE').then(deselect) })}>Delete</button>,
+    worker && m.archived && <button key="delete" className="danger" title={m.provider ? 'Remove from Codinger' : 'Remove from Codinger (it stays in Resume)'} onClick={act(async () => { if (await confirmDialog({ title: `Delete “${m.title}” from Codinger?`, body: m.provider ? `${PROVIDER_NAMES[m.provider].cli} keeps its own transcript, but Codinger cannot open it again yet.` : 'Claude Code keeps its own transcript, so you can still find it under Resume.', action: 'Delete', danger: true })) return api(`/api/sessions/${m.id}`, 'DELETE').then(deselect) })}>Delete</button>,
   ].filter(Boolean)
   // Press, drag to an item and release to choose it, as in a native menu (pressMenu.ts).
   const pressed = useRef(false)
