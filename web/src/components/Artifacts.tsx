@@ -356,7 +356,7 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
           <div className="artifact-stage">
             <ArtifactFrame key={key} target={target} at={shown?.at ?? 0} frameRef={frame} />
             {/* Comments on what the page shows (ArtifactNotes.tsx). */}
-            {a && <ArtifactNotes key={`notes:${key}`} sid={sid} artifact={a.name} v={v != null && v !== a.latest ? v : undefined} mtime={a.mtime} frame={frame} mode={commenting} setMode={setCommenting} />}
+            {a && <ArtifactNotes key={`notes:${key}`} sid={sid} artifact={a.name} v={v != null && v !== a.latest ? v : undefined} mtime={a.mtime} latest={a.latest} frame={frame} mode={commenting} setMode={setCommenting} />}
           </div>
         </div>
         : <div className="artifact-missing muted">Nothing to show yet.</div>}
@@ -543,7 +543,7 @@ function ChatBody({ a, name, v, comment, onV, versions }: { a?: Artifact; name: 
     <div className={`artifact-body${chat && chatLeft() ? ' chat-left' : ''}${chat && commenting ? ' commenting' : ''}`}>
       <div className="artifact-stage">
         <ArtifactFrame key={key} target={{ artifact: name, v }} frameRef={frame} />
-        {a && notesSid && <ArtifactNotes key={`notes:${key}:${notesSid}`} sid={notesSid} artifact={a.name} v={v != null && v !== a.latest ? v : undefined} mtime={a.mtime} frame={frame} mode={commenting} setMode={setCommenting} />}
+        {a && notesSid && <ArtifactNotes key={`notes:${key}:${notesSid}`} sid={notesSid} artifact={a.name} v={v != null && v !== a.latest ? v : undefined} mtime={a.mtime} latest={a.latest} frame={frame} mode={commenting} setMode={setCommenting} />}
         {a && !chat && !st.share && <ChatButton onClick={() => setChatOpen(true)} />}
         {chat && commenting && <ChatButton className="back-to-chat" onClick={() => setCommenting(false)} />}
       </div>

@@ -67,7 +67,9 @@ export function shortQuote(quote: string, words = 8): string {
 // CSS path), then what it quotes.
 export function artifactWhere(a: ArtifactAnchor): string {
   const el = a.pid ? `[data-pid="${a.pid}"]${a.path ? ` > ${a.path}` : ''}` : a.path ? a.path : ''
-  const ver = a.v != null ? ` (version ${a.v})` : ''
+  // A comment on the latest version gives its number too: a new version can come before it is sent.
+  const n = a.v ?? a.latest
+  const ver = n != null ? ` (version ${n})` : ''
   if (a.text) return `artifact ${a.artifact}${ver}, text${el ? ` in ${el}` : ''}`
   return `artifact ${a.artifact}${ver}, element ${el || '<body>'}${a.tag ? ` (${a.tag})` : ''}`
 }

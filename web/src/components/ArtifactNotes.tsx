@@ -73,8 +73,9 @@ export function usePageChat(sid: string | null, frame: React.RefObject<HTMLIFram
 }
 
 // mtime: when the artifact last changed (none for an old version, which does not change).
+// latest: its newest version, which a comment on the latest version names.
 // mode: comment mode, which the pane's button shows.
-export function ArtifactNotes({ sid, artifact, v, mtime, frame, mode, setMode }: { sid: string; artifact: string; v?: number; mtime?: number; frame: React.RefObject<HTMLIFrameElement | null>; mode: boolean; setMode(on: boolean): void }) {
+export function ArtifactNotes({ sid, artifact, v, mtime, latest, frame, mode, setMode }: { sid: string; artifact: string; v?: number; mtime?: number; latest?: number; frame: React.RefObject<HTMLIFrameElement | null>; mode: boolean; setMode(on: boolean): void }) {
   const st = useStore()
   const here = (a: ArtifactAnchor) => a.artifact === artifact && a.v === v
   const all = draftsOf(sid).filter((d): d is ArtDraft => d.kind === 'artifact' && here(d.anchor))
@@ -176,7 +177,7 @@ export function ArtifactNotes({ sid, artifact, v, mtime, frame, mode, setMode }:
         // One empty comment at a time: a new one drops the untouched last one.
         for (const d of draftsOf(sid)) if ((d.kind === 'note' || d.kind === 'artifact') && !d.reaction && isEmpty(d)) removeDraft(sid, d.id)
         const id = uid()
-        const anchor = { ...m.anchor, artifact, ...(v != null ? { v } : { at: mtime }) }
+        const anchor = { ...m.anchor, artifact, ...(v != null ? { v } : { at: mtime, latest }) }
         if (m.box) setBoxes((b) => ({ ...b, [id]: m.box }))
         addDraft(sid, { id, kind: 'artifact', anchor, quote: String(m.quote ?? '').slice(0, 1000), text: '', images: [], createdAt: Date.now() })
         setOpen(id)
@@ -184,7 +185,7 @@ export function ArtifactNotes({ sid, artifact, v, mtime, frame, mode, setMode }:
     }
     addEventListener('message', on)
     return () => removeEventListener('message', on)
-  }, [sid, artifact, v, mtime])
+  }, [sid, artifact, v, mtime, latest])
 
   // Place each card under the last line of its highlight, centred on it, inside the pane.
   // A highlight out of view hides its card, unless you write in it.
