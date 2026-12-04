@@ -346,11 +346,13 @@ export function mailTools(id: string): Tool[] {
     },
     {
       name: 'read_session',
-      description: "Read a condensed transcript of the last turns of one of your children (or their children). Costs context: keep max_chars small.",
+      description: "Read a condensed transcript of the last turns of another session: any session in your workspace, your parent, or your children (and their children) in any workspace. Costs context: keep max_chars small.",
       inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, turns: { type: 'number', description: 'Turns to go back (default 1)' }, max_chars: { type: 'number', description: 'Default 3000' } } },
       run: ({ id: target, turns, max_chars }) => {
         const s = session(target)
-        if (!isAncestor(id, s.meta)) throw new Error('You can read only your own children and their children.')
+        // The same reach as a message that needs no OK: a session in another workspace is
+        // closed to you, except your parent and your descendants.
+        if (apart(me().meta, s.meta) && !isAncestor(id, s.meta)) throw new Error(`"${s.meta.title}" is in another workspace ("${ctx.workspace(s.meta).name}"). You can read only the sessions in your workspace, your parent, and your children and their children. To ask it for what you need, use send_message: that waits for the user's OK.`)
         return s.digest(Math.min(Number(max_chars) || 3000, 20000), Number(turns) || 1)
       },
     },
