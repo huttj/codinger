@@ -1720,6 +1720,10 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-chat-picker .picker-btn:hover, .artifact-chat-picker .picker-btn.on { background: rgba(127, 127, 127, .15); }
 .artifact-chat-session { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .artifact-chat-session .transcript-inner, .artifact-chat-session .transcript-inner.gutter { padding-left: 34px; padding-right: 12px; }
+/* As wide as its longest line, up to the width of the chat (the head is the container), so the
+   names and folders seldom wrap. Before, it had the min-width of all menus, 200px. */
+.artifact-chat-head { container-type: inline-size; }
+.artifact-chat-picker .picker-menu { width: max-content; min-width: 240px; max-width: calc(100cqw - 16px); }
 .artifact-chat-session .composer { padding: 8px 10px 10px 34px; }
 .artifact-chat-start { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .artifact-chat-first.composer { flex: none; padding: 8px 10px 10px; }
