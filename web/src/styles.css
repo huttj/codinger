@@ -1704,7 +1704,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 
 /* The chat beside an artifact (ArtifactChat.tsx): the page, then the chat at its right, or at its left
    (chat-left). Where the two do not fit side by side, the chat covers the page. */
-.artifact-body { flex: 1; min-height: 0; display: flex; position: relative; container-type: inline-size; }
+.artifact-body { flex: 1; min-height: 0; display: flex; position: relative; container: artifact-body / inline-size; }
 .artifact-body > .artifact-stage { min-width: 0; }
 .artifact-body.chat-left { flex-direction: row-reverse; }
 .artifact-body .artifact-frame { flex: 1; }
@@ -1744,7 +1744,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-chat-new li button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: none; background: none; padding: 6px 8px; border-radius: 6px; }
 .artifact-chat-new li button:hover { background: rgba(127, 127, 127, .1); }
 .artifact-chat-title { font-weight: 600; overflow-wrap: anywhere; }
-@container (max-width: 700px) {
+/* Named: the chat head is a container too (for its menu), and the side button is in it. */
+@container artifact-body (max-width: 700px) {
   .artifact-body > .splitter { display: none; }
   .artifact-chat, .artifact-chat.left { position: absolute; inset: 0; z-index: 7; width: auto !important; border-left: none; border-right: none; }
   .artifact-chat-side { display: none !important; }
