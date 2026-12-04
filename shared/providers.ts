@@ -19,6 +19,13 @@ export const PROVIDER_NAMES: Record<ProviderId, { name: string; cli: string; mak
 
 export type ProviderModel = { id: string; label: string; context?: number }
 
+// The New Session dialog's three menus, the same for every agent: a model (a family: Opus,
+// Sol, Hydrogen), its version (the newest first; the id is what the CLI takes), and how hard it
+// thinks. A family's id is what the CLI takes for "its newest version" when it has such an
+// alias (Claude Code's opus); else the dialog sends the newest version's id.
+export type ModelVersion = { id: string; label: string; efforts?: string[]; defaultEffort?: string; context?: number }
+export type ModelFamily = { id: string; label: string; alias?: boolean; versions: ModelVersion[] }
+
 // What Codinger found of one agent CLI on a machine.
 // login: true or false when Codinger could tell, null when it could not; account: how it is
 // signed in ("ChatGPT", "API key"). runs: Codinger can start sessions on it (a driver exists).
@@ -32,6 +39,9 @@ export type ProviderInfo = {
   account?: string
   models: ProviderModel[]
   defaultModel?: string
+  families?: ModelFamily[]
+  efforts?: string[]           // the thinking levels, when they are the same for every model
+  defaultEffort?: string       // the CLI's own, when its config says
   runs: boolean
   error?: string
 }

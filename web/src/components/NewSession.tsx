@@ -10,7 +10,7 @@ import { focusField, RichInput } from './Inputs.tsx'
 import { ChevronIcon } from './Icons.tsx'
 import { WorkspaceField } from './Workspaces.tsx'
 import { FAMILIES, modelLabel, parseModel, VERSIONS } from '../../../shared/models.ts'
-import { PROVIDER_NAMES, type ProviderId, type ProviderInfo } from '../../../shared/providers.ts'
+import { PROVIDER_NAMES, type ModelFamily, type ModelVersion, type ProviderId, type ProviderInfo } from '../../../shared/providers.ts'
 import { AgentLogo } from './AgentLogos.tsx'
 
 // machine: where it runs; the current session's by default.
@@ -32,10 +32,9 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   // The agent CLI it runs on, and the agent CLIs found on that machine (server/providers.ts).
   const [provider, setProvider] = useState<ProviderId>('claude')
   const [providers, setProviders] = useState<ProviderInfo[]>([])
-  const [otherModel, setOtherModel] = useState('')
+  const [effort, setEffort] = useState('')
   const claude = provider === 'claude'
   const info = providers.find((p) => p.id === provider)
-  const model = claude ? version || family : otherModel
   // What the default and each alias ran last time on that machine, to name its version.
   const [ran, setRan] = useState<Record<string, string>>({})
   // The versions of each family: the built-in ones until the server says, with the ones it found.
@@ -56,10 +55,35 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   // Model, permissions, flags, MCP servers and parent: under "Advanced settings", above the first message, open or closed as you left it.
   const [advanced, setAdvanced] = useState(() => localStorage.getItem('codinger.newSession.advanced') === '1')
   const showAdvanced = (on: boolean) => { setAdvanced(on); localStorage.setItem('codinger.newSession.advanced', on ? '1' : '0') }
+  // The version an alias ran last time, else the newest one known.
+  const picks = (alias: string) => {
+    const got = ran[alias]
+    return got?.includes('-') ? parseModel(got).version : alias ? versions[alias]?.[0]?.version : null
+  }
+  // The agent's models as families with versions (server/providers.ts); Claude's from the built-in
+  // list too, for a machine whose server is older.
+  const families: ModelFamily[] = info?.families ?? (claude ? FAMILIES.map((f) => ({ id: f, label: modelLabel(f), alias: true, versions: versions[f].map((v) => ({ id: v.id, label: v.version })) })) : [])
+  const fam = families.find((f) => f.id === family)
+  const versionsOf = (f: ModelFamily): ModelVersion[] => claude ? versions[f.id]?.map((v) => ({ id: v.id, label: v.version })) ?? f.versions : f.versions
+  const ver = fam && version ? versionsOf(fam).find((v) => v.id === version) : fam ? versionsOf(fam)[0] : undefined
+  // What it sends: nothing for the default; a version's id; for Latest, the alias, else the newest id.
+  const model = !fam ? '' : version || (fam.alias ? fam.id : fam.versions[0]?.id ?? fam.id)
+  // The model the default runs, to name it.
+  const defaultVersion = families.flatMap((f) => f.versions).find((v) => v.id === info?.defaultModel)
+  // With no default in its config and one model family (Antigravity), that family's newest version.
+  const defaultLabel = claude ? (ran['']?.includes('-') ? modelLabel(ran['']) : '') : info?.defaultModel ? modelLabel(info.defaultModel)
+    : families.length === 1 && families[0].versions[0] ? modelLabel(families[0].versions[0].id) : ''
+  const latestLabel = !fam ? '' : claude ? picks(fam.id) ?? '' : fam.versions[0]?.label ?? ''
+  // Thinking: the levels of the model it will run, else the agent's.
+  const shown = ver ?? (!fam ? defaultVersion ?? (families.length === 1 ? families[0].versions[0] : undefined) : undefined)
+  const efforts = shown?.efforts ?? info?.efforts ?? []
+  const defaultEffort = info?.defaultEffort ?? shown?.defaultEffort ?? ''
+
   // What is set there, when it is closed.
   const parent = state.sessions.find((s) => s.id === parentId)
   const summary = [
-    model && (claude ? modelLabel(model) : info?.models.find((x) => x.id === model)?.label ?? model),
+    model && modelLabel(model),
+    effort && `${effortLabel(effort)} thinking`,
     mode !== 'auto' && { default: 'Ask before tools', acceptEdits: 'Auto-accept edits', plan: 'Plan only', bypassPermissions: 'Bypass permissions' }[mode as string],
     flags.length && `${flags.length} ${flags.length === 1 ? 'flag' : 'flags'}`,
     mcp && `${mcp.length} MCP ${mcp.length === 1 ? 'server' : 'servers'}`,
@@ -90,16 +114,12 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
     return () => { live = false }
   }, [machine])
   const installed = providers.filter((p) => p.installed)
-  // The version an alias ran last time, else the newest one known.
-  const picks = (alias: string) => {
-    const got = ran[alias]
-    return got?.includes('-') ? parseModel(got).version : alias ? versions[alias]?.[0]?.version : null
-  }
+
 
   const create = async () => {
     setBusy(true); setErr(null)
     try {
-      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd, title, ...(claude ? {} : { provider }), model: model || null, permissionMode: mode, flags, parentId: parentId ? localId(parentId) : null, ...(mcp ? { mcp } : {}), group: machine === start && workspace === start0 ? group : undefined, workspace, mkdir: missing }, machine)
+      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd, title, ...(claude ? {} : { provider }), model: model || null, ...(effort ? { effort } : {}), permissionMode: mode, flags, parentId: parentId ? localId(parentId) : null, ...(mcp ? { mcp } : {}), group: machine === start && workspace === start0 ? group : undefined, workspace, mkdir: missing }, machine)
       const id = globalId(machine, meta.id)
       if (prompt.trim() || images.length) await api(`/api/sessions/${id}/send`, 'POST', { parts: [{ kind: 'text', text: prompt, images }] })
       else setComposer(id, { text: '' })
@@ -133,7 +153,7 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
               {installed.map((p) => {
                 const n = PROVIDER_NAMES[p.id], twin = installed.some((q) => q.id !== p.id && PROVIDER_NAMES[q.id].name === n.name)
                 return <button key={p.id} type="button" role="radio" aria-checked={provider === p.id} className={provider === p.id ? 'on' : undefined} disabled={!p.runs}
-                  onClick={() => { setProvider(p.id); setOtherModel('') }}>
+                  onClick={() => { setProvider(p.id); setFamily(''); setVersion(''); setEffort('') }}>
                   <AgentLogo id={p.id} />{n.name}{twin && <span className="muted"> ({n.cli})</span>}
                 </button>
               })}
@@ -152,33 +172,35 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
           <span className="adv-label"><ChevronIcon size={12} className={advanced ? 'open' : undefined} />Advanced settings{!advanced && summary && <span className="muted"> · {summary}</span>}</span>
         </button>
         {advanced && <>
-          {!claude && <div className="two">
+          {/* The same three menus for every agent: model, version, thinking. */}
+          <div className={fam && versionsOf(fam).length > 1 ? 'two three' : 'two'}>
             <label>Model
-              <select value={otherModel} onChange={(e) => setOtherModel(e.target.value)}>
-                <option value="">Default{info?.defaultModel ? ` (${info.models.find((x) => x.id === info.defaultModel)?.label ?? info.defaultModel})` : ''}</option>
-                {info?.models.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+              <select value={family} data-pid="new-session-model" onChange={(e) => { setFamily(e.target.value); setVersion(''); setEffort('') }}>
+                <option value="">Default{defaultLabel ? ` (${defaultLabel})` : ''}</option>
+                {families.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
               </select>
             </label>
-          </div>}
-          {claude && <><div className={family ? 'two three' : 'two'}>
-            <label>Model
-              <select value={family} onChange={(e) => { setFamily(e.target.value); setVersion('') }}>
-                <option value="">Default{ran['']?.includes('-') ? ` (${modelLabel(ran[''])})` : ''}</option>
-                {FAMILIES.map((f) => <option key={f} value={f}>{modelLabel(f)}</option>)}
-              </select>
-            </label>
-            {family && <label>Version
-              <select value={version} onChange={(e) => setVersion(e.target.value)}>
-                <option value="">Latest{picks(family) ? ` (${picks(family)})` : ''}</option>
-                {versions[family]?.map((v) => <option key={v.id} value={v.id}>{v.version}</option>)}
+            {fam && versionsOf(fam).length > 1 && <label>Version
+              <select value={version} data-pid="new-session-version" onChange={(e) => { setVersion(e.target.value); setEffort('') }}>
+                <option value="">Latest{latestLabel ? ` (${latestLabel})` : ''}</option>
+                {versionsOf(fam).map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
               </select>
             </label>}
+            {efforts.length > 0 && <label>Thinking
+              <select value={effort} data-pid="new-session-effort" onChange={(e) => setEffort(e.target.value)}>
+                <option value="">Default{defaultEffort ? ` (${effortLabel(defaultEffort)})` : ''}</option>
+                {efforts.map((x) => <option key={x} value={x}>{effortLabel(x)}</option>)}
+              </select>
+            </label>}
+          </div>
+          <div className="two">
             <label>Permissions
               <select value={mode} onChange={(e) => setMode(e.target.value as PermissionMode)}>
                 <option value="auto">Auto mode</option><option value="default">Ask before tools</option><option value="acceptEdits">Auto-accept edits</option><option value="plan">Plan only</option><option value="bypassPermissions">Bypass permissions</option>
               </select>
             </label>
           </div>
+          {claude && <>
           <div className="field">Claude Code flags
             <FlagPicker value={flags} onChange={setFlags} />
           </div>
@@ -201,3 +223,6 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
     </div>
   )
 }
+
+// A thinking level as the menu shows it.
+const effortLabel = (e: string) => ({ xhigh: 'Extra high', minimal: 'Minimal', ultra: 'Ultra' } as Record<string, string>)[e] ?? e[0].toUpperCase() + e.slice(1)

@@ -6,10 +6,10 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { FAMILIES, modelLabel } from '../shared/models.ts'
-import { PROVIDER_NAMES, PROVIDERS, type ProviderId, type ProviderInfo, type ProviderModel } from '../shared/providers.ts'
+import { FAMILIES, mergeVersions, modelLabel } from '../shared/models.ts'
+import { PROVIDER_NAMES, PROVIDERS, type ModelFamily, type ModelVersion, type ProviderId, type ProviderInfo, type ProviderModel } from '../shared/providers.ts'
 import { CLAUDE, childEnv } from './auth.ts'
-import { DATA } from './store.ts'
+import { DATA, foundModels } from './store.ts'
 
 const WIN = process.platform === 'win32'
 const HOME = os.homedir()
@@ -75,7 +75,24 @@ function readJson(file: string): any {
 
 // ---- each CLI --------------------------------------------------------------
 
-type Found = Pick<ProviderInfo, 'login' | 'account' | 'models' | 'defaultModel'>
+type Found = Pick<ProviderInfo, 'login' | 'account' | 'models' | 'defaultModel' | 'families' | 'efforts' | 'defaultEffort'>
+
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+const cap = (w: string) => w.replace(/(^|[\s-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase())
+const num = (v: string) => v.split('.').map(Number)
+const newer = (a: string, b: string) => { const [x, y] = [num(a), num(b)]; return y[0] - x[0] || (y[1] ?? 0) - (x[1] ?? 0) }
+
+// Models as families with versions, newest version first; families in the order first seen.
+function group(list: { family: string; familyLabel: string; version: ModelVersion }[]): ModelFamily[] {
+  const out = new Map<string, ModelFamily>()
+  for (const { family, familyLabel, version } of list) {
+    const f = out.get(family) ?? { id: family, label: familyLabel, versions: [] }
+    if (!f.versions.some((x) => x.id === version.id)) f.versions.push(version)
+    out.set(family, f)
+  }
+  for (const f of out.values()) f.versions.sort((a, b) => newer(a.label, b.label))
+  return [...out.values()]
+}
 
 async function claude(bin: string): Promise<Found> {
   const { out } = await run(bin, ['auth', 'status'])
@@ -85,7 +102,10 @@ async function claude(bin: string): Promise<Found> {
     login = s.loggedIn !== false
     account = s.subscriptionType ? `Claude ${String(s.subscriptionType)[0].toUpperCase()}${String(s.subscriptionType).slice(1)}` : s.authMethod
   } catch { /* an older claude: unknown */ }
-  return { login, account, models: FAMILIES.map((f) => ({ id: f, label: modelLabel(f) })) }
+  // A family's id is Claude Code's alias for its newest version.
+  const versions = mergeVersions(foundModels().ids)
+  const families = FAMILIES.map((f) => ({ id: f, label: modelLabel(f), alias: true, versions: versions[f].map((v) => ({ id: v.id, label: v.version })) }))
+  return { login, account, models: FAMILIES.map((f) => ({ id: f, label: modelLabel(f) })), families, efforts: EFFORTS }
 }
 
 const codexHome = () => process.env.CODEX_HOME || path.join(HOME, '.codex')
@@ -100,9 +120,24 @@ async function codex(bin: string): Promise<Found> {
     .filter((m: any) => m?.slug && m.visibility !== 'hide')
     .sort((a: any, b: any) => (a.priority ?? 99) - (b.priority ?? 99))
     .map((m: any) => ({ id: String(m.slug), label: String(m.display_name ?? m.slug), ...(m.context_window ? { context: Number(m.context_window) } : {}) }))
-  let defaultModel: string | undefined
-  try { defaultModel = /^model\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.join(codexHome(), 'config.toml'), 'utf8'))?.[1] } catch { /* no config */ }
-  return { login, account, models, defaultModel }
+  let defaultModel: string | undefined, defaultEffort: string | undefined
+  try {
+    const toml = fs.readFileSync(path.join(codexHome(), 'config.toml'), 'utf8')
+    defaultModel = /^model\s*=\s*"([^"]+)"/m.exec(toml)?.[1]
+    defaultEffort = /^model_reasoning_effort\s*=\s*"([^"]+)"/m.exec(toml)?.[1]
+  } catch { /* no config */ }
+  // gpt-6.2-sol: the family Sol, version 6.2; each with the thinking levels it takes.
+  const families = group((Array.isArray(cache?.models) ? cache.models : []).filter((m: any) => m?.slug && m.visibility !== 'hide').flatMap((m: any) => {
+    const x = /^gpt-(\d+(?:\.\d+)?)-([a-z][\w-]*)$/i.exec(m.slug)
+    if (!x) return []
+    const efforts = (m.supported_reasoning_levels ?? []).map((l: any) => typeof l === 'string' ? l : l?.effort).filter(Boolean)
+    return [{ family: x[2], familyLabel: cap(x[2]), version: {
+      id: String(m.slug), label: x[1],
+      ...(efforts.length ? { efforts } : {}), ...(m.default_reasoning_level ? { defaultEffort: String(m.default_reasoning_level) } : {}),
+      ...(m.context_window ? { context: Number(m.context_window) } : {}),
+    } }]
+  }))
+  return { login, account, models, defaultModel, families, defaultEffort }
 }
 
 // Gemini CLI signs in with Google (a token file), an API key, or Vertex AI.
@@ -115,7 +150,9 @@ async function gemini(): Promise<Found> {
     : type ? null : false
   const account = fs.existsSync(path.join(dir, 'oauth_creds.json')) ? 'Google account' : env.GEMINI_API_KEY || env.GOOGLE_API_KEY ? 'API key' : env.GOOGLE_GENAI_USE_VERTEXAI ? 'Vertex AI' : type
   const defaultModel = typeof settings?.model?.name === 'string' ? settings.model.name : typeof settings?.model === 'string' ? settings.model : undefined
-  return { login, account, models: GEMINI_MODELS, defaultModel }
+  // Its model names stand for the newest of each: auto, pro, flash, flash-lite.
+  const families = GEMINI_MODELS.map((m) => ({ id: m.id, label: m.label, alias: true, versions: [] }))
+  return { login, account, models: GEMINI_MODELS, defaultModel, families }
 }
 
 // Gemini CLI has no command that lists its models.
@@ -136,7 +173,18 @@ async function antigravity(bin: string): Promise<Found> {
   const models: ProviderModel[] = code ? [] : out.split('\n').map((l) => /^([a-z0-9][\w.-]*)\t+(.+)$/i.exec(l.trim())).filter((x) => !!x)
     .map((x) => ({ id: x![1], label: x![2].trim() }))
   const login = key || models.length ? true : /auth|sign.?in|log.?in/i.test(out) ? false : null
-  return { login, account: key ? 'API key' : login ? 'Google account' : undefined, models: [...new Map(models.map((m) => [m.id, m])).values()] }
+  // gemini-4-hydrogen-high: the family Hydrogen, version 4, thinking high. Its ACP server sets the
+  // thinking apart (thought_level), so a version's id is the model without the level.
+  const LEVEL = /-(low|medium|high|xhigh|max)$/
+  const efforts = new Map<string, string[]>()
+  for (const m of models) { const l = LEVEL.exec(m.id); if (l) { const base = m.id.slice(0, l.index); efforts.set(base, [...efforts.get(base) ?? [], l[1]]) } }
+  const families = group([...efforts.keys()].flatMap((base) => {
+    const x = /^gemini-(\d+(?:\.\d+)?)-([a-z][\w-]*)$/i.exec(base)
+    if (!x) return []
+    const have = efforts.get(base)!
+    return [{ family: x[2], familyLabel: cap(x[2].replace(/-/g, ' ')), version: { id: base, label: x[1], efforts: EFFORTS.filter((e) => have.includes(e)), ...(have.includes('high') ? { defaultEffort: 'high' } : {}) } }]
+  }))
+  return { login, account: key ? 'API key' : login ? 'Google account' : undefined, models: [...new Map(models.map((m) => [m.id, m])).values()], families }
 }
 
 // Copilot CLI keeps its sign-in in the keychain; its config file names the users signed in.
@@ -154,7 +202,9 @@ async function copilot(bin: string): Promise<Found> {
   const choices = /--model[^\n]*\n?[^\n]*\(choices:([^)]*)\)/.exec(out)?.[1] ?? ''
   const models = [...choices.matchAll(/"([^"]+)"/g)].map((m) => ({ id: m[1], label: m[1] }))
   const defaultModel = typeof config?.model === 'string' ? config.model : undefined
-  return { login, account, models, defaultModel }
+  // Copilot names no models here (its plan picks them: Auto), but takes --reasoning-effort.
+  const families = [{ id: 'auto', label: 'Auto', alias: true, versions: [] }, ...models.map((m) => ({ id: m.id, label: m.label, alias: true, versions: [] }))]
+  return { login, account, models, defaultModel, families, efforts: ['minimal', ...EFFORTS] }
 }
 
 // Which CLIs Codinger can start sessions on now: each has a driver (server/codex.ts, server/acp.ts).

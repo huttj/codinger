@@ -38,6 +38,7 @@ class Codex extends Bridge {
         // Codinger's tools, which it approves itself.
         ...(this.o.mcpUrl ? { mcp_servers: { codinger: { url: this.o.mcpUrl, default_tools_approval_mode: 'approve' } } } : {}),
         sandbox_workspace_write: { writable_roots: this.o.dirs, network_access: true },
+        ...(this.o.meta.effort ? { model_reasoning_effort: this.o.meta.effort } : {}),
       },
     }
   }
@@ -168,7 +169,7 @@ class Codex extends Bridge {
     const { approvalPolicy, approvalsReviewer, sandboxPolicy } = policy(this.st.mode, this.o.dirs)
     this.st.busy = 1
     this.turnStart()
-    this.request('turn/start', { threadId: this.st.sid, input, approvalPolicy, approvalsReviewer, sandboxPolicy })
+    this.request('turn/start', { threadId: this.st.sid, input, approvalPolicy, approvalsReviewer, sandboxPolicy, ...(this.o.meta.effort ? { effort: this.o.meta.effort } : {}) })
   }
 
   protected interrupt() {

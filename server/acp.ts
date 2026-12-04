@@ -133,7 +133,7 @@ class Acp extends Bridge {
         const sid = r.sessionId ?? this.st.sid
         this.x.modes = (r.modes?.availableModes ?? []).map((m: any) => m.id)
         const model = this.o.meta.model
-        if (model && r.models?.currentModelId !== model) this.request('session/set_model', { sessionId: sid, modelId: model })
+        this.applyChoices(sid, r, model, this.o.meta.effort)
         const mode = this.mode(this.st.mode)
         if (mode && mode !== r.modes?.currentModeId) this.request('session/set_mode', { sessionId: sid, modeId: mode })
         const perms = (r.configOptions ?? []).find((o: any) => o.category === 'permissions' && o.type === 'select')
@@ -187,6 +187,20 @@ class Acp extends Bridge {
     this.notify('session/cancel', { sessionId: this.st.sid })
   }
 
+  // The model and the thinking level asked for: through the agent's config options when it has
+  // them (Antigravity: model gemini-4-hydrogen, thought_level high), else session/set_model.
+  private applyChoices(sid: string, r: any, model: string | null, effort: string | undefined) {
+    const opts: any[] = r.configOptions ?? []
+    const opt = (cat: string) => opts.find((o) => o.category === cat && o.type === 'select')
+    const has = (o: any, v: string) => (o?.options ?? []).some((x: any) => x.value === v)
+    const m = opt('model'), t = opt('thought_level')
+    if (model) {
+      if (has(m, model)) { if (m.currentValue !== model) this.request('session/set_config_option', { sessionId: sid, configId: m.id, value: model }) }
+      else if (r.models?.currentModelId !== model) this.request('session/set_model', { sessionId: sid, modelId: model })
+    }
+    if (effort && has(t, effort) && t.currentValue !== effort) this.request('session/set_config_option', { sessionId: sid, configId: t.id, value: effort })
+  }
+
   private permValue(mode: PermissionMode): string | undefined {
     return PERMS[mode]?.find((v) => this.x.perms?.values.includes(v))
   }
@@ -236,4 +250,4 @@ function make(proc: Proc, o: BridgeOpts, state?: BridgeState) { return new Acp(p
 
 registerDriver('antigravity', { args: (o) => ['acp', ...(o.meta.permissionMode === 'bypassPermissions' ? ['--dangerously-skip-permissions'] : [])], make })
 registerDriver('gemini', { args: () => ['--acp'], make })
-registerDriver('copilot', { args: (o) => ['--acp', '--stdio', ...(o.meta.model ? ['--model', o.meta.model] : [])], make })
+registerDriver('copilot', { args: (o) => ['--acp', '--stdio', ...(o.meta.model ? ['--model', o.meta.model] : []), ...(o.meta.effort ? ['--reasoning-effort', o.meta.effort] : [])], make })

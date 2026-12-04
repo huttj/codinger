@@ -23,7 +23,7 @@ export const MAX_CHILDREN = 8   // children of one session that are not archived
 
 type Ctx = {
   sessions: Map<string, Session>
-  create(o: { cwd: string; title: string; provider?: string | null; model?: string | null; permissionMode: PermissionMode; parentId: string }): Session
+  create(o: { cwd: string; title: string; provider?: string | null; model?: string | null; effort?: string | null; permissionMode: PermissionMode; parentId: string }): Session
   workspace(m: SessionMeta): { id: string; name: string }
   hidden(s: Session, parts: Part[]): { hidden?: string; tasks?: string[] }
   changed(): void
@@ -295,17 +295,18 @@ export function mailTools(id: string): Tool[] {
           prompt: { type: 'string', description: 'The work, with all the context it needs: it does not see your conversation' },
           cwd: { type: 'string', description: 'An existing directory, absolute or ~; yours by default' },
           agent: { type: 'string', enum: agentIds(), description: `The agent CLI it runs on. Omit it for your own (${providerOf(me().meta)}); choose another only when the work calls for it. On this machine: ${agentList()}` },
+          effort: { type: 'string', description: 'How hard it thinks: low, medium, high, xhigh or max (the levels its agent and model take); omit for the default' },
           model: { type: 'string', description: `A model of that agent; omit for its default. claude: opus, sonnet, haiku or fable for the version Claude Code picks, or a full model ID (claude-opus-4-8) for one version.${agentModels()}` },
         },
       },
-      run: ({ title, prompt, cwd, agent, model }) => {
+      run: ({ title, prompt, cwd, agent, model, effort }) => {
         const m = me().meta
         if (depth(m) >= MAX_DEPTH) throw new Error('Your session is a child of a child, so it cannot start children. Do the work yourself, or ask your parent.')
         if (childrenOf(id).filter((c) => !c.archived).length >= MAX_CHILDREN) throw new Error(`You have ${MAX_CHILDREN} children that are not archived, the most there can be. Ask the user to archive the ones that are done.`)
         if (!String(prompt ?? '').trim()) throw new Error('Give a prompt')
         const provider = agent ? String(agent) : providerOf(m)
         // Its permission mode is the parent's when both run on the same CLI; another CLI starts in its own default.
-        const s = ctx.create({ cwd: String(cwd ?? '') || m.cwd, title: String(title ?? ''), provider, model: model ? String(model) : null, permissionMode: provider === providerOf(m) ? m.permissionMode : 'default', parentId: id })
+        const s = ctx.create({ cwd: String(cwd ?? '') || m.cwd, title: String(title ?? ''), provider, model: model ? String(model) : null, effort: effort ? String(effort) : null, permissionMode: provider === providerOf(m) ? m.permissionMode : 'default', parentId: id })
         post(s, { from: id, title: m.title, text: String(prompt) })
         return `Started \`${s.meta.id}\` ("${s.meta.title}") in ${s.meta.cwd}, with your prompt. You will hear when it ends its turn and is idle.`
       },

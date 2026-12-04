@@ -205,6 +205,7 @@ export class Session {
       '--name', claudeName(m.id),
       '--permission-mode', m.permissionMode,
       ...(m.model ? ['--model', m.model] : []),
+      ...(m.effort ? ['--effort', m.effort] : []),
       ...flagArgs(m.flags, os.homedir()),
       ...(m.resumeAt ? ['--resume', m.claudeSessionId, '--resume-session-at', m.resumeAt, '--fork-session']
         : m.started ? ['--resume', m.claudeSessionId] : ['--session-id', m.claudeSessionId]),
@@ -309,6 +310,7 @@ export class Session {
       args: [
         '-p', '--output-format', 'json', '--permission-mode', m.permissionMode,
         ...(m.model ? ['--model', m.model] : []),
+        ...(m.effort ? ['--effort', m.effort] : []),
         // Its flags too: the same tools, so the same prompt cache.
         ...flagArgs(m.flags, os.homedir()),
         '--resume', m.claudeSessionId, '--fork-session', '--no-session-persistence', '--max-turns', '1',

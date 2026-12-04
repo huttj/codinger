@@ -510,7 +510,7 @@ function get(id: string): Session {
   return s
 }
 
-function createSession(o: { cwd: string; title?: string; provider?: string | null; model?: string | null; permissionMode?: PermissionMode; flags?: string[]; parentId?: string | null; group?: string | null; workspace?: string | null; mkdir?: boolean; mcp?: string[] }): Session {
+function createSession(o: { cwd: string; title?: string; provider?: string | null; model?: string | null; effort?: string | null; permissionMode?: PermissionMode; flags?: string[]; parentId?: string | null; group?: string | null; workspace?: string | null; mkdir?: boolean; mcp?: string[] }): Session {
   const flags = Array.isArray(o.flags) ? o.flags.map((f) => String(f).trim()).filter(Boolean) : []
   for (const f of flags) { const p = flagProblem(f); if (p) throw new HttpError(400, p) }
   const cwd = path.resolve(expandHome(String(o.cwd ?? '').trim()))
@@ -529,7 +529,8 @@ function createSession(o: { cwd: string; title?: string; provider?: string | nul
   const group = o.group ? String(o.group) : o.parentId ? sessions.get(o.parentId)?.meta.group : undefined
   const workspace = workspaceIn(o.workspace ? String(o.workspace) : o.parentId ? sessions.get(o.parentId)?.meta.workspace : undefined, settings.workspaces ?? [])
   const s = adopt(newMeta({
-    cwd, title: o.title?.trim() || path.basename(cwd), ...(provider ? { provider } : {}), model: o.model || null, permissionMode: mode,
+    cwd, title: o.title?.trim() || path.basename(cwd), ...(provider ? { provider } : {}), model: o.model || null,
+    ...(typeof o.effort === 'string' && /^[a-z]{2,12}$/.test(o.effort) ? { effort: o.effort } : {}), permissionMode: mode,
     ...(flags.length ? { flags } : {}),
     parentId: o.parentId && sessions.has(o.parentId) ? o.parentId : null,
     // Its group: the one asked for, else its parent's.
@@ -1691,7 +1692,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (c === 'keep-warm') { resumeKeepWarm(s.meta); return send(res, 200, { ok: true }) }
       if (c === 'continue') {
         if (!readNotes(s.meta)) throw new HttpError(400, 'This session has no notes yet')
-        const n = createSession({ cwd: s.meta.cwd, title: `${s.meta.title} (continued)`, provider: s.meta.provider, model: s.meta.model, permissionMode: s.meta.permissionMode, flags: s.meta.flags, parentId: s.meta.parentId, group: s.meta.group, workspace: s.meta.workspace })
+        const n = createSession({ cwd: s.meta.cwd, title: `${s.meta.title} (continued)`, provider: s.meta.provider, model: s.meta.model, effort: s.meta.effort, permissionMode: s.meta.permissionMode, flags: s.meta.flags, parentId: s.meta.parentId, group: s.meta.group, workspace: s.meta.workspace })
         return send(res, 200, { meta: n.meta, text: `Read \`${notesFile(s.meta.id)}\`: notes from an earlier session. Continue the work from there.` })
       }
       const err = notesNow(s, !!body.force)
