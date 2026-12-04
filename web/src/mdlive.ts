@@ -129,7 +129,8 @@ const span = (cls: string, ...kids: (Node | string)[]) => {
 }
 const mark = (t: string, block = false) => span(block ? 'md-mark md-bmark' : 'md-mark', t)
 
-// Inline spans, left to right, not nested.
+// Inline spans, left to right. The text of a span is parsed again, so spans nest
+// (**[a link](url)** and [**bold**](url)); the text of a code span stays plain.
 const INLINE: [RegExp, string, number, number][] = [
   // pattern, class, length of the opening marker, of the closing one (link: computed)
   [/`[^`\n]+`/y, 'md-code', 1, 1],
@@ -158,8 +159,11 @@ function inline(text: string): Node[] {
         const s = m[0]
         if (cls === 'md-link') {
           const close = s.indexOf('](')
-          hit = span('md-x md-link', mark('['), s.slice(1, close), mark(s.slice(close)))
-        } else hit = span(`md-x ${cls}`, mark(s.slice(0, a)), s.slice(a, s.length - b), mark(s.slice(s.length - b)))
+          hit = span('md-x md-link', mark('['), ...inline(s.slice(1, close)), mark(s.slice(close)))
+        } else {
+          const body = s.slice(a, s.length - b)
+          hit = span(`md-x ${cls}`, mark(s.slice(0, a)), ...(cls === 'md-code' ? [body] : inline(body)), mark(s.slice(s.length - b)))
+        }
         i += s.length
         break
       }
