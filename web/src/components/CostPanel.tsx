@@ -7,6 +7,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, changed, currentMachine, state, useStore, workspaces } from '../store.ts'
 import { PLANS, cents, daysAgo, daysIn, fmtDay, lastMonth, lastWeek, money, prevMonth, prevWeek, review, today, totals, weekOf, type CostsReply, type Period } from '../../../shared/costs.ts'
 import { XIcon } from './Icons.tsx'
+import { PROVIDER_NAMES, type ProviderId } from '../../../shared/providers.ts'
+import type { AgentLimits } from '../../../shared/types.ts'
+import { suggestedPrice } from '../../../shared/agentplans.ts'
 import { timeAgo } from '../util.ts'
 import { UsageAudit, dayTotals, useUsage } from './UsageAudit.tsx'
 import { ChartHead, SLOTS, WorkChart, useView, util, type Totals } from './CostChart.tsx'
@@ -30,7 +33,7 @@ function load(force = false) {
     .finally(() => { if (loading === p) loading = null; changed() })
   return loading = p
 }
-function useCosts(force = false) {
+export function useCosts(force = false) {
   useStore()
   // Again when the machine changes; on web.codinger.app there is none until its list comes.
   const m = currentMachine()
@@ -172,6 +175,8 @@ export function CostPanel() {
         </> : <p className="muted cost-note">Codinger does not know your limits in dollars yet. It learns them as you use Claude Code.</p>}
       </div>
 
+      <OtherAgents />
+
       {months.length > 0 && <Reviews title="Monthly reviews" ps={months.map((m) => review('month', m, c, price!, tier))} tier={tier} tot={tot} price={price} itc={itc} since={c.since} />}
       {weeks.length > 0 && <Reviews title="Weekly reviews" ps={weeks.map((w) => review('week', w, c, price!, tier))} tier={tier} tot={tot} price={price} itc={itc} since={c.since} />}
 
@@ -184,6 +189,58 @@ export function CostPanel() {
         </select>
       </label>
     </>
+  )
+}
+
+// Other agents' plans (server/agentusage.ts): what each CLI reports used, and what you pay for it a
+// month, which the sidebar's roll-up weights them by (shared/agentplans.ts). The price starts as the
+// plan's list price; Save keeps yours. Below: where the API prices of their models come from
+// (server/agentprices.ts), with a button that loads that list again.
+function OtherAgents() {
+  const st = useStore()
+  const [p, setP] = useState<{ at: number; count: number; error?: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { void api('/api/agent-prices', 'GET').then(setP).catch(() => {}) }, [])
+  const agents = (Object.entries(st.usage.agents ?? {}) as [ProviderId, AgentLimits][]).filter(([, l]) => l.plan || l.error || l.sevenDay != null || l.month != null)
+  const reload = async () => { setBusy(true); try { setP(await api('/api/agent-prices', 'POST')) } finally { setBusy(false) } }
+  return (
+    <div data-pid="cost-other-agents">
+      <h3 className="cost-h">Other agents</h3>
+      {agents.map(([id, l]) => <AgentPlanRow key={id} id={id} l={l} />)}
+      {!agents.length && <p className="muted cost-note">No other agent has reported its plan yet.</p>}
+      <p className="muted cost-note">
+        The sidebar puts your plans together in one number: each plan's share used, weighted by what you pay for it a month.
+        Sessions on other agents show their spend at the makers' API prices, from OpenRouter's public list{p?.at ? ` (${p.count} models, loaded ${timeAgo(p.at)})` : ''}.
+        {p?.error ? ` The last load failed: ${p.error}.` : ''} It loads the list once a day.
+        {' '}<button className="link" disabled={busy} onClick={() => void reload()}>{busy ? 'Loading…' : 'Load prices now'}</button>
+      </p>
+    </div>
+  )
+}
+
+function AgentPlanRow({ id, l }: { id: ProviderId; l: AgentLimits }) {
+  const st = useStore()
+  const mine = st.settings.agentPlans?.[id], list = suggestedPrice(id, l.plan)
+  const [text, setText] = useState(() => String(mine?.usd ?? list ?? ''))
+  const n = Number(text)
+  const dirty = text !== '' && Number.isFinite(n) && n >= 0 && (!mine || Math.abs(mine.usd - n) > 0.001 || mine.plan !== (l.plan ?? ''))
+  const save = () => void api('/api/settings', 'PUT', { agentPlan: { id, plan: l.plan ?? '', usd: n } })
+  const pct = (x: number) => `${Math.round(x * 100)}%`
+  const used = [l.sevenDay != null ? `weekly ${pct(l.sevenDay)}` : '', l.month != null ? `monthly ${pct(l.month)}` : '', l.fiveHour != null ? `5-hour ${pct(l.fiveHour)}` : ''].filter(Boolean).join(', ')
+  return (
+    <div className="cost-agent" data-pid={`cost-agent-${id}`}>
+      <p className="cost-line">
+        <b>{PROVIDER_NAMES[id].name}</b>{l.plan ? ` (${l.plan})` : ''}{used ? `: ${used} used.` : '.'}
+        {l.error && <span className="muted"> {l.error}.</span>}
+      </p>
+      <label className="settings-check cost-pay">
+        You pay $
+        <input className="cost-price" inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && dirty) save() }} />
+        a month
+        <button className="primary" disabled={!dirty} onClick={save}>Save</button>
+        {!mine && <span className="muted">{list != null ? 'List price, not saved yet' : 'Not saved yet'}</span>}
+      </label>
+    </div>
   )
 }
 

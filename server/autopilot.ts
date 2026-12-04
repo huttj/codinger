@@ -13,6 +13,7 @@
 import type { Autopilot, BudgetUnit, Event, SessionMeta, Usage } from '../shared/types.ts'
 import { autopilotStop } from '../shared/blocks.ts'
 import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
+import { agentPrice } from './agentprices.ts'
 
 export const UNITS: BudgetUnit[] = ['usd', 'fiveHour', 'sevenDay']
 export const AUTOPILOT_MODES = ['auto', 'bypassPermissions']
@@ -24,7 +25,7 @@ export function startAutopilot(m: SessionMeta, o: { goal?: unknown; unit?: unkno
   if (!AUTOPILOT_MODES.includes(m.permissionMode)) throw new Error('Autopilot needs auto mode: nobody is there to answer a permission prompt')
   const unit = UNITS.find((u) => u === o.unit)
   if (!unit) throw new Error(`unit must be one of ${UNITS.join(', ')}`)
-  if (unit === 'usd' && providerOf(m) !== 'claude') throw new Error(`Codinger has no API prices for ${PROVIDER_NAMES[providerOf(m)].name}'s models. Use a share of a plan limit.`)
+  if (unit === 'usd' && providerOf(m) !== 'claude' && !agentPrice(providerOf(m), m.model)) throw new Error(`Codinger has no API price for ${m.model ?? `${PROVIDER_NAMES[providerOf(m)].cli}'s default model`}. Use a share of a plan limit.`)
   const budget = Number(o.budget)
   if (!(budget > 0) || (unit !== 'usd' && budget > 1)) throw new Error(unit === 'usd' ? 'The budget must be more than $0' : 'The budget must be a share between 0 and 1')
   const share = unit === 'usd' ? undefined : usage[unit]

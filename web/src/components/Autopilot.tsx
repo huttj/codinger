@@ -32,7 +32,8 @@ export function AutopilotPanel({ m, onClose }: { m: SessionMeta; onClose(): void
   // Another agent: its own plan limits, and no dollars (Codinger has no prices for its models).
   const limits = m.provider ? st.usage.agents?.[m.provider] : st.usage
   const used = unit === 'usd' ? null : limits?.[unit] ?? null
-  const units = UNITS.filter((u) => m.provider ? u.v !== 'usd' && (limits?.[u.v as 'fiveHour' | 'sevenDay'] != null || unit === u.v) : u.v !== 'fiveHour' || !st.usage.noFiveHour || unit === 'fiveHour')
+  // Dollars for another agent only when Codinger priced its model (it has spent dollars).
+  const units = UNITS.filter((u) => m.provider ? (u.v === 'usd' ? !!m.spend?.usd : limits?.[u.v] != null || unit === u.v) : u.v !== 'fiveHour' || !st.usage.noFiveHour || unit === 'fiveHour')
   const agent = m.provider ? PROVIDER_NAMES[m.provider].name : 'Claude'
   const start = async () => {
     await api(`/api/sessions/${m.id}/autopilot`, 'POST', { goal, unit, budget: unit === 'usd' ? n : n / 100 })

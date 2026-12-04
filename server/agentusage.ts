@@ -33,32 +33,37 @@ export function addTokens(a: AgentTokens, b: AgentTokens): AgentTokens {
 
 // ---- tokens -------------------------------------------------------------------
 
-type Line = AgentTokens & { t: number; model?: string }
+type Line = AgentTokens & { t: number; model?: string; usd?: number }
 
-export function recordTokens(sid: string, model: string | null | undefined, d: AgentTokens) {
+// usd: at API prices (server/agentprices.ts); null when Codinger has no price for the model.
+export function recordTokens(sid: string, model: string | null | undefined, d: AgentTokens, usd: number | null = null) {
   if (!KEYS.some((k) => k !== 'calls' && d[k] > 0)) return
   try {
     fs.mkdirSync(DIR, { recursive: true })
-    fs.appendFileSync(path.join(DIR, `${sid}.jsonl`), JSON.stringify({ t: Date.now(), ...(model ? { model } : {}), ...d }) + '\n')
+    fs.appendFileSync(path.join(DIR, `${sid}.jsonl`), JSON.stringify({ t: Date.now(), ...(model ? { model } : {}), ...d, ...(usd != null ? { usd: Math.round(usd * 1e6) / 1e6 } : {}) }) + '\n')
   } catch (e) { console.error('agent usage', (e as Error).message) }
 }
 
-// The tokens of a session's turns since a time, and by model.
-export function tokensSince(sid: string, since = 0): AgentTokens & { models: Record<string, number> } {
+// The tokens of a session's turns since a time, their dollars where priced, and both by model.
+// unpriced: turns with no price.
+export function tokensSince(sid: string, since = 0): AgentTokens & { usd: number; unpriced: number; models: Record<string, { tokens: number; usd: number }> } {
   let t: AgentTokens = { ...NO_TOKENS }
-  const models: Record<string, number> = {}
+  let usd = 0, unpriced = 0
+  const models: Record<string, { tokens: number; usd: number }> = {}
   let text = ''
-  try { text = fs.readFileSync(path.join(DIR, `${sid}.jsonl`), 'utf8') } catch { return { ...t, models } }
+  try { text = fs.readFileSync(path.join(DIR, `${sid}.jsonl`), 'utf8') } catch { return { ...t, usd, unpriced, models } }
   for (const l of text.split('\n')) {
     if (!l.trim()) continue
     let x: Line
     try { x = JSON.parse(l) } catch { continue }
     if (x.t < since) continue
     t = addTokens(t, x)
-    const m = x.model ?? 'unknown model'
-    models[m] = (models[m] ?? 0) + x.input + x.read + x.write + x.output
+    if (x.usd != null) usd += x.usd; else unpriced++
+    const m = (models[x.model ?? 'unknown model'] ??= { tokens: 0, usd: 0 })
+    m.tokens += x.input + x.read + x.write + x.output
+    m.usd += x.usd ?? 0
   }
-  return { ...t, models }
+  return { ...t, usd, unpriced, models }
 }
 
 export function forgetTokens(sid: string) {
@@ -77,7 +82,7 @@ export const agentLimits = () => saved.now
 export function setLimits(id: ProviderId, l: Omit<AgentLimits, 'at'>) {
   const prev = saved.now[id]
   const r4 = (x?: number) => x == null ? x : Math.round(x * 1e4) / 1e4
-  const next: AgentLimits = { ...prev, ...l, fiveHour: r4(l.fiveHour ?? prev?.fiveHour), sevenDay: r4(l.sevenDay ?? prev?.sevenDay), resets: { ...prev?.resets, ...l.resets }, at: Date.now() }
+  const next: AgentLimits = { ...prev, ...l, fiveHour: r4(l.fiveHour ?? prev?.fiveHour), sevenDay: r4(l.sevenDay ?? prev?.sevenDay), month: r4(l.month ?? prev?.month), resets: { ...prev?.resets, ...l.resets }, at: Date.now() }
   saved.now[id] = next
   // The log keeps a report when a share moved, or once in ten minutes.
   const log = (saved.log[id] ??= []), last = log.at(-1)
@@ -141,6 +146,30 @@ export function pollAgy(bin: string | null) {
   })
 }
 
+// GitHub Copilot's monthly quota, through gh (`gh api copilot_internal/user`, the endpoint Copilot's
+// own clients read): gh sends its own token to api.github.com, and Codinger never sees it. A paid plan
+// counts premium requests; Copilot Free counts chat credits. At most once in two minutes.
+let copilotAt = 0
+export function pollCopilot() {
+  if (Date.now() - copilotAt < 120_000) return
+  copilotAt = Date.now()
+  execFile('gh', ['api', 'copilot_internal/user'], { timeout: 20_000, windowsHide: true }, (err, out, errOut) => {
+    if (err) {
+      const why = /not logged|auth login|401|403/i.test(String(errOut) + err.message) ? 'gh is not signed in: run gh auth login' : (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'GitHub CLI (gh) is not installed' : `gh failed: ${String(errOut || err.message).trim().slice(0, 160)}`
+      setLimits('copilot', { error: why })
+      return
+    }
+    try {
+      const d = JSON.parse(String(out)), q = d.quota_snapshots ?? {}
+      const paid = q.premium_interactions?.has_quota && q.premium_interactions.entitlement > 0
+      const x = paid ? q.premium_interactions : q.chat
+      if (!x || x.unlimited) { setLimits('copilot', { plan: String(d.access_type_sku ?? d.copilot_plan ?? ''), error: x ? undefined : 'Copilot reported no quota' }); return }
+      const reset = Date.parse(d.quota_reset_date_utc ?? d.quota_reset_date ?? '')
+      setLimits('copilot', { month: Math.max(0, Math.min(1, 1 - Number(x.percent_remaining) / 100)), plan: String(d.access_type_sku ?? d.copilot_plan ?? ''), error: undefined, resets: reset > 0 ? { month: reset } : {} })
+    } catch (e) { setLimits('copilot', { error: `Copilot's answer was not readable: ${(e as Error).message}` }) }
+  })
+}
+
 // ---- what read_spend and save_actual tell an agent ---------------------------
 
 // The time of a session's turns between since and until, from Codinger's own events: each
@@ -171,14 +200,16 @@ export function agentSpendText(t: ReturnType<typeof tokensSince>, o: { id: Provi
     return `${name} ${pct(now)}${then != null ? ` (${now - then >= 0 ? '+' : ''}${pct(now - then)} since then)` : ''}`
   }
   const limits = [moved('fiveHour', '5-hour'), moved('sevenDay', 'weekly')].filter(Boolean)
-  const models = Object.keys(t.models).join(', ')
+  const priced = Object.entries(t.models).filter(([, x]) => x.usd > 0).sort((a, b) => b[1].usd - a[1].usd).map(([m, x]) => `${m} $${x.usd.toFixed(2)}`)
+  const unpriced = Object.entries(t.models).filter(([, x]) => !x.usd).map(([m]) => m)
   return [
     `now: ${o.now} (${new Date(o.now).toISOString()}). To measure a piece of work, call again with since set to this number.`,
     o.since ? `Since ${new Date(o.since).toISOString()}:` : 'Since Codinger began to count for this session:',
     `- ${o.id === 'codex' ? 'Model calls' : 'Turns'}: ${t.calls}`,
     `- Tokens: output ${tok(t.output)}${t.reasoning ? ` (reasoning ${tok(t.reasoning)})` : ''}, cache read ${tok(t.read)}, cache write ${tok(t.write)}, uncached input ${tok(t.input)}`,
     ...(o.id === 'codex' ? [] : ['- The tokens of a turn count when the turn ends, so this turn is not in them yet.']),
-    `- Cost: Codinger has no API prices for ${models || 'these models'}. Your ${o.plan} plan pays for it; give the cost in tokens or as a share of the plan's limits.`,
+    t.usd > 0 ? `- Cost at API prices (OpenRouter's list of the makers' prices): $${t.usd.toFixed(2)} (${priced.join(', ')})${unpriced.length ? `; no price for ${unpriced.join(', ')}` : ''}. Your ${o.plan} plan pays for it.` : '',
+    !t.usd ? `- Cost: Codinger has no API prices for ${unpriced.join(', ') || 'these models'}. Your ${o.plan} plan pays for it; give the cost in tokens or as a share of the plan's limits.` : '',
     limits.length ? `- ${o.cli}'s plan limits, used by the whole account (also outside Codinger): ${limits.join(', ')}` : `- ${o.cli} reports no plan limits to Codinger yet.`,
   ].join('\n')
 }

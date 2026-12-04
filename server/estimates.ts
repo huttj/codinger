@@ -24,7 +24,7 @@ export const ESTIMATE_TOOLS = ['read_spend', 'save_estimate', 'save_actual']
 type Estimate = { id: string; t: number; sid: string; cwd: string; model?: string; ctx: number; task: string; minutes: number; usd?: number; humanHours?: number }
 // minutes: the time on the clock from save_estimate to save_actual; active: the time of the turns in it.
 // Pairs saved before active was measured get it from backfillActive.
-// agent: a session on another agent CLI, which Codinger counts in tokens only (usd 0), so its cost is in no median.
+// agent: a session on another agent CLI. With no price for its model (usd 0), its cost is in no median.
 type Actual = { id: string; t: number; minutes: number; active?: number; usd: number; calls: number; output: number; read: number; note?: string; agent?: ProviderId }
 const took = (a: Actual) => a.active ?? a.minutes
 
@@ -51,9 +51,9 @@ function found(): EstimatesFound {
   return {
     n: pairs.length,
     time: median(pairs.filter((p) => p.e.minutes > 0).map((p) => took(p.a) / p.e.minutes)),
-    cost: median(pairs.filter((p) => p.e.usd && !p.a.agent).map((p) => p.a.usd / p.e.usd!)),
+    cost: median(pairs.filter((p) => p.e.usd && !(p.a.agent && !p.a.usd)).map((p) => p.a.usd / p.e.usd!)),
     perHour: median(pairs.filter((p) => p.e.humanHours).map((p) => took(p.a) / p.e.humanHours!)),
-    usdPerHour: median(pairs.filter((p) => p.e.humanHours && !p.a.agent).map((p) => p.a.usd / p.e.humanHours!)),
+    usdPerHour: median(pairs.filter((p) => p.e.humanHours && !(p.a.agent && !p.a.usd)).map((p) => p.a.usd / p.e.humanHours!)),
   }
 }
 
@@ -160,13 +160,13 @@ export function estimateTools(id: string, meta: () => SessionMeta, events: () =>
 function actualOfAgent(e: Estimate, m: SessionMeta, ev: Event[], note: unknown): string {
   const now = Date.now(), t = tokensSince(m.id, e.t)
   if (!t.calls) return 'Codinger found no token reports since the estimate yet, so it saved nothing. Call save_actual again when the work is done.'
-  const a: Actual = { id: e.id, t: now, minutes: round((now - e.t) / 60_000, 1), active: round(activeFromEvents(ev, e.t, now) / 60_000, 1), usd: 0, calls: t.calls, output: t.output, read: t.read, agent: providerOf(m), ...(note ? { note: String(note).slice(0, 300) } : {}) }
+  const a: Actual = { id: e.id, t: now, minutes: round((now - e.t) / 60_000, 1), active: round(activeFromEvents(ev, e.t, now) / 60_000, 1), usd: round(t.usd), calls: t.calls, output: t.output, read: t.read, agent: providerOf(m), ...(note ? { note: String(note).slice(0, 300) } : {}) }
   append({ k: 'actual', ...a })
   const f = found()
   return [
     `"${e.task}": estimated ${e.minutes} min${e.humanHours ? ` (${e.humanHours} human h)` : ''}.`,
-    `Actual: ${a.active} min of work (${a.minutes} min on the clock), ${a.calls} ${providerOf(m) === 'codex' ? 'model calls' : 'turns'}, ${Math.round(a.output / 1000)}k output tokens, ${(a.read / 1e6).toFixed(2)}M cache read. Codinger has no API prices for this agent's models, so no dollars.`,
-    `That is ${ratio(took(a) / e.minutes)} the estimated time.`,
+    `Actual: ${a.active} min of work (${a.minutes} min on the clock), ${a.usd ? `$${a.usd.toFixed(2)} at API prices, ` : ''}${a.calls} ${providerOf(m) === 'codex' ? 'model calls' : 'turns'}, ${Math.round(a.output / 1000)}k output tokens, ${(a.read / 1e6).toFixed(2)}M cache read.${a.usd ? '' : ' Codinger has no API prices for this model, so no dollars.'}`,
+    `That is ${ratio(took(a) / e.minutes)} the estimated time${e.usd && a.usd ? ` and ${ratio(a.usd / e.usd)} the estimated cost` : ''}.`,
     f.n >= 2 && f.time != null ? `Over all ${f.n} saved estimates, the median is ${ratio(f.time)} the estimated time.` : '',
   ].filter(Boolean).join('\n')
 }

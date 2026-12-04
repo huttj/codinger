@@ -154,6 +154,9 @@ class Acp extends Bridge {
           const v = this.permValue(this.st.mode)
           if (v && v !== perms.currentValue) this.request('session/set_config_option', { sessionId: sid, configId: perms.id, value: v })
         }
+        // Antigravity names its account's plan (Google AI Pro · Trial): what Settings suggests a price for.
+        const tier = r._meta?.antigravity?.tier?.name
+        if (tier) this.limits({ plan: String(tier) })
         // A resumed session has the instructions from an earlier prompt: it gets them again only when they changed.
         if (method !== 'session/new' && this.o.meta.promptSent === promptHash(this.o.prompt)) this.x.instruct = false
         this.opened(sid, model ?? r.models?.currentModelId ?? null)

@@ -116,10 +116,11 @@ function tokensOf(m: SessionMeta) {
   if (!all) return null
   const name = PROVIDER_NAMES[p].name, l = state.usage.agents?.[p]
   const limits = [l?.fiveHour != null ? `5-hour ${pct(l.fiveHour * 100)}` : '', l?.sevenDay != null ? `weekly ${pct(l.sevenDay * 100)}` : ''].filter(Boolean)
+  const usdNow = m.spend?.usd ?? 0
   const tip = `This session used ${kTokens(all)} tokens since ${new Date(t.since).toLocaleDateString()}: ${kTokens(t.input)} new input, ${kTokens(t.read)} input from the cache, ${kTokens(t.output)} output${t.reasoning ? ` (${kTokens(t.reasoning)} of it reasoning)` : ''}.`
-    + `\n\nCodinger has no API prices for ${name}'s models, so it shows no dollars. Your ${name} plan pays for them.`
+    + (usdNow ? `\n\nAt API prices (OpenRouter's list of the makers' prices) that is ${usd(usdNow)}. Your ${name} plan pays for it.` : `\n\nCodinger has no API price for this model, so it shows no dollars. Your ${name} plan pays for it.`)
     + (limits.length ? `\n\nYour ${name} plan's limits, used by the whole account: ${limits.join(', ')}.` : '')
-  return { label: `${kTokens(all)} tokens`, tip }
+  return { label: usdNow ? usd(usdNow) : `${kTokens(all)} tokens`, tip }
 }
 
 const NEXT = { usd: 'pct', pct: 'week', week: 'usd' } as const

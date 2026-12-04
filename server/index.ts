@@ -35,7 +35,8 @@ import { DEFAULT_CACHE_GUARD, cacheLeft, knownTtl } from '../shared/cache.ts'
 import { AGENTS_FILE, agentsPrompt, readAgentsMd, writeAgentsMd } from './agentsmd.ts'
 import { handleMcp, type Tool } from './mcp.ts'
 import { spendSince, spendText } from './spend.ts'
-import { agentLimits, agentSpendText, forgetTokens, tokensSince, watchLimits } from './agentusage.ts'
+import { agentLimits, agentSpendText, forgetTokens, pollCopilot, tokensSince, watchLimits } from './agentusage.ts'
+import { pricesStatus, refreshPrices, startPrices } from './agentprices.ts'
 import { backfillSubagentSpend } from './subspend.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { answered, askTools, asksReply, cancelAsk, forgetAsks, startAsks } from './asks.ts'
@@ -89,9 +90,11 @@ meter.poll()
 setInterval(meter.poll, 60_000).unref()
 costs.start()
 usageLedger.start()
-let usage: Usage = { ...meter.last(), rate: costs.bestRate(), noFiveHour: meter.noFiveHour(), agents: agentLimits() }
+startPrices()
 // Other agents' plan limits (server/agentusage.ts) go out with Claude's.
-watchLimits(() => { usage = { ...usage, agents: agentLimits() }; broadcast({ type: 'usage', usage }) })
+const agentsUsage = (): Usage['agents'] => agentLimits()
+let usage: Usage = { ...meter.last(), rate: costs.bestRate(), noFiveHour: meter.noFiveHour(), agents: agentsUsage() }
+watchLimits(() => { usage = { ...usage, agents: agentsUsage() }; broadcast({ type: 'usage', usage }) })
 // The limits a session's spend counts against: its own agent's. Those have no dollar rate.
 const usageFor = (m: SessionMeta): Usage => {
   const p = providerOf(m)
@@ -281,7 +284,7 @@ const hooks: Hooks = {
   delta: (s, text, reset) => broadcast({ type: 'delta', sessionId: s.meta.id, text, reset }),
   authFailed: () => authNeeded(),
   truncate: (s, seq) => { broadcast({ type: 'truncate', sessionId: s.meta.id, seq }); metaChanged() },
-  usage: (u) => { meter.limit(u); costs.limit(u); usage = { ...u, rate: costs.bestRate(), noFiveHour: meter.noFiveHour(), agents: agentLimits() }; broadcast({ type: 'usage', usage }) },
+  usage: (u) => { meter.limit(u); costs.limit(u); usage = { ...u, rate: costs.bestRate(), noFiveHour: meter.noFiveHour(), agents: agentsUsage() }; broadcast({ type: 'usage', usage }) },
   commands: (s, list) => {
     commands.set(s.meta.id, list)
     if (providerOf(s.meta) !== 'claude') otherCommands[providerOf(s.meta)] = list
@@ -375,6 +378,8 @@ for (const m of loadSessions()) {
   if (!meta.cache && meta.started && !meta.provider) meta.cache = lastCache(meta.cwd, meta.claudeSessionId) ?? undefined
   adopt(meta)
 }
+// Copilot reports its quota only when asked (server/agentusage.ts); its sessions' turns ask too.
+if ([...sessions.values()].some((x) => providerOf(x.meta) === 'copilot')) pollCopilot()
 checkPrompts()
 // A Codinger update restarts the server; AGENTS.md and Settings change while it runs.
 setInterval(checkPrompts, 60_000).unref()
@@ -1141,6 +1146,9 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   // The agent CLIs found on this machine (server/providers.ts); ?fresh=1 looks again at once.
   if (a === 'providers' && method === 'GET' && !id) return send(res, 200, await providers(url.searchParams.get('fresh') === '1'))
   if (a === 'agent-logos' && method === 'GET' && !id) return send(res, 200, customLogos())
+  // The API prices of other agents' models (server/agentprices.ts): where from and when; POST loads them again.
+  if (a === 'agent-prices' && method === 'GET' && !id) return send(res, 200, pricesStatus())
+  if (a === 'agent-prices' && method === 'POST' && !id) return send(res, 200, await refreshPrices())
   if (a === 'agent-logos' && method === 'DELETE' && !id) { removeLogos(); return send(res, 200, customLogos()) }
 
   if (a === 'images' && method === 'GET') {
@@ -1288,6 +1296,9 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       ...(typeof body.mcpClaude === 'boolean' ? { mcpClaude: body.mcpClaude } : {}),
       ...(Array.isArray(body.mcpAlways) ? { mcpAlways: body.mcpAlways.map(String) } : {}),
       ...(body.plan && Number.isFinite(body.plan.usd) && body.plan.usd >= 0 ? { plan: { tier: String(body.plan.tier ?? ''), usd: body.plan.usd, ...(body.plan.yearly ? { yearly: true } : {}) } } : {}),
+      // One agent's plan price at a time: { agentPlan: { id, plan, usd } }.
+      ...(body.agentPlan && isProvider(body.agentPlan.id) && Number.isFinite(body.agentPlan.usd) && body.agentPlan.usd >= 0
+        ? { agentPlans: { ...settings.agentPlans, [body.agentPlan.id]: { plan: String(body.agentPlan.plan ?? ''), usd: body.agentPlan.usd } } } : {}),
       ...(body.reviewSeen ? { reviewSeen: { ...settings.reviewSeen, ...Object.fromEntries(['week', 'month'].filter((k) => typeof body.reviewSeen[k] === 'string').map((k) => [k, body.reviewSeen[k]])) } } : {}),
     }
     // A reaction: one more use of that emoji. The first one also brings what the browser counted before.

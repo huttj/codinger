@@ -19,7 +19,8 @@ import { cacheLeft } from '../shared/cache.ts'
 import { mediaTypeOf, splitImages, withoutImages } from '../shared/images.ts'
 import { splitPastes } from '../shared/pastes.ts'
 import type { AgentTokens, Block, Event, Part, PermissionMode, SessionMeta, Status, Usage } from '../shared/types.ts'
-import { NO_TOKENS, addTokens, pollAgy, recordTokens, setLimits } from './agentusage.ts'
+import { NO_TOKENS, addTokens, pollAgy, pollCopilot, recordTokens, setLimits } from './agentusage.ts'
+import { agentCost } from './agentprices.ts'
 import { AUTH_ERROR, CLAUDE, childEnv } from './auth.ts'
 import { entryBefore } from './history.ts'
 import { Proc } from './proc.ts'
@@ -646,8 +647,9 @@ export class Session {
         return
       }
       case 'result': {
-        // Antigravity reports its plan limits only when asked.
+        // Antigravity and Copilot report their plan limits only when asked.
         if (providerOf(m) === 'antigravity') pollAgy(findBin('antigravity'))
+        if (providerOf(m) === 'copilot') pollCopilot()
         // Messages sent mid-turn are often taken into the running turn, which then ends with one
         // result for all of them: a result means nothing is left in flight. A queued message that
         // starts a turn of its own is caught when its output arrives (top of handle).
@@ -742,7 +744,10 @@ export class Session {
         }
         if (d && (d.input || d.read || d.output)) {
           Object.assign(t, addTokens(t, d))
-          recordTokens(m.id, msg.model ?? m.model, d)
+          // In dollars too, at API prices, when Codinger has a price for the model (server/agentprices.ts).
+          const usd = agentCost(providerOf(m), msg.model ?? m.model, d)
+          if (usd) addSpend(m, usd)
+          recordTokens(m.id, msg.model ?? m.model, d, usd)
           this.hooks.meta(this)
         }
         return

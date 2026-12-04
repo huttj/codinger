@@ -190,7 +190,7 @@ export abstract class Bridge implements Channel {
   // of which Session counts what grew.
   protected tokens(t: { turn?: AgentTokens; total?: AgentTokens }) { this.emit({ type: 'agent_usage', model: this.st.model, ...t }) }
   // How much of its account's plan limits the CLI reports used.
-  protected limits(l: Omit<AgentLimits, 'at'> | null) { if (l) this.emit({ type: 'agent_limits', limits: l }) }
+  protected limits(l: Omit<AgentLimits, 'at'> | null) { if (l) this.emit({ type: 'agent_limits', limits: l }) }   // or only its plan's name
 
   protected turnStart() { if (!this.st.started) this.st.started = Date.now() }
 

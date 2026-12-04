@@ -220,7 +220,8 @@ export type Usage = { fiveHour?: number; sevenDay?: number; resetsAt?: number; s
 export type AgentTokens = { calls: number; input: number; read: number; write: number; output: number; reasoning: number }
 // How much of another agent's plan limits the account used (0–1), as that CLI reports it (Codex
 // account/rateLimits, `agy usage`). It counts every use of the account, not only Codinger's. at: when.
-export type AgentLimits = { fiveHour?: number; sevenDay?: number; resets?: { fiveHour?: number; sevenDay?: number }; plan?: string; at: number }
+// month: a monthly quota (GitHub Copilot's). error: why Codinger could not read them (Copilot: gh is not signed in).
+export type AgentLimits = { fiveHour?: number; sevenDay?: number; month?: number; resets?: { fiveHour?: number; sevenDay?: number; month?: number }; plan?: string; error?: string; at: number }
 // trackedFiles: files whose history Codinger keeps, besides AGENTS.md and CLAUDE.md.
 // selfRestart: offer to restart when Codinger's own code changes (for working on Codinger); off by default.
 // resumeCut: a turn the server's stop cut short (a crash, a forced stop; not a restart, which keeps it
@@ -249,6 +250,8 @@ export type Settings = {
   // Claude may turn one on itself (default) or must ask you.
   mcpStartOff?: boolean; mcpAlways?: string[]; mcpClaude?: boolean
   plan?: { tier: string; usd: number; yearly?: boolean }; reviewSeen?: { week?: string; month?: string }
+  // What you pay a month for the other agents' plans (shared/agentplans.ts): plan, the plan name it is for.
+  agentPlans?: Partial<Record<ProviderId, { plan: string; usd: number }>>
   autoUpdate?: UpdateMode   // updates from origin/main (server/update.ts); unset: ask
   emoji?: EmojiUse          // the reaction emoji you use, to put first in the rows and the picker
   emojiSessions?: SessionEmoji  // the reaction emoji you use in each session, for a boost in that session
