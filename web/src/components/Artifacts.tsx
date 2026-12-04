@@ -404,9 +404,9 @@ export function ArtifactsView() {
   const [commenting, setCommenting] = useState(false)
   const comment = () => { if (!commenting) setChatOpen(true); setCommenting(!commenting) }
   const choose = (name: string) => { state.artifact = name; state.artifactV = undefined; setPicked(true); setMore(false); changed() }
-  // As the preview pane has: a new tab, and the full width (no list).
-  const [full, setFullState] = useState(() => localStorage.getItem('codinger.artifactsList') === 'hidden')
-  const setFull = (on: boolean) => { setFullState(on); localStorage.setItem('codinger.artifactsList', on ? 'hidden' : 'shown') }
+  // As the preview pane has: a new tab, and the full width (no list). Not kept: each time you
+  // come to the Artifacts page, the list shows.
+  const [full, setFull] = useState(false)
   // The description and the folder: under the head, after a click on the info button.
   const [info, setInfo] = useState(false)
   const tab = a && windowUrl(a.name, v)
