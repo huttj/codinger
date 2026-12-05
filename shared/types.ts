@@ -255,6 +255,8 @@ export type Settings = {
   autoUpdate?: UpdateMode   // updates from origin/main (server/update.ts); unset: ask
   emoji?: EmojiUse          // the reaction emoji you use, to put first in the rows and the picker
   emojiSessions?: SessionEmoji  // the reaction emoji you use in each session, for a boost in that session
+  emojiTone?: string        // the skin tone of reaction emoji (shared/emoji.ts TONES); unset or '': the default yellow
+  emojiTones?: Record<string, string>  // the emoji with a tone of their own, in place of emojiTone; keys with no tone
 }
 
 export type ServerMsg =

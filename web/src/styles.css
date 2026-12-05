@@ -864,6 +864,21 @@ button.done-mark:hover { background: color-mix(in srgb, var(--ok) 12%, transpare
 .emoji-grid > button, .emoji-group > button { width: 12.5%; }
 .emoji-grid button.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .note-card .emoji-picker { left: 0; top: calc(100% + 4px); }
+.emoji-search { display: flex; gap: 4px; align-items: center; margin-bottom: 4px; }
+.emoji-picker .emoji-search input { flex: 1; min-width: 0; margin-bottom: 0; }
+.emoji-tone-btn { flex: none; border: none; background: none; font-size: calc(18px * var(--fs, 1)); line-height: 1; padding: 4px; border-radius: 6px; }
+.emoji-tone-btn:hover, .emoji-tone-btn.on { background: rgba(127, 127, 127, .15); }
+.emoji-tone-pop { position: absolute; z-index: 1; left: 6px; right: 6px; top: 44px; padding: 10px 8px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); text-align: center; }
+.emoji-tone-pop .muted { font-size: calc(12.5px * var(--fs, 1)); margin-bottom: 6px; }
+.emoji-tone-pop [role=radiogroup] { display: flex; }
+.emoji-tone-pop button { flex: 1; border: none; background: none; font-size: calc(24px * var(--fs, 1)); line-height: 1; padding: 5px 0; border-radius: 6px; }
+.emoji-tone-pop button:hover { background: rgba(127, 127, 127, .15); }
+.emoji-tone-pop button.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.emoji-grid button { -webkit-touch-callout: none; user-select: none; }
+.emoji-own { position: absolute; z-index: 1; display: flex; gap: 2px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, .2); }
+.emoji-own button { width: 34px; border: none; background: none; font-size: calc(22px * var(--fs, 1)); line-height: 1; padding: 5px 0; border-radius: 6px; }
+.emoji-own button:hover { background: rgba(127, 127, 127, .15); }
+.emoji-own button.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .react-badge { position: absolute; z-index: 2; pointer-events: auto; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 1px 6px; font-size: calc(17px * var(--fs, 1)); line-height: 1.4; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); }
 .react-badge.draft { border-color: #f0b400; }
 .react-badge.hover { box-shadow: 0 0 0 2px var(--hl-focus); }

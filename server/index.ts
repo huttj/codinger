@@ -21,7 +21,7 @@ import { findHistory, importTranscript, lastCache, listDirs, listHistory } from 
 import { LOOK_NOTE, WORKER_PROMPT, forAgent, lookPrompt, workerNotesPrompt } from './prompts.ts'
 import { LOOK_OPTIONS, LOOK_SLOTS, cleanLook, describeLook } from '../shared/looks.ts'
 import { cleanAppearance } from '../shared/appearance.ts'
-import { bumpEmoji, bumpSessionEmoji, cleanEmojiUse } from '../shared/emoji.ts'
+import { bumpEmoji, bumpSessionEmoji, cleanEmojiUse, isTone, setOwnTone } from '../shared/emoji.ts'
 import * as meter from './meter.ts'
 import * as costs from './costs.ts'
 import * as usageLedger from './usage.ts'
@@ -1292,6 +1292,9 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       ...(Number.isFinite(body.keepWarmHours) && body.keepWarmHours >= 0 ? { keepWarmHours: Math.min(48, body.keepWarmHours) } : {}),
       ...(Number.isFinite(body.keepWarmMax) && body.keepWarmMax > 0 ? { keepWarmMax: Math.round(body.keepWarmMax) } : {}),
       ...(Number.isFinite(body.keepWarmUsage) && body.keepWarmUsage > 0 ? { keepWarmUsage: Math.min(100, body.keepWarmUsage) } : {}),
+      ...(isTone(body.emojiTone) ? { emojiTone: body.emojiTone } : {}),
+      // One emoji's own tone at a time: { emojiToneFor: { emoji, tone } }; tone null: back to emojiTone.
+      ...(body.emojiToneFor ? { emojiTones: setOwnTone(settings.emojiTones ?? {}, body.emojiToneFor.emoji, body.emojiToneFor.tone) } : {}),
       ...(typeof body.mcpStartOff === 'boolean' ? { mcpStartOff: body.mcpStartOff } : {}),
       ...(typeof body.mcpClaude === 'boolean' ? { mcpClaude: body.mcpClaude } : {}),
       ...(Array.isArray(body.mcpAlways) ? { mcpAlways: body.mcpAlways.map(String) } : {}),

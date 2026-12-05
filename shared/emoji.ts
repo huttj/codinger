@@ -41,3 +41,31 @@ export function bumpSessionEmoji(all: SessionEmoji, sid: string, e: string, now 
 // it for one use, three quarters for two, 1.75 times for three. One use moves an emoji up to
 // about the second or third place; three uses in a session put it in front of your most used one.
 export const sessionBoost = (n: number, top: number) => Math.max(top, 1) * (2 ** n - 1) / 4
+
+// Skin tones: '' (the default yellow) or one of the five Fitzpatrick modifiers.
+export const TONES = ['', '\u{1F3FB}', '\u{1F3FC}', '\u{1F3FD}', '\u{1F3FE}', '\u{1F3FF}'] as const
+export const isTone = (t: unknown): t is string => typeof t === 'string' && (TONES as readonly string[]).includes(t)
+
+// The families have no tones in Unicode's list, although their people do one by one.
+const FAMILY = /^\u{1F46A}$|\u200d[\u{1F466}\u{1F467}\u{1F9D2}]/u
+
+// The tones of single emoji, with one change: tone null takes the emoji off the list. At most 500.
+export function setOwnTone(own: Record<string, string>, e: unknown, t: unknown): Record<string, string> {
+  if (typeof e !== 'string' || !e || e.length > 32 || !(t === null || isTone(t))) return own
+  const { [noTone(e)]: _, ...rest } = own
+  return t === null ? rest : Object.fromEntries(Object.entries({ ...rest, [noTone(e)]: t }).slice(-500))
+}
+
+// `e` in tone `t`: the modifier goes after each person or hand in it, in place of a
+// variation selector there. An emoji with no tones comes back as it is; `t` '' takes the tone off.
+export function withTone(e: string, t: string): string {
+  if (FAMILY.test(e)) return e
+  if (!t) return noTone(e)
+  // The 🤝 between two people (people holding hands) takes no tone: only the people do.
+  return noTone(e).replace(/(\p{Emoji_Modifier_Base})\uFE0F?/gu, `$1${t}`).replace(`\u200d\u{1F91D}${t}\u200d`, '\u200d\u{1F91D}\u200d')
+}
+
+// `e` with no tone: the form the lists and the use scores keep. A hand or person with no colour of
+// its own (✌, 🕵) gets its variation selector back, as unicode-emoji-json writes it.
+export const noTone = (e: string) =>
+  e.replace(/(\p{Emoji_Modifier_Base})[\u{1F3FB}-\u{1F3FF}]/gu, (_, b: string) => /\p{Emoji_Presentation}/u.test(b) ? b : `${b}\uFE0F`)
