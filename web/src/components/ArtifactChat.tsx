@@ -19,6 +19,7 @@ import { Picker } from './Artifacts.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { chatLeft, folderOf, newChatKey, setChatLeft } from './ChatButton.tsx'
 import { artifactWindow } from '../url.ts'
+import { isReaction } from '../emoji.ts'
 
 // The sessions that changed the artifact or ran in its folder (or a folder in it), newest first.
 // why: what each one did to it.
@@ -83,6 +84,9 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   const setText = (t: string) => setComposer(newChatKey(a.name), { text: t })
   // Comments on the page made before the session starts: they go with the first message.
   const early = draftsOf(newChatKey(a.name)).filter((d): d is ArtDraft => d.kind === 'artifact' && hasContent(d))
+  // Counted as the session composer's queue row counts them (SessionView.tsx: Composer).
+  const reactions = early.filter((d) => isReaction(d.text) && !d.images.length).length
+  const notes = early.length - reactions
   const start = async () => {
     if ((!text.trim() && !images.length && !early.length) || busy || !dir || !home) return
     setBusy(true); setErr(null)
@@ -126,7 +130,6 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
         <div className="artifact-chat-new">
           {/* A send clears all of it: the session shows in its place. */}
           {!busy && <p>A new session starts in {home === made ? <>the folder where “{a.title}” was made</> : home === dir ? <>the folder of “{a.title}”</> : 'this folder'}. It reads the CLAUDE.md files of that folder.</p>}
-          {!busy && early.length > 0 && <p className="small">{early.length === 1 ? 'Your comment on the page goes' : `Your ${early.length} comments on the page go`} with your first message.</p>}
           {err && <p className="err small">{err}</p>}
           {related.length > 0 && !busy && <>
             <h3>Earlier sessions</h3>
@@ -141,6 +144,13 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
         </div>
         {/* The same field and Send button as the session composer (SessionView.tsx): Enter makes a new line and ⌘/Ctrl+Enter sends. */}
         <div className="composer artifact-chat-first">
+          {/* What goes with the first message, as the queue row above a session's composer shows it. */}
+          {early.length > 0 && (
+            <div className="queue">
+              {notes > 0 && <span className="chip static">{notes} {notes === 1 ? 'comment' : 'comments'}</span>}
+              {reactions > 0 && <span className="chip static">{reactions} {reactions === 1 ? 'reaction' : 'reactions'}</span>}
+            </div>
+          )}
           <div className="composer-row">
             <RichInput value={text} onChange={setText} images={images} onImages={(imgs) => setComposer(newChatKey(a.name), { images: imgs })}
               placeholder="Message a new session" autoFocus={!matchMedia('(pointer: coarse)').matches}
