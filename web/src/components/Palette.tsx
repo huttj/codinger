@@ -11,14 +11,15 @@
 // With Full search on (off at first; kept for next time), a query of three or more letters also
 // searches the text of the transcripts (server/search.ts): a session found only there shows what it
 // said, and its preview opens at that message.
-// On a wide screen a preview of the result marked shows at the right (PalPreview), with the places
+// On a wide screen, with Preview on (off at first), a preview of the result marked shows at the right (PalPreview), with the places
 // that match the query marked. Cmd+Enter or Shift+Enter (Ctrl+Enter off a Mac), a Cmd+click or a
 // middle click opens a session or an artifact in a new tab, and the palette stays open for more.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
 import type { Event, HistoryItem, SessionMeta, Task } from '../../../shared/types.ts'
 import type { Artifact } from '../../../shared/artifacts.ts'
+import { machineList } from '../store.ts'
 import { api, artifactsBase, changed, currentMachine, currentWorkspace, globalId, hasRemotes, workspaces, wsOf, here, labelOf, LOCAL, localId, machineOf, machineShown, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
 import { newTab, sessionUrl } from '../url.ts'
 import { SessionPreview, centerIn, markHits } from './SessionPreview.tsx'
@@ -115,6 +116,8 @@ const SORT_KEY = 'codinger.paletteSort'
 const ARCHIVED_KEY = 'codinger.paletteHideArchived'
 // Whether a query also searches the text of the transcripts. Kept for next time.
 const CONTENTS_KEY = 'codinger.paletteContents'
+// Whether the preview of the result marked shows (on a wide screen). Off at first; kept for next time.
+const PREVIEW_KEY = 'codinger.palettePreview'
 
 export function Palette() {
   const [open, setOpen] = useState(false)
@@ -159,6 +162,16 @@ function recentFiles(events: Event[]): string[] {
   return [...new Set(out.reverse())]
 }
 
+// st.sessions is a new list on each read (store.ts joins the machines' lists), so the memo of the rows,
+// keyed on it, ran on each draw: each key ranked every session and drew every row again. The store
+// replaces a machine's list and never changes it in place, so this keeps one list while they stay the same.
+function useAllSessions(): SessionMeta[] {
+  const parts = machineList().map((m) => m.sessions)
+  const ref = useRef<{ parts: SessionMeta[][]; all: SessionMeta[] } | null>(null)
+  if (!ref.current || ref.current.parts.length !== parts.length || ref.current.parts.some((p, i) => p !== parts[i])) ref.current = { parts, all: parts.flat() }
+  return ref.current.all
+}
+
 function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(id: string): void; onFolder(f: Folder): void }) {
   useEscape(onClose)
   const st = useStore()
@@ -169,12 +182,15 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
   const hideBy = (on: boolean) => { setHideArchived(on); localStorage.setItem(ARCHIVED_KEY, on ? '1' : '0') }
   const [contents, setContents] = useState(() => localStorage.getItem(CONTENTS_KEY) === '1')
   const contentsBy = (on: boolean) => { setContents(on); localStorage.setItem(CONTENTS_KEY, on ? '1' : '0') }
+  const [preview, setPreview] = useState(() => localStorage.getItem(PREVIEW_KEY) === '1')
+  const previewBy = (on: boolean) => { setPreview(on); localStorage.setItem(PREVIEW_KEY, on ? '1' : '0') }
   const [tab, setTab] = useState<Tab>('all')
   // The result marked (-1: none), and whether the keys work in the results or in the field.
   const [active, setActive] = useState(-1)
   const [inList, setInList] = useState(false)
   const query = q.trim().toLowerCase()
-  const sel = st.sessions.find((s) => s.id === st.selected && s.kind === 'worker')
+  const allSessions = useAllSessions()
+  const sel = allSessions.find((s) => s.id === st.selected && s.kind === 'worker')
 
   // The files: with no query, those the agent changed and those you attached; else a search of the folder.
   const [found, setFound] = useState<string[] | null>(null)
@@ -210,7 +226,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
 
   const rows = useMemo(() => {
     // Only the sessions of the machines the sidebar shows (store.ts: machineShown).
-    const workers = st.sessions.filter((s) => s.kind === 'worker' && machineShown(machineOf(s.id)))
+    const workers = allSessions.filter((s) => s.kind === 'worker' && machineShown(machineOf(s.id)))
     // On a machine's own page, its own sessions and folders come before the other machines' ones.
     const away = (machine: string) => hasRemotes() && machine !== LOCAL ? 1 : 0
     const byId = new Map(workers.map((s) => [s.id, s]))
@@ -268,7 +284,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       files: files.map((p): Row => ({ kind: 'files', key: p, path: p })),
       folders: folders.sort((a, b) => away(a.x.machine) - away(b.x.machine)).map(({ x: f, why }): Row => ({ kind: 'folders', key: `${f.machine}\n${f.cwd}`, f, why })),
     }
-  }, [st.sessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, history, st.remoteIn, st.workspace, tx])
+  }, [allSessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, history, st.remoteIn, st.workspace, tx])
   // The rows of a tab, in the order the keys move through them.
   const rowsOf = (t: Tab): Row[] => t === 'all' ? TABS.slice(1).flatMap((x) => rows[x.id as Exclude<Tab, 'all'>].slice(0, ALL_MAX)) : rows[t]
   const list = rowsOf(tab)
@@ -467,63 +483,14 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
 
   const count = (t: Tab) => t === 'all' ? null : rows[t].length
   const home = (p: string) => st.home && p.startsWith(st.home) ? '~' + p.slice(st.home.length) : p
-  const rel = (p: string) => sel && p.startsWith(sel.cwd + '/') ? p.slice(sel.cwd.length + 1) : home(p)
 
   // The line under a title: what the query matched, if the row does not show it, else its own.
-  const sub = (r: Row, own?: string) => r.why ? <span className="pal-sub pal-why">{withMarks(r.why, query)}</span> : own ? <span className="pal-sub">{own}</span> : null
-  const row = (r: Row, i: number, on: boolean) => {
-    const props = {
-      key: `${r.kind}:${r.key}`, 'data-i': i,
-      className: `pal-row${on && i === active ? ' active' : ''}`,
-      onMouseMove: on ? () => { if (i !== active) setActive(i) } : undefined,
-      // A session or an artifact is a link: a Cmd+click or a middle click opens it in a new tab in the
-      // background, as the browser does. Cmd+Enter cannot: a script opens a tab only in front.
-      onClick: (e: React.MouseEvent) => { if (newTab(e) && (r.kind === 'sessions' || r.kind === 'artifacts')) return; e.preventDefault(); if (newTab(e)) pickInTab(r); else pick(r) },
-    }
-    switch (r.kind) {
-      case 'sessions': return (
-        <a {...props} href={sessionUrl(r.s.id)} draggable={false}>
-          <Mascot status={r.s.status} look={r.s.look} fatigue={fatigue(r.s.context.used, r.s.context.window)} size={20} child={!!r.s.parentId} starred={r.s.starred} />
-          <span className="pal-main"><span className="pal-title">{r.s.title}</span>{sub(r, ltr(home(r.s.cwd)))}</span>
-          <span className="pal-meta">{r.s.archived && <span className="pal-tag">Archived</span>}<SessionWhen s={r.s} /></span>
-        </a>
-      )
-      case 'history': return (
-        <button {...props}>
-          <span className="pal-icon"><TerminalIcon size={15} /></span>
-          <span className="pal-main"><span className="pal-title">{r.h.title}</span>{sub(r, ltr(home(r.h.cwd)))}</span>
-          <span className="pal-meta"><span className="pal-tag">Terminal</span>{timeAgo(r.h.mtime)}</span>
-        </button>
-      )
-      case 'artifacts': return (
-        <a {...props} href={windowUrl(r.a.name)} draggable={false}>
-          <span className="pal-icon"><ArtifactIcon size={15} /></span>
-          <span className="pal-main"><span className="pal-title">{r.a.title || r.a.name}</span>{sub(r, r.a.description)}</span>
-          <span className="pal-meta">{timeAgo(r.a.mtime)}</span>
-        </a>
-      )
-      case 'tasks': return (
-        <button {...props}>
-          <span className="pal-icon"><TerminalIcon size={15} /></span>
-          <span className="pal-main"><span className="pal-title">{r.t.title}</span>{r.why ? sub(r) : <span className="pal-sub mono">{r.t.command}</span>}</span>
-          <span className="pal-meta"><StateMark t={r.t} /></span>
-        </button>
-      )
-      case 'files': return (
-        <button {...props}>
-          <span className="pal-icon"><FileTypeIcon name={r.path} /></span>
-          <span className="pal-main"><span className="pal-title">{baseName(r.path)}</span><span className="pal-sub">{ltr(dirName(rel(r.path)) || '.')}</span></span>
-        </button>
-      )
-      case 'folders': return (
-        <button {...props}>
-          <span className="pal-icon"><FolderIcon size={15} /></span>
-          <span className="pal-main"><span className="pal-title">{baseName(r.f.cwd)}</span>{sub(r, ltr(home(r.f.cwd)))}</span>
-          <span className="pal-meta">{r.f.machine && <span className="pal-tag">{r.f.machine}</span>}{r.f.count} {r.f.count === 1 ? 'session' : 'sessions'}</span>
-        </button>
-      )
-    }
-  }
+  // The rows are memoized (PalRow): a move of the mark draws only the two rows it leaves and reaches,
+  // not all of them (with some hundred sessions, a draw of every row took most of the time of a key).
+  // act: what a row calls, always the latest, so the rows need not draw again when these change.
+  const act = useRef({ pick, pickInTab, setActive, active })
+  act.current = { pick, pickInTab, setActive, active }
+  const row = (r: Row, i: number, on: boolean) => <PalRow key={`${r.kind}:${r.key}`} r={r} i={i} on={on} marked={on && i === active} query={query} home={st.home} selCwd={sel?.cwd} act={act} />
 
   // What a tab with no rows says.
   const none = (t: Tab) => t === 'files' && !sel ? 'Open a session to search the files in its folder.'
@@ -567,7 +534,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
   return (
     <div className="modal-back pal-back" ref={back} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       {/* A click outside the field keeps the focus in it, so the keys always work. */}
-      <div className={`modal palette${inList ? ' in-list' : ''}${wide ? ' with-preview' : ''}`} data-pid="palette" onMouseDown={(e) => { if (!(e.target as Element).closest('input')) e.preventDefault() }}>
+      <div className={`modal palette${inList ? ' in-list' : ''}${wide && preview ? ' with-preview' : ''}`} data-pid="palette" onMouseDown={(e) => { if (!(e.target as Element).closest('input')) e.preventDefault() }}>
         <div className="pal-search">
           <SearchIcon size={15} />
           <input autoFocus value={q} placeholder="Search everything" data-pid="palette-search"
@@ -575,6 +542,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
           {/* Only a query has an order to change: with none, every tab shows the most recent first. */}
           {query && <button className="pal-sort" data-pid="palette-sort" onClick={() => sortBy(!best)}>{best ? 'Best match' : 'Most recent'}</button>}
           {hasRemotes() && <RemoteToggle labeled />}
+          {wide && <button className={`pal-sort pal-toggle${preview ? ' on' : ''}`} data-pid="palette-preview-toggle" aria-pressed={preview} onClick={() => previewBy(!preview)}>Preview</button>}
           <button className={`pal-sort pal-toggle${contents ? ' on' : ''}`} data-pid="palette-contents" aria-pressed={contents} onClick={() => contentsBy(!contents)}>Full search</button>
           <button className={`pal-sort pal-toggle${hideArchived ? ' on' : ''}`} data-pid="palette-hide-archived" aria-pressed={hideArchived} onClick={() => hideBy(!hideArchived)}>Hide archived</button>
           {/* On a phone the palette fills the screen, with no Esc key and nothing outside it to tap. */}
@@ -599,7 +567,8 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
           </div>
         </div>
         </div>
-        {wide && <PalPreview r={list[active] ?? list[0]} q={query} sel={sel} />}
+        {/* Without Full search, the preview does not search the transcript either: it shows the last messages. */}
+        {wide && preview && <PalPreview r={list[active] ?? list[0]} q={query} contents={contents} sel={sel} />}
         </div>
       </div>
     </div>
@@ -613,6 +582,66 @@ function SessionWhen({ s }: { s: SessionMeta }) {
   if (!w) return <>{timeAgo(s.lastActivity)}</>
   return <span className="pal-when"><span>{timeAgo(s.lastActivity)}</span><span className="pal-ws"><WsIcon name={iconOf(w)} size={11} /><span>{w.name}</span></span></span>
 }
+
+type Act = React.RefObject<{ pick(r: Row): void; pickInTab(r: Row): void; setActive(i: number): void; active: number }>
+// One result. Memoized: it draws again only when its result, its mark or the query changes.
+const PalRow = memo(function PalRow({ r, i, on, marked, query, home: homeDir, selCwd, act }: { r: Row; i: number; on: boolean; marked: boolean; query: string; home: string; selCwd?: string; act: Act }) {
+  const home = (p: string) => homeDir && p.startsWith(homeDir) ? '~' + p.slice(homeDir.length) : p
+  const rel = (p: string) => selCwd && p.startsWith(selCwd + '/') ? p.slice(selCwd.length + 1) : home(p)
+  // The line under a title: what the query matched, if the row does not show it, else its own.
+  const sub = (r: Row, own?: string) => r.why ? <span className="pal-sub pal-why">{withMarks(r.why, query)}</span> : own ? <span className="pal-sub">{own}</span> : null
+  const props = {
+    'data-i': i,
+    className: `pal-row${marked ? ' active' : ''}`,
+    onMouseMove: on ? () => { if (i !== act.current.active) act.current.setActive(i) } : undefined,
+    // A session or an artifact is a link: a Cmd+click or a middle click opens it in a new tab in the
+    // background, as the browser does. Cmd+Enter cannot: a script opens a tab only in front.
+    onClick: (e: React.MouseEvent) => { if (newTab(e) && (r.kind === 'sessions' || r.kind === 'artifacts')) return; e.preventDefault(); if (newTab(e)) act.current.pickInTab(r); else act.current.pick(r) },
+  }
+    switch (r.kind) {
+    case 'sessions': return (
+      <a {...props} href={sessionUrl(r.s.id, r.s)} draggable={false}>
+        <Mascot status={r.s.status} look={r.s.look} fatigue={fatigue(r.s.context.used, r.s.context.window)} size={20} child={!!r.s.parentId} starred={r.s.starred} />
+        <span className="pal-main"><span className="pal-title">{r.s.title}</span>{sub(r, ltr(home(r.s.cwd)))}</span>
+        <span className="pal-meta">{r.s.archived && <span className="pal-tag">Archived</span>}<SessionWhen s={r.s} /></span>
+      </a>
+    )
+    case 'history': return (
+      <button {...props}>
+        <span className="pal-icon"><TerminalIcon size={15} /></span>
+        <span className="pal-main"><span className="pal-title">{r.h.title}</span>{sub(r, ltr(home(r.h.cwd)))}</span>
+        <span className="pal-meta"><span className="pal-tag">Terminal</span>{timeAgo(r.h.mtime)}</span>
+      </button>
+    )
+    case 'artifacts': return (
+      <a {...props} href={windowUrl(r.a.name)} draggable={false}>
+        <span className="pal-icon"><ArtifactIcon size={15} /></span>
+        <span className="pal-main"><span className="pal-title">{r.a.title || r.a.name}</span>{sub(r, r.a.description)}</span>
+        <span className="pal-meta">{timeAgo(r.a.mtime)}</span>
+      </a>
+    )
+    case 'tasks': return (
+      <button {...props}>
+        <span className="pal-icon"><TerminalIcon size={15} /></span>
+        <span className="pal-main"><span className="pal-title">{r.t.title}</span>{r.why ? sub(r) : <span className="pal-sub mono">{r.t.command}</span>}</span>
+        <span className="pal-meta"><StateMark t={r.t} /></span>
+      </button>
+    )
+    case 'files': return (
+      <button {...props}>
+        <span className="pal-icon"><FileTypeIcon name={r.path} /></span>
+        <span className="pal-main"><span className="pal-title">{baseName(r.path)}</span><span className="pal-sub">{ltr(dirName(rel(r.path)) || '.')}</span></span>
+      </button>
+    )
+    case 'folders': return (
+      <button {...props}>
+        <span className="pal-icon"><FolderIcon size={15} /></span>
+        <span className="pal-main"><span className="pal-title">{baseName(r.f.cwd)}</span>{sub(r, ltr(home(r.f.cwd)))}</span>
+        <span className="pal-meta">{r.f.machine && <span className="pal-tag">{r.f.machine}</span>}{r.f.count} {r.f.count === 1 ? 'session' : 'sessions'}</span>
+      </button>
+    )
+  }
+})
 
 // A line of text with each place that matches the query in a <mark>: the whole query, else each word.
 function withMarks(text: string, q: string): React.ReactNode {
@@ -631,11 +660,11 @@ function useSettled<T>(v: T, ms = 220): T {
 }
 
 // The preview at the right of the palette, of the result marked (or the first one).
-function PalPreview({ r, q, sel }: { r: Row | undefined; q: string; sel: SessionMeta | undefined }) {
+function PalPreview({ r, q, contents, sel }: { r: Row | undefined; q: string; contents: boolean; sel: SessionMeta | undefined }) {
   const key = r ? `${r.kind}:${r.key}` : ''
   const settled = useSettled(key)
   let content: React.ReactNode = <div className="pv-none muted">Nothing to show.</div>
-  if (r?.kind === 'sessions') content = <SessionPreview s={r.s} q={q} seq={r.seq} />
+  if (r?.kind === 'sessions') content = <SessionPreview s={r.s} q={contents ? q : ''} seq={r.seq} />
   else if (r?.kind === 'history') content = <HistoryPreview h={r.h} q={q} />
   else if (r?.kind === 'folders') content = <FolderPreview f={r.f} />
   else if (r?.kind === 'artifacts') content = (

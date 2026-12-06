@@ -134,6 +134,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
   const [men, setMen] = useState<{ start: number; q: string; at: DOMRect } | null>(null)
   const [menIndex, setMenIndex] = useState(0)
   const menClosed = useRef<number | null>(null)  // the @ whose menu Escape closed
+  const picked = useRef<number | null>(null)     // where the caret went after the space that follows a mention put in
   const findMention = () => {
     const el = ed.current
     const sel = el && document.activeElement === el ? selectionOffsets(el) : null
@@ -141,9 +142,9 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
     // What follows the @ can have spaces (most names do), on one line; the menu closes when nothing matches.
     const m = sel && sel[0] === sel[1] ? /(?:^|[\s(\[])@((?:[^\s@][^@\n]{0,59})?)$/.exec(v.slice(0, sel[0])) : null
     const done = m && /^([0-9a-f]{8})(?:\s|$)/.exec(m[1])
-    // Only at the end of the word you type, and not on a mention that is already done (the caret
+    // Only at the end of the word you type (a space or a punctuation mark may follow), and not on a mention that is already done (the caret
     // that goes through a pill shows its text, and the menu would cover it).
-    if (!m || composing.current || /^[^\s]/.test(v.slice(sel![1])) || (done && mentioned(done[1]))) { menClosed.current = null; setMen(null); return }
+    if (!m || composing.current || /^[^\s.,;:!?)\]'"’”]/.test(v.slice(sel![1])) || (done && mentioned(done[1]))) { menClosed.current = null; setMen(null); return }
     const start = sel![0] - m[1].length - 1
     if (menClosed.current === start) { setMen(null); return }
     menClosed.current = null
@@ -160,6 +161,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
     const v = fromDom(el), t = `@${localId(x.id)} `
     setMen(null)
     edit(v.slice(0, men.start) + t + v.slice(sel[1]), men.start + t.length)
+    picked.current = men.start + t.length
   }
   const mentionKey = (e: React.KeyboardEvent) => {
     if (!men || !menList.length || e.metaKey || e.ctrlKey || e.altKey) return false
@@ -482,6 +484,13 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
           onCut={(e) => copy(e, true)}
           onKeyDown={(e) => {
             if (mentionKey(e)) { e.preventDefault(); e.stopPropagation(); return }
+            // A punctuation mark typed just after a mention goes in place of the space the menu put after it.
+            const after = picked.current
+            picked.current = null
+            if (after != null && /^[.,;:!?)\]]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+              const el = ed.current!, sel = selectionOffsets(el), v = fromDom(el)
+              if (sel && sel[0] === after && sel[1] === after && v[after - 1] === ' ') { e.preventDefault(); edit(v.slice(0, after - 1) + e.key + v.slice(after), after); return }
+            }
             if (onKey?.(e)) { e.preventDefault(); return }
             if (lineKey(ed.current!, e)) { e.preventDefault(); return }
             gapKey(e.nativeEvent)

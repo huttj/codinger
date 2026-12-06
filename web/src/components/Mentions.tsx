@@ -3,7 +3,7 @@
 // and down mark one, Enter or Tab puts "@<its id> " in the text, and Escape or the right arrow
 // closes the menu; it closes by itself when nothing matches. The field shows the id as a pill
 // with the session's critter and name (mdlive.ts: mention). On a wide screen a preview of the session
-// marked shows beside the list (SessionPreview.tsx). The sessions are those of the field's machine,
+// marked shows beside the list (SessionPreview.tsx), with Preview on (off at first). The sessions are those of the field's machine,
 // since an id names a session on one machine; archived ones come last.
 
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -43,13 +43,17 @@ export function mentionMatches(q: string, machine = currentMachine()): SessionMe
 }
 
 const wide = () => matchMedia('(min-width: 900px) and (pointer: fine)').matches
+// Whether the menu shows a preview of the session marked. Off at first; kept for next time.
+const PREVIEW_KEY = 'codinger.mentionPreview'
 
 // The menu, over the page at the caret: above it when there is more room above (the message box
 // is at the bottom of the screen), else below it.
 export function MentionMenu({ list, index, at, onPick, onMark }: { list: SessionMeta[]; index: number; at: DOMRect; onPick(s: SessionMeta): void; onMark(i: number): void }) {
   const box = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number; above: boolean } | null>(null)
-  const preview = wide()
+  const [on, setOn] = useState(() => localStorage.getItem(PREVIEW_KEY) === '1')
+  const turn = () => { localStorage.setItem(PREVIEW_KEY, on ? '0' : '1'); setOn(!on) }
+  const preview = wide() && on
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
@@ -80,7 +84,9 @@ export function MentionMenu({ list, index, at, onPick, onMark }: { list: Session
             <span className="mention-id mono">@{localId(s.id)}</span>
           </button>
         ))}
-        <div className="mention-help muted">↑↓ to choose · Enter or Tab to put it in · Esc or → to close</div>
+        {wide() && <div className="mention-help muted">
+          <button className={`pal-sort pal-toggle${on ? ' on' : ''}`} data-pid="mention-preview-toggle" aria-pressed={on} onClick={turn}>Preview</button>
+        </div>}
       </div>
       {preview && cur && <div className="mention-preview"><SessionPreview s={cur} /></div>}
     </div>,

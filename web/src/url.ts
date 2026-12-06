@@ -8,6 +8,7 @@
 // So does any change the server makes (a session that is gone, an artifact an agent shows),
 // and on a phone every change does: there the back swipe opens the sessions (main.tsx).
 
+import type { SessionMeta } from '../../shared/types.ts'
 import { changed, onChanged, opened, panelOf, quiet, select, setPanel, sideHidden, state, wsOf } from './store.ts'
 
 // A link can open the New session dialog with its fields filled in, for another app to hand work
@@ -84,8 +85,9 @@ function sync() {
 
 // A session in a new tab: Cmd+click (Ctrl+click off a Mac) or a middle click on a session, or
 // Cmd+Enter or Shift+Enter in the palette. ws goes once, on the load (apply), and the address drops it.
-export function sessionUrl(id: string): string {
-  const s = state.sessions.find((x) => x.id === id)
+// meta: the session, when the caller has it (a list of rows), so each row does not look it up.
+export function sessionUrl(id: string, meta?: SessionMeta): string {
+  const s = meta ?? state.sessions.find((x) => x.id === id)
   const q = new URLSearchParams({ s: id })
   if (s?.kind === 'worker') q.set('ws', wsOf(s))
   return `${location.pathname}?${q}`

@@ -7,8 +7,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SessionMeta } from '../../../shared/types.ts'
 import { api, state } from '../store.ts'
-import { fatigue, renderMd, renderText, timeAgo } from '../util.ts'
+import { fatigue, renderText, timeAgo } from '../util.ts'
 import { Mascot } from './Mascot.tsx'
+import { AssistantMessage } from './AssistantMessage.tsx'
+import { WithPastes } from './Paste.tsx'
 import { ltr } from './FileView.tsx'
 
 type Msg = { seq: number; ts: number; who: 'you' | 'agent' | 'session'; from?: string; text: string }
@@ -107,10 +109,12 @@ export function SessionPreview({ s, q = '', seq }: { s: SessionMeta; q?: string;
           : data.msgs.map((m) => (
             <div key={m.seq} data-seq={m.seq} className={`pv-msg${m.seq === data.hit ? ' pv-hit' : ''}`}>
               {m.who === 'agent'
-                ? <div className="assistant-text md" dangerouslySetInnerHTML={{ __html: renderMd(m.text) }} />
+                // The chat's own drawing of the agent's text, with its sections (<answer>, <details>, items).
+                // live: no comments, reactions or highlights on it here; the preview is read-only (styles.css).
+                ? <AssistantMessage sid={s.id} msg={`pv${m.seq}`} text={m.text} live />
                 : <div className={`user-turn${m.who === 'session' ? ' other mail' : ''}`}>
                   {m.who === 'session' && <div className="mail-head">From <b>{m.from ?? 'a session'}</b></div>}
-                  <div className="md" dangerouslySetInnerHTML={{ __html: renderText(m.text) }} />
+                  <WithPastes text={m.text} render={renderText} sid={s.id} />
                 </div>}
             </div>
           ))}
