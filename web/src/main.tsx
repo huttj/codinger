@@ -12,6 +12,7 @@ import { useFavicon } from './favicon.tsx'
 import { ChevronIcon, MenuIcon } from './components/Icons.tsx'
 import { initTooltips } from './tooltip.ts'
 import { initPeek } from './peek.ts'
+import { startAttention } from './attention.ts'
 import { artifactWindow, closeLinkedNew, initUrl, linkedNew, openSession } from './url.ts'
 import { NewSession } from './components/NewSession.tsx'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
@@ -335,4 +336,6 @@ initUrl()
 void start()
 initTooltips()
 initPeek()
+// A window with one artifact only is not a session on view.
+if (!artifactWindow) startAttention()
 createRoot(document.getElementById('root')!).render(<App />)

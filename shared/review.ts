@@ -9,10 +9,10 @@ export type LineVerdict = Verdict | 'unsure'
 // path the agent gets (relative to the session's folder when it is in it). A verdict with path '' is
 // your decision on a whole review the agent asked for (go or no go): rel is its title, text your note;
 // with no verdict, it is only your note.
-export type FileVerdict = { group: string; path: string; rel: string; verdict?: Verdict; text?: string }
+export type FileVerdict = { group: string; path: string; rel: string; verdict?: Verdict; text?: string; createdAt?: number; editedAt?: number }
 // line to end: lines of the file after the change; old: lines that the change removed (their
 // numbers before it). code: the first of the lines, for context.
-export type LineComment = { group?: string; path: string; rel: string; line: number; end: number; old?: boolean; code: string; verdict: LineVerdict; text: string }
+export type LineComment = { group?: string; path: string; rel: string; line: number; end: number; old?: boolean; code: string; verdict: LineVerdict; text: string; createdAt?: number; editedAt?: number }
 
 const WORD: Record<LineVerdict, string> = { approve: 'approve', reject: 'reject', unsure: 'unsure' }
 

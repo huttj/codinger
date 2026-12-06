@@ -29,8 +29,10 @@ export type VerdictDraft = { id: string; kind: 'verdict'; group: string; path: s
 export type LineDraft = { id: string; kind: 'line'; createdAt: number } & LineComment
 // A comment on an artifact in the preview pane (ArtifactNotes.tsx); reaction: an emoji alone.
 export type ArtDraft = { id: string; kind: 'artifact'; anchor: ArtifactAnchor; quote: string; text: string; images: ImageRef[]; createdAt: number; reaction?: boolean }
-export type Draft = NoteDraft | ArtDraft | AnswerDraft | DismissDraft | DoneDraft | VerdictDraft | LineDraft
-export type Composer = { text: string; images: ImageRef[] }
+// editedAt: your last change to its text (attention data, server/attention.ts).
+export type Draft = (NoteDraft | ArtDraft | AnswerDraft | DismissDraft | DoneDraft | VerdictDraft | LineDraft) & { editedAt?: number }
+// startedAt and editedAt: the first and the last keystroke in the text (attention data).
+export type Composer = { text: string; images: ImageRef[]; startedAt?: number; editedAt?: number }
 
 // One Codinger server: this page's own (LOCAL), or another machine through
 // web.codinger.app (server/remote.ts). On web.codinger.app every machine is remote.
@@ -621,7 +623,8 @@ export function addDraft(sid: string, d: Draft) {
   changed()
 }
 export function updateDraft(sid: string, id: string, patch: Partial<NoteDraft> | Partial<ArtDraft> | Partial<AnswerDraft>) {
-  state.drafts[sid] = draftsOf(sid).map((d) => d.id === id ? { ...d, ...patch } as Draft : d)
+  const at = 'text' in patch ? { editedAt: Date.now() } : {}
+  state.drafts[sid] = draftsOf(sid).map((d) => d.id === id ? { ...d, ...patch, ...at } as Draft : d)
   // A written reply to a set-aside item takes the dismissal back (a reaction does not).
   const d = draftsOf(sid).find((x) => x.id === id)
   if (d?.kind === 'note' && d.itemKey && !d.reaction && hasContent(d)) reviveItem(sid, d.itemKey)
@@ -632,7 +635,14 @@ export function removeDraft(sid: string, id: string) {
   changed()
 }
 export function setComposer(sid: string, c: Partial<Composer>) {
-  state.composer[sid] = { ...composerOf(sid), ...c }
+  const was = composerOf(sid), next = { ...was, ...c }
+  // The first and the last keystroke; an empty composer starts again.
+  if (c.text != null && c.text !== was.text) {
+    const now = Date.now()
+    if (!next.text && !next.images.length) { delete next.startedAt; delete next.editedAt }
+    else { next.startedAt = was.text ? was.startedAt ?? now : now; next.editedAt = now }
+  }
+  state.composer[sid] = next
   changed()
 }
 
@@ -696,7 +706,7 @@ export function markDone(sid: string, key: string, label: string) {
   changed()
 }
 export function setDoneText(sid: string, key: string, text: string) {
-  state.drafts[sid] = draftsOf(sid).map((d) => d.kind === 'done' && d.key === key ? { ...d, text } : d)
+  state.drafts[sid] = draftsOf(sid).map((d) => d.kind === 'done' && d.key === key ? { ...d, text, editedAt: Date.now() } : d)
   changed()
 }
 
@@ -706,28 +716,31 @@ export function setDoneText(sid: string, key: string, text: string) {
 // leftOpen: the items still open when you send anyway; they go as left open, not dismissed.
 export function queuedParts(sid: string, leftOpen: { key: string; label: string }[] = []): Part[] {
   const mine = draftsOf(sid)
-  const dismissed = mine.flatMap((d) => d.kind === 'dismiss' ? [{ key: d.key, label: d.label }] : [])
+  // When you wrote each part (attention data, Settings → Attention data): when its draft began, and your last change.
+  const keep = state.machines[machineOf(sid)]?.settings.attention?.parts === true
+  const at = (d: { createdAt: number; editedAt?: number }) => keep ? { createdAt: d.createdAt, ...(d.editedAt ? { editedAt: d.editedAt } : {}) } : {}
+  const dismissed = mine.flatMap((d) => d.kind === 'dismiss' ? [{ key: d.key, label: d.label, ...at(d) }] : [])
   const pending = leftOpen
-  const done = mine.flatMap((d) => d.kind === 'done' ? [{ key: d.key, label: d.label, ...(d.text.trim() ? { text: d.text.trim() } : {}), ...(d.result ? { result: d.result } : {}) }] : [])
+  const done = mine.flatMap((d) => d.kind === 'done' ? [{ key: d.key, label: d.label, ...(d.text.trim() ? { text: d.text.trim() } : {}), ...(d.result ? { result: d.result } : {}), ...at(d) }] : [])
   const keyed: { p: Part; k: number[]; t: number }[] = mine.filter((d): d is NoteDraft | AnswerDraft => (d.kind === 'note' || d.kind === 'answer') && hasContent(d)).map((d) => d.kind === 'note'
-    ? { p: { kind: 'note', text: d.text, quote: d.quote, anchor: d.anchor, images: d.images, ...(d.itemKey ? { itemKey: d.itemKey } : {}), ...(d.whole ? { whole: true } : {}) }, k: [...order(d.anchor.msg), d.anchor.pieces.at(-1)?.block ?? 0], t: d.createdAt }
-    : { p: { kind: 'answer', text: d.text, askKey: d.askKey, question: d.question, choices: d.choices, images: d.images, ...(d.original != null ? { draft: d.text.trim() === d.original.trim() ? 'same' as const : 'edited' as const } : {}) }, k: [...order(d.askKey.split(':')[0]), 9999], t: d.createdAt })
+    ? { p: { kind: 'note', text: d.text, quote: d.quote, anchor: d.anchor, images: d.images, ...(d.itemKey ? { itemKey: d.itemKey } : {}), ...(d.whole ? { whole: true } : {}), ...at(d) }, k: [...order(d.anchor.msg), d.anchor.pieces.at(-1)?.block ?? 0], t: d.createdAt }
+    : { p: { kind: 'answer', text: d.text, askKey: d.askKey, question: d.question, choices: d.choices, images: d.images, ...(d.original != null ? { draft: d.text.trim() === d.original.trim() ? 'same' as const : 'edited' as const } : {}), ...at(d) }, k: [...order(d.askKey.split(':')[0]), 9999], t: d.createdAt })
   keyed.sort((a, b) => cmp(a.k, b.k) || a.t - b.t)
   const parts: Part[] = keyed.map((x) => x.p)
   // Comments on artifacts, in the order you wrote them.
-  for (const d of mine) if (d.kind === 'artifact' && hasContent(d)) parts.push({ kind: 'artifact', text: d.text, quote: d.quote, anchor: d.anchor, images: d.images })
-  const files = mine.flatMap((d) => d.kind === 'verdict' ? [{ group: d.group, path: d.path, rel: d.rel, verdict: d.verdict, ...(d.text?.trim() ? { text: d.text.trim() } : {}) }] : [])
+  for (const d of mine) if (d.kind === 'artifact' && hasContent(d)) parts.push({ kind: 'artifact', text: d.text, quote: d.quote, anchor: d.anchor, images: d.images, ...at(d) })
+  const files = mine.flatMap((d) => d.kind === 'verdict' ? [{ group: d.group, path: d.path, rel: d.rel, verdict: d.verdict, ...(d.text?.trim() ? { text: d.text.trim() } : {}), ...at(d) }] : [])
   const comments = mine.flatMap((d): LineComment[] => {
     if (d.kind !== 'line' || !d.text.trim()) return []
-    const { id: _, kind: __, createdAt: ___, ...c } = d
-    return [c]
+    const { id: _, kind: __, createdAt: ___, editedAt: ____, ...c } = d
+    return [{ ...c, ...at(d) }]
   })
   if (files.length || comments.length) parts.push({ kind: 'review', text: '', files, comments })
   if (done.length) parts.push({ kind: 'done', text: '', items: done })
   if (dismissed.length) parts.push({ kind: 'dismiss', text: '', items: dismissed })
   if (pending.length) parts.push({ kind: 'pending', text: '', items: pending })
   const c = composerOf(sid)
-  if (c.text.trim() || c.images.length) parts.push({ kind: 'text', text: c.text, images: c.images })
+  if (c.text.trim() || c.images.length) parts.push({ kind: 'text', text: c.text, images: c.images, ...(keep && c.startedAt ? { createdAt: c.startedAt, ...(c.editedAt ? { editedAt: c.editedAt } : {}) } : {}) })
   return parts
 }
 
@@ -735,6 +748,8 @@ export async function sendQueued(sid: string, leftOpen: { key: string; label: st
   const parts = queuedParts(sid, leftOpen)
   if (!parts.length) return
   await api(`/api/sessions/${sid}/send`, 'POST', { parts })
+  // For the attention data's own cost (web/src/attention.ts).
+  window.dispatchEvent(new CustomEvent('codinger:sent', { detail: { sid, parts } }))
   state.drafts[sid] = []
   state.composer[sid] = { text: '', images: [] }
   changed()

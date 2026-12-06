@@ -164,7 +164,13 @@ export type Anchor = { msg: string; pieces: AnchorPiece[] }
 // latest: the artifact's newest version then (artifactWhere names it).
 export type ArtifactAnchor = { artifact: string; v?: number; at?: number; latest?: number; pid?: string; path?: string; tag?: string; label?: string; text?: { quote: string; nth: number } }
 
-export type Part =
+// When you wrote a part (attention data, server/attention.ts): createdAt, when its draft began (for
+// the composer's text: your first keystroke); editedAt, your last change to it. Times in ms; both
+// optional (Settings.attention.parts off, or a page from before December 2026).
+export type Stamps = { createdAt?: number; editedAt?: number }
+type ItemRef = { key: string; label: string } & Stamps
+
+export type Part = Stamps & (
   | { kind: 'text'; text: string; images?: ImageRef[] }
   // itemKey: the <consider> item this comment replies to ("<msg>:<id>").
   // whole: a reaction to a whole paragraph or list item.
@@ -174,16 +180,16 @@ export type Part =
   // draft: the answer to a <draft>, sent back as Claude wrote it or edited.
   | { kind: 'answer'; text: string; askKey: string; question: string; choices?: string[]; images?: ImageRef[]; draft?: 'same' | 'edited' }
   // Questions and items the user saw and set aside.
-  | { kind: 'dismiss'; text: string; items: { key: string; label: string }[]; images?: ImageRef[] }
+  | { kind: 'dismiss'; text: string; items: ItemRef[]; images?: ImageRef[] }
   // Questions and items still open when the user sent anyway: not set aside, only not answered yet.
   | { kind: 'pending'; text: string; items: { key: string; label: string }[]; images?: ImageRef[] }
   // Items the user marked done; `text` on one is a problem they hit doing it.
   // result: how a command the item asked for went.
-  | { kind: 'done'; text: string; items: { key: string; label: string; text?: string; result?: string }[]; images?: ImageRef[] }
+  | { kind: 'done'; text: string; items: (ItemRef & { text?: string; result?: string })[]; images?: ImageRef[] }
   // Verdicts on the agent's changes and comments on their lines (shared/review.ts).
   | { kind: 'review'; text: string; files: FileVerdict[]; comments: LineComment[]; images?: ImageRef[] }
   // A message from another session (see Mail); relation: what the sender is to this session.
-  | { kind: 'mail'; text: string; id: string; from: string; title: string; relation?: 'parent' | 'child'; replyTo?: { id: string; text: string }; idle?: boolean; decided?: boolean; endTurn?: boolean; images?: ImageRef[] }
+  | { kind: 'mail'; text: string; id: string; from: string; title: string; relation?: 'parent' | 'child'; replyTo?: { id: string; text: string }; idle?: boolean; decided?: boolean; endTurn?: boolean; images?: ImageRef[] })
 
 export type Block =
   | { type: 'text'; text: string }
@@ -257,7 +263,10 @@ export type Settings = {
   emojiSessions?: SessionEmoji  // the reaction emoji you use in each session, for a boost in that session
   emojiTone?: string        // the skin tone of reaction emoji (shared/emoji.ts TONES); unset or '': the default yellow
   emojiTones?: Record<string, string>  // the emoji with a tone of their own, in place of emojiTone; keys with no tone
+  // The elements of attention data this machine keeps (server/attention.ts); only true: on (unset: off).
+  attention?: Partial<Record<AttentionEl, boolean>>
 }
+export type AttentionEl = 'parts' | 'views' | 'input' | 'reading'
 
 export type ServerMsg =
   | { type: 'hello'; sessions: SessionMeta[]; settings: Settings; usage: Usage; platform: string; home: string; auth: AuthState; stale?: boolean; staleAt?: number; update?: UpdateStatus; remote?: RemoteStatus; device?: 'laptop' | 'desktop'; access?: RemoteAccess }

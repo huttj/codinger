@@ -69,6 +69,7 @@ import { buildShare, publishShare, unpublishShare } from './share.ts'
 import type { ShareOpts } from '../shared/share.ts'
 import { hubOrigins } from '../shared/hub.ts'
 import { readSafe, writeSafeQuiet } from './safefile.ts'
+import { attentionStats, recordAttention } from './attention.ts'
 
 const ROOT =path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PORT = Number(process.env.PORT ?? 4545)
@@ -1181,6 +1182,9 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     if (id && !b && method === 'DELETE') { removeTask(id); return send(res, 200, { ok: true }) }
   }
   if (a === 'images' && method === 'POST') return send(res, 200, saveImage(String((await json(req)).dataUrl ?? '')))
+  // Attention data from the page (server/attention.ts): a batch of records, and the sums for Settings.
+  if (a === 'attention' && !id && method === 'POST') return send(res, 200, recordAttention(await json(req)))
+  if (a === 'attention' && id === 'stats' && method === 'GET') return send(res, 200, attentionStats(Number(url.searchParams.get('days')) || 7))
   if (a === 'artifacts') {
     if (!id && method === 'GET') { const m = artifactsMsg(); return send(res, 200, who.remote && m.type === 'artifacts' ? { ...m, artifacts: filterArtifacts(who.access, m.artifacts) } : m) }
     if (id && b === 'publish' && method === 'POST') {
@@ -1303,6 +1307,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       // One agent's plan price at a time: { agentPlan: { id, plan, usd } }.
       ...(body.agentPlan && isProvider(body.agentPlan.id) && Number.isFinite(body.agentPlan.usd) && body.agentPlan.usd >= 0
         ? { agentPlans: { ...settings.agentPlans, [body.agentPlan.id]: { plan: String(body.agentPlan.plan ?? ''), usd: body.agentPlan.usd } } } : {}),
+      ...(body.attention && typeof body.attention === 'object'
+        ? { attention: { ...settings.attention, ...Object.fromEntries(['parts', 'views', 'input', 'reading'].filter((k) => typeof body.attention[k] === 'boolean').map((k) => [k, body.attention[k]])) } } : {}),
       ...(body.reviewSeen ? { reviewSeen: { ...settings.reviewSeen, ...Object.fromEntries(['week', 'month'].filter((k) => typeof body.reviewSeen[k] === 'string').map((k) => [k, body.reviewSeen[k]])) } } : {}),
     }
     // A reaction: one more use of that emoji. The first one also brings what the browser counted before.

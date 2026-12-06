@@ -104,7 +104,7 @@ export function setVerdict(sid: string, group: string, path: string, rel: string
 export const decisionOf = (sid: string, group: string) => draftsOf(sid).find((d): d is VerdictDraft => d.kind === 'verdict' && d.group === group && !d.path)
 export function setDecisionText(sid: string, group: string, label: string, text: string) {
   const d = decisionOf(sid, group)
-  if (d) state.drafts[sid] = draftsOf(sid).flatMap((x) => x !== d ? [x] : d.verdict || text ? [{ ...d, text }] : [])
+  if (d) state.drafts[sid] = draftsOf(sid).flatMap((x) => x !== d ? [x] : d.verdict || text ? [{ ...d, text, editedAt: Date.now() }] : [])
   else if (text) state.drafts[sid] = [...draftsOf(sid), { id: uid(), kind: 'verdict', group, path: '', rel: label, text, createdAt: Date.now() } satisfies VerdictDraft]
   changed()
 }
@@ -118,7 +118,7 @@ export function addLine(sid: string, c: Omit<LineDraft, 'id' | 'kind' | 'created
 }
 
 export function updateLine(sid: string, id: string, patch: Partial<Pick<LineDraft, 'text' | 'verdict'>>) {
-  state.drafts[sid] = draftsOf(sid).map((d) => d.id === id && d.kind === 'line' ? { ...d, ...patch } : d)
+  state.drafts[sid] = draftsOf(sid).map((d) => d.id === id && d.kind === 'line' ? { ...d, ...patch, ...(patch.text != null ? { editedAt: Date.now() } : {}) } : d)
   changed()
 }
 
