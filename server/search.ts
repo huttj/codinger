@@ -99,7 +99,7 @@ function around(text: string, q: string): string {
   return `${from > 0 ? '…\n\n' : ''}${text.slice(from, to)}${to < text.length ? '\n\n…' : ''}`
 }
 
-// What the palette and the @ menu show of one session: some messages around the one at seq, or the
+// What the palette's preview shows of one session: some messages around the one at seq, or the
 // latest one that has q, or the last ones. Long texts are cut; the message at seq keeps the part with q.
 export function previewOf(id: string, q: string, seq: number | null): { msgs: Msg[]; hit: number | null; total: number } {
   const msgs = docOf(id).msgs

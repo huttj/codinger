@@ -1587,7 +1587,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     return send(res, 200, { ok: true })
   }
   if (b === 'events' && method === 'GET') return send(res, 200, s.getEvents())
-  // Some of its messages, for the preview in the palette and in the @ menu (server/search.ts).
+  // Some of its messages, for the preview in the palette (server/search.ts).
   if (b === 'preview' && method === 'GET') {
     const seq = url.searchParams.get('seq')
     return send(res, 200, previewOf(s.meta.id, url.searchParams.get('q') ?? '', seq ? Number(seq) : null))

@@ -8,7 +8,7 @@
 // So is a long paste (shared/pastes.ts); a click on it shows its text.
 // An @ and a session's id (@7ef1aff9) shows as a pill with the session's critter and name
 // (mention). Unlike a file pill, it stays text: the caret goes through it, and while the caret
-// is at it, the pill shows its text to edit, as a link shows its markers.
+// is in it, the pill shows its text to edit. A caret just before or after it leaves it a pill.
 
 import { imageToken, splitImages } from '../../shared/images.ts'
 import { fileToken, splitFiles } from '../../shared/files.ts'
@@ -174,7 +174,10 @@ function inline(text: string): Node[] {
     let hit: Node | null = null
     if (text[i] === '@' && (i === 0 || !/[\w@.]/.test(text[i - 1]))) {
       const m = mention(text, i)
-      if (m) { flush(); out.push(m[0]); i += m[1]; continue }
+      // A gap (a zero-width space, not text) before a mention at the start of a line and after one at
+      // its end gives the caret a text node to stand in there: without it, Chrome put a caret after a
+      // pill at the end of a line before the pill, and what you typed went in front of the mention.
+      if (m) { flush(); if (i === 0) out.push(gapNode()); out.push(m[0]); i += m[1]; if (i >= text.length) out.push(gapNode()); continue }
     }
     // Markers only open at a word edge (so snake_case stays plain).
     if (i === 0 || !/\w/.test(text[i - 1]) || text[i] === '`' || text[i] === '[') {
@@ -328,7 +331,13 @@ function positionAt(el: HTMLElement, target: number): [Node, number] {
     return false
   }
   walk(el)
-  return best ?? [el, el.childNodes.length]
+  const at: [Node, number] = best ?? [el, el.childNodes.length]
+  // At an edge of a mention, the caret goes outside it: its text is hidden (display: none) while the
+  // caret is not in it, and a caret in hidden text does not show.
+  const [node, o] = at
+  const m = node.nodeType === Node.TEXT_NODE ? node.parentElement?.closest('.md-mention') : null
+  if (m && (o === 0 || o === node.textContent!.length)) return [m.parentNode!, [...m.parentNode!.childNodes].indexOf(m) + (o ? 1 : 0)]
+  return at
 }
 
 export function rangeAt(el: HTMLElement, start: number, end = start): Range {
@@ -440,11 +449,12 @@ export function activate(el: HTMLElement) {
       for (let p: Node | null = n; p && p !== el; p = p.parentNode) if (p instanceof Element && p.classList.contains('md-x')) on.add(p)
     }
     // A caret just before or after a span counts as in it, and in the spans that end or start with it
-    // (**b** at the end of a list item).
+    // (**b** at the end of a list item). Not a mention: it stays a pill until the caret goes into it.
+    const near = (p: Element) => p.classList.contains('md-x') && !p.classList.contains('md-mention')
     if (r.collapsed && r.startContainer.nodeType === Node.TEXT_NODE) {
       const t = r.startContainer
-      if (r.startOffset === 0) for (let p = t.previousSibling; p instanceof Element; p = p.lastChild) if (p.classList.contains('md-x')) on.add(p)
-      if (r.startOffset === t.textContent?.length) for (let p = t.nextSibling; p instanceof Element; p = p.firstChild) if (p.classList.contains('md-x')) on.add(p)
+      if (r.startOffset === 0) for (let p = t.previousSibling; p instanceof Element; p = p.lastChild) if (near(p)) on.add(p)
+      if (r.startOffset === t.textContent?.length) for (let p = t.nextSibling; p instanceof Element; p = p.firstChild) if (near(p)) on.add(p)
     }
   }
   for (const x of el.querySelectorAll('.md-x')) x.classList.toggle('md-active', on.has(x))

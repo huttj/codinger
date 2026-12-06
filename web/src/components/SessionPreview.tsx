@@ -1,6 +1,5 @@
 // A preview of one session: its critter, name and folder, and some of its messages. The palette
-// (Palette.tsx) shows it beside the results for the session marked there, and the @ menu of a text
-// field (Mentions.tsx) for the session marked in it. With a query, it shows the latest message that
+// (Palette.tsx) shows it beside the results for the session marked there. With a query, it shows the latest message that
 // has the query (or the message at seq, which the search of the transcripts found), with each place
 // that matches marked; without one, the last messages.
 
