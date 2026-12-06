@@ -4,7 +4,7 @@ import type { Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared
 import { addDraft, api, draftsOf, media, removeDraft, rewind, select, sendAsksOf, state, uid, useStore, here } from '../store.ts'
 import { HoldCard, HoldDone, ReadDone, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
-import { anchorFromRange, passageQuote, setHighlights } from '../anchoring.ts'
+import { anchorFromRange, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
 import { holdKeyboard, kTokens, renderInline, renderMd, renderText } from '../util.ts'
 import { AssistantMessage, type Reaction } from './AssistantMessage.tsx'
 import { focusField, RichInput, Thumbs } from './Inputs.tsx'
@@ -732,7 +732,10 @@ function UserTurn({ sid, e }: { sid: string; e: Extract<Event, { t: 'user' }> })
           } : {})}
         >
           <PartHead p={p} sid={sid} />
-          {p.text.trim() && (e.from === 'codinger' ? <CodingerText text={p.text} /> : <WithPastes text={p.text} render={renderText} sid={sid} />)}
+          {p.text.trim() && (e.from === 'codinger' ? <CodingerText text={p.text} />
+            // A message from another session takes comments, as the agent's text does: its id is "<seq>.<part>", as one block.
+            : p.kind === 'mail' && sid ? <MailText sid={sid} msg={`${e.seq}.${e.parts.indexOf(p)}`} text={p.text} />
+            : <WithPastes text={p.text} render={renderText} sid={sid} />)}
           <Thumbs images={p.images} />
         </div>
       ))}
@@ -804,6 +807,22 @@ function MailHead({ p }: { p: Extract<Part, { kind: 'mail' }> }) {
       {p.replyTo && <div className="sent-quote mail-quote">{p.replyTo.text}</div>}
     </div>
   )
+}
+
+// The text of a message from another session, which takes comments as the agent's text does (one
+// block, "<seq>.<part>"): the passages of the comments you sent on it stay highlighted.
+function MailText({ sid, msg, text }: { sid: string; msg: string; text: string }) {
+  const st = useStore()
+  const ref = useRef<HTMLDivElement>(null)
+  const sent = (st.events[sid] ?? []).flatMap((e) => e.t === 'user' ? e.parts.flatMap((p) => p.kind === 'note' && p.anchor.msg === msg ? [p.anchor] : []) : [])
+  const key = JSON.stringify(sent)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    setHighlights(`s:${sid}:${msg}`, 'sent', sent.flatMap((a) => rangesFor(a, el)))
+    return () => setHighlights(`s:${sid}:${msg}`, 'sent', [])
+  }, [key, text, sid, msg])
+  return <div ref={ref} data-msg={msg} data-sid={sid}><div data-block="0"><WithPastes text={text} render={renderText} sid={sid} /></div></div>
 }
 
 function PartHead({ p, sid }: { p: Part; sid?: string }) {
