@@ -6,11 +6,15 @@
 // offsets into the text, where an image counts as its whole image link. A file
 // (shared/files.ts) is one pill the same way: it cannot be edited, only removed or moved.
 // So is a long paste (shared/pastes.ts); a click on it shows its text.
+// An @ and a session's id (@7ef1aff9) shows as a pill with the session's critter and name
+// (mention). Unlike a file pill, it stays text: the caret goes through it, and while the caret
+// is at it, the pill shows its text to edit, as a link shows its markers.
 
 import { imageToken, splitImages } from '../../shared/images.ts'
 import { fileToken, splitFiles } from '../../shared/files.ts'
 import { pasteLabel, pasteToken, splitPastes } from '../../shared/pastes.ts'
-import { media } from './store.ts'
+import { currentMachine, localId, machineOf, media, state } from './store.ts'
+import { critterUrl } from './critterIcon.tsx'
 
 // ---- text ↔ DOM ---------------------------------------------------------------
 
@@ -143,6 +147,24 @@ const INLINE: [RegExp, string, number, number][] = [
   [/\[[^\]\n]+\]\([^)\s]*\)/y, 'md-link', 1, 0],
 ]
 
+// The session an @ mention names: an id of 8 hex digits, on the current machine first.
+export function mentioned(id: string) {
+  const all = state.sessions.filter((x) => x.kind === 'worker' && localId(x.id) === id)
+  return all.find((x) => machineOf(x.id) === currentMachine()) ?? all[0]
+}
+const MENTION = /@([0-9a-f]{8})(?![\w-])/y
+// The pill draws the critter and the name with CSS (styles.css: .md-mention), so they are not text.
+function mention(text: string, i: number): [Node, number] | null {
+  MENTION.lastIndex = i
+  const m = MENTION.exec(text), s = m && mentioned(m[1])
+  if (!m || !s) return null
+  const n = span('md-x md-mention', mark(m[0]))
+  n.dataset.title = s.title
+  n.dataset.sid = s.id
+  n.style.setProperty('--critter', `url("${critterUrl(s.look)}")`)
+  return [n, m[0].length]
+}
+
 function inline(text: string): Node[] {
   const out: Node[] = []
   let plain = ''
@@ -150,6 +172,10 @@ function inline(text: string): Node[] {
   let i = 0
   while (i < text.length) {
     let hit: Node | null = null
+    if (text[i] === '@' && (i === 0 || !/[\w@.]/.test(text[i - 1]))) {
+      const m = mention(text, i)
+      if (m) { flush(); out.push(m[0]); i += m[1]; continue }
+    }
     // Markers only open at a word edge (so snake_case stays plain).
     if (i === 0 || !/\w/.test(text[i - 1]) || text[i] === '`' || text[i] === '[') {
       for (const [re, cls, a, b] of INLINE) {

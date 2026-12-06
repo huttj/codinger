@@ -8,7 +8,7 @@
 // So does any change the server makes (a session that is gone, an artifact an agent shows),
 // and on a phone every change does: there the back swipe opens the sessions (main.tsx).
 
-import { changed, onChanged, opened, panelOf, quiet, setPanel, sideHidden, state } from './store.ts'
+import { changed, onChanged, opened, panelOf, quiet, select, setPanel, sideHidden, state, wsOf } from './store.ts'
 
 // A link can open the New session dialog with its fields filled in, for another app to hand work
 // over (Prolifica's Ask): ?new&cwd=…&title=…&prompt=…. It never starts a session by itself, since
@@ -60,6 +60,9 @@ function apply(q: URLSearchParams, look: boolean) {
   if (s && panelOf(s).wide !== (q.get('wide') === '1')) setPanel(s, { wide: q.get('wide') === '1' })
   state.settingsPage = q.get('settings')
   if (!look) return
+  // A session opened in a new tab (sessionUrl) shows in its own workspace.
+  const ws = q.get('ws')
+  if (ws) state.workspace = ws
   const pane = q.get('pane')
   if (!phone.matches && pane && s) setPanel(s, { tab: pane === 'off' ? null : (['preview', 'files', 'items'] as const).find((t) => t === pane) ?? panelOf(s).tab })
   state.sideHiddenIn = { ...state.sideHiddenIn, [state.workspace]: q.get('side') === 'hidden' }
@@ -77,6 +80,21 @@ function sync() {
   if (url === `${location.pathname}${location.search}${location.hash}`) return
   if (push) history.pushState(null, '', url)
   else history.replaceState(history.state, '', url)
+}
+
+// A session in a new tab: Cmd+click (Ctrl+click off a Mac) or a middle click on a session, or
+// Cmd+Enter or Shift+Enter in the palette. ws goes once, on the load (apply), and the address drops it.
+export function sessionUrl(id: string): string {
+  const s = state.sessions.find((x) => x.id === id)
+  const q = new URLSearchParams({ s: id })
+  if (s?.kind === 'worker') q.set('ws', wsOf(s))
+  return `${location.pathname}?${q}`
+}
+export const newTab = (e: { metaKey: boolean; ctrlKey: boolean; button?: number }) => e.metaKey || e.ctrlKey || e.button === 1
+// Show a session here, or with newTab(e), in a new tab.
+export function openSession(id: string, e?: { metaKey: boolean; ctrlKey: boolean; button?: number }) {
+  if (e && newTab(e)) window.open(sessionUrl(id), '_blank', 'noopener')
+  else select(id)
 }
 
 // ?window=artifact&a=<name>&v=<n>: a page with only that artifact and its chat (Artifacts.tsx:

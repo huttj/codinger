@@ -12,7 +12,7 @@ import { useFavicon } from './favicon.tsx'
 import { ChevronIcon, MenuIcon } from './components/Icons.tsx'
 import { initTooltips } from './tooltip.ts'
 import { initPeek } from './peek.ts'
-import { artifactWindow, closeLinkedNew, initUrl, linkedNew } from './url.ts'
+import { artifactWindow, closeLinkedNew, initUrl, linkedNew, openSession } from './url.ts'
 import { NewSession } from './components/NewSession.tsx'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
 import { Lightbox } from './components/Lightbox.tsx'
@@ -255,7 +255,7 @@ document.addEventListener('click', (e) => {
   const machine = from ? machineOf(from) : currentMachine()
   const s = state.sessions.find((x) => x.id === globalId(machine, id))
     ?? state.sessions.find((x) => machineOf(x.id) === machine && localId(x.id).startsWith(id) && id.length >= 6)
-  if (s) select(s.id)
+  if (s) openSession(s.id, e)
 })
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.lightbox) { state.lightbox = null; changed() } })
 // ⌘\ (Ctrl+\ off a Mac) hides the sidebar on a wide screen, or shows it again.

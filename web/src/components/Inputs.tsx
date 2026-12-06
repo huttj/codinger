@@ -2,15 +2,18 @@
 // which sit in the text where they were put (as image links, shared/images.ts).
 // Other files go into the session's directory, and the text names them (shared/files.ts).
 // A long paste goes in as one pill (shared/pastes.ts).
+// An @ at the start of a word opens a menu of the sessions (Mentions.tsx).
 // The text is markdown, drawn live (mdlive.ts): the field rebuilds itself from
 // the text after each change, so it keeps its own undo history.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ImageRef } from '../../../shared/types.ts'
 import { htmlToMarkdown } from '../htmlmd.ts'
-import { activate, arrowKey, deleteKey, enterKey, fromDom, gapKey, imageCaret, imgNode, nodeOffset, pasteText, pillText, rangeAt, rangeOffset, render, select, selectionOffsets, snapCaret, uploadNode, wrapKey } from '../mdlive.ts'
+import { activate, arrowKey, mentioned, deleteKey, enterKey, fromDom, gapKey, imageCaret, imgNode, nodeOffset, pasteText, pillText, rangeAt, rangeOffset, render, select, selectionOffsets, snapCaret, uploadNode, wrapKey } from '../mdlive.ts'
 import { imagesFrom, uploadImage } from '../util.ts'
-import { media, uploadFile } from '../store.ts'
+import { localId, media, uploadFile } from '../store.ts'
+import { MentionMenu, mentionMatches } from './Mentions.tsx'
+import type { SessionMeta } from '../../../shared/types.ts'
 import { fileToken } from '../../../shared/files.ts'
 import { isFilePaste, isLongPaste, pasteToken } from '../../../shared/pastes.ts'
 import { ClipIcon, ImageIcon, XIcon } from './Icons.tsx'
@@ -127,6 +130,48 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
   change.current = onChange
   const [noDir, setNoDir] = useState(false)
   const [shown, setShown] = useState<HTMLElement | null>(null)  // the paste pill whose text shows
+  // The @ menu: where its @ is in the text, what follows it, and the caret's box on the screen.
+  const [men, setMen] = useState<{ start: number; q: string; at: DOMRect } | null>(null)
+  const [menIndex, setMenIndex] = useState(0)
+  const menClosed = useRef<number | null>(null)  // the @ whose menu Escape closed
+  const findMention = () => {
+    const el = ed.current
+    const sel = el && document.activeElement === el ? selectionOffsets(el) : null
+    const v = el ? fromDom(el) : ''
+    // What follows the @ can have spaces (most names do), on one line; the menu closes when nothing matches.
+    const m = sel && sel[0] === sel[1] ? /(?:^|[\s(\[])@((?:[^\s@][^@\n]{0,59})?)$/.exec(v.slice(0, sel[0])) : null
+    const done = m && /^([0-9a-f]{8})(?:\s|$)/.exec(m[1])
+    // Only at the end of the word you type, and not on a mention that is already done (the caret
+    // that goes through a pill shows its text, and the menu would cover it).
+    if (!m || composing.current || /^[^\s]/.test(v.slice(sel![1])) || (done && mentioned(done[1]))) { menClosed.current = null; setMen(null); return }
+    const start = sel![0] - m[1].length - 1
+    if (menClosed.current === start) { setMen(null); return }
+    menClosed.current = null
+    const r = rangeAt(el!, start).getBoundingClientRect()
+    setMen((o) => {
+      if (o?.start !== start || o.q !== m[1]) setMenIndex(0)
+      return { start, q: m[1], at: r.height ? r : el!.getBoundingClientRect() }
+    })
+  }
+  const menList = men ? mentionMatches(men.q, machine) : []
+  const pickMention = (x: SessionMeta) => {
+    const el = ed.current!, sel = selectionOffsets(el)
+    if (!men || !sel) return
+    const v = fromDom(el), t = `@${localId(x.id)} `
+    setMen(null)
+    edit(v.slice(0, men.start) + t + v.slice(sel[1]), men.start + t.length)
+  }
+  const mentionKey = (e: React.KeyboardEvent) => {
+    if (!men || !menList.length || e.metaKey || e.ctrlKey || e.altKey) return false
+    if (e.key === 'ArrowDown') setMenIndex((i) => (i + 1) % menList.length)
+    else if (e.key === 'ArrowUp') setMenIndex((i) => (i - 1 + menList.length) % menList.length)
+    else if (e.key === 'Enter' || e.key === 'Tab') pickMention(menList[Math.min(menIndex, menList.length - 1)])
+    else if (e.key === 'Escape') { menClosed.current = men.start; setMen(null) }
+    // The right arrow closes it too, and moves on as it does (at the end of the text, it does nothing).
+    else if (e.key === 'ArrowRight') { menClosed.current = men.start; setMen(null); return false }
+    else return false
+    return true
+  }
 
   const emit = (v: string) => {
     const el = ed.current!
@@ -198,6 +243,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
       if (document.activeElement === el) snapCaret(el)
       activate(el)
       imageCaret(el, fake.current!)
+      findMention()
     }
     // An image that loads changes size, and so moves the caret.
     const loaded = () => { if (ed.current) imageCaret(ed.current, fake.current!) }
@@ -430,11 +476,12 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
             e.dataTransfer.effectAllowed = 'move'
           }}
           onDragEnd={() => { dragged.current = null }}
-          onBlur={() => imageCaret(ed.current!, fake.current!)}
+          onBlur={() => { imageCaret(ed.current!, fake.current!); setMen(null) }}
           onPaste={paste}
           onCopy={(e) => copy(e, false)}
           onCut={(e) => copy(e, true)}
           onKeyDown={(e) => {
+            if (mentionKey(e)) { e.preventDefault(); e.stopPropagation(); return }
             if (onKey?.(e)) { e.preventDefault(); return }
             if (lineKey(ed.current!, e)) { e.preventDefault(); return }
             gapKey(e.nativeEvent)
@@ -451,6 +498,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
           {uploadDir == null ? <ImageIcon /> : <ClipIcon />}
         </label>
       </div>
+      {men && menList.length > 0 && <MentionMenu list={menList} index={Math.min(menIndex, menList.length - 1)} at={men.at} onPick={pickMention} onMark={setMenIndex} />}
       {shown && <PasteDialog text={pasteText.get(shown) ?? ''} onClose={() => setShown(null)} onUnfold={() => { unfold(shown); setShown(null) }} />}
       {noDir && <div className="ri-uploads muted">Choose a directory first: attached files go there.</div>}
     </div>

@@ -114,7 +114,7 @@ export function addModels(ids: string[], checked = false) {
   writeSafeQuiet(FOUND, JSON.stringify(found, null, 1))
 }
 
-const eventsFile = (id: string) => path.join(EVENTS, `${id}.jsonl`)
+export const eventsFile = (id: string) => path.join(EVENTS, `${id}.jsonl`)
 
 export function readEvents(id: string): Event[] {
   let raw = ''

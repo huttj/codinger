@@ -8,17 +8,25 @@
 // they move the caret, but with the field empty they change the tab and go into the results. Tab
 // changes the tab anywhere, and Enter opens the result marked (from the field, the first). On a
 // phone, a fast circle drawn with one finger opens the palette.
+// With Full search on (off at first; kept for next time), a query of three or more letters also
+// searches the text of the transcripts (server/search.ts): a session found only there shows what it
+// said, and its preview opens at that message.
+// On a wide screen a preview of the result marked shows at the right (PalPreview), with the places
+// that match the query marked. Cmd+Enter or Shift+Enter (Ctrl+Enter off a Mac), a Cmd+click or a
+// middle click opens a session or an artifact in a new tab, and the palette stays open for more.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
 import type { Event, HistoryItem, SessionMeta, Task } from '../../../shared/types.ts'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import { api, artifactsBase, changed, currentMachine, currentWorkspace, globalId, hasRemotes, workspaces, wsOf, here, labelOf, LOCAL, localId, machineOf, machineShown, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
+import { newTab, sessionUrl } from '../url.ts'
+import { SessionPreview, centerIn, markHits } from './SessionPreview.tsx'
 import { RemoteToggle } from './Sidebar.tsx'
 import { fatigue, holdKeyboard, timeAgo } from '../util.ts'
 import { onCircle } from '../../../shared/circle.ts'
 import { Mascot } from './Mascot.tsx'
-import { ArtifactIcon, openArtifact } from './Artifacts.tsx'
+import { ArtifactFrame, ArtifactIcon, openArtifact, windowUrl } from './Artifacts.tsx'
 import { FolderIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
 import { StateMark, TasksDialog } from './TasksDialog.tsx'
 import { NewSession } from './NewSession.tsx'
@@ -40,7 +48,8 @@ const ALL_MAX = 5
 type Folder = { cwd: string; machine: string; count: number; last: number }
 // why: the field a query matched when the row does not show it ("Last reply: …"), shown in its place.
 type Row = { key: string; why?: string } & (
-  | { kind: 'sessions'; s: SessionMeta }
+  // seq: the message the search of the transcripts found, where its preview opens.
+  | { kind: 'sessions'; s: SessionMeta; seq?: number }
   // A Claude Code conversation that is not in Codinger (one from a terminal): a pick brings it in.
   | { kind: 'history'; h: HistoryItem; machine: string }
   | { kind: 'artifacts'; a: Artifact }
@@ -96,10 +105,16 @@ function ranked<T>(list: T[], q: string, best: boolean, fields: (x: T) => Field[
   return found.map(({ x, why }) => ({ x, why }))
 }
 
+// What the search of the transcripts found in a session (server/search.ts).
+type Found = { id: string; seq: number; snippet: string; count: number }
+const wideQuery = matchMedia('(min-width: 1000px) and (pointer: fine)')
+
 // The order of the results for a query: the most recent first, or the best matches first. Kept for next time.
 const SORT_KEY = 'codinger.paletteSort'
 // Whether the Sessions results leave out the archived sessions. Kept for next time.
 const ARCHIVED_KEY = 'codinger.paletteHideArchived'
+// Whether a query also searches the text of the transcripts. Kept for next time.
+const CONTENTS_KEY = 'codinger.paletteContents'
 
 export function Palette() {
   const [open, setOpen] = useState(false)
@@ -152,6 +167,8 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
   const sortBy = (on: boolean) => { setBest(on); localStorage.setItem(SORT_KEY, on ? 'best' : 'recent') }
   const [hideArchived, setHideArchived] = useState(() => localStorage.getItem(ARCHIVED_KEY) === '1')
   const hideBy = (on: boolean) => { setHideArchived(on); localStorage.setItem(ARCHIVED_KEY, on ? '1' : '0') }
+  const [contents, setContents] = useState(() => localStorage.getItem(CONTENTS_KEY) === '1')
+  const contentsBy = (on: boolean) => { setContents(on); localStorage.setItem(CONTENTS_KEY, on ? '1' : '0') }
   const [tab, setTab] = useState<Tab>('all')
   // The result marked (-1: none), and whether the keys work in the results or in the field.
   const [active, setActive] = useState(-1)
@@ -168,6 +185,18 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       .then((r) => r.ok ? r.json() : []).then((r: string[]) => { if (!gone) setFound(r) }).catch(() => { if (!gone) setFound([]) }), 120)
     return () => { gone = true; clearTimeout(t) }
   }, [query, sel?.id])
+
+  // The search of the transcripts, on each machine the sidebar shows; by the sessions' ids here.
+  const [tx, setTx] = useState<Map<string, Found> | null>(null)
+  useEffect(() => {
+    if (query.length < 3 || !contents) { setTx(null); return }
+    let gone = false
+    const ms = Object.values(state.machines).filter((m) => m.connected && machineShown(m.name)).map((m) => m.name)
+    const t = setTimeout(() => void Promise.all(ms.map((m) => fetch(urlOf(`/api/search?q=${encodeURIComponent(query)}`, m))
+      .then((r) => r.ok ? r.json() : []).then((l: Found[]) => l.map((f) => [globalId(m, f.id), f] as const)).catch(() => [])))
+      .then((all) => { if (!gone) setTx(new Map(all.flat())) }), 200)
+    return () => { gone = true; clearTimeout(t) }
+  }, [query, contents])
 
   // Claude Code's conversations on the current machine that are not in Codinger (run in a
   // terminal): with the sessions, tagged "Terminal".
@@ -193,6 +222,12 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       ['Model', s.model ?? s.expectedModel], ['Machine', machineOf(s.id) ? labelOf(machineOf(s.id)) : undefined],
       ['Last reply', s.lastText], ['Id', query.length >= 4 ? localId(s.id) : undefined],
     ])
+    // The sessions found only in their transcripts come after the others (with Best match), each with what it said.
+    if (query && tx) {
+      const shown = new Set(sessions.map(({ x }) => x.id))
+      sessions.push(...workers.filter((s) => (!hideArchived || !s.archived) && !shown.has(s.id) && tx.has(s.id)).sort((a, b) => b.lastActivity - a.lastActivity)
+        .map((s) => ({ x: s, why: `${tx.get(s.id)!.count > 1 ? `In ${tx.get(s.id)!.count} messages` : 'In a message'}: ${tx.get(s.id)!.snippet}` })))
+    }
     const artifacts = ranked([...st.artifacts].sort((a, b) => b.mtime - a.mtime), query, best, (a) => {
       const made = new Set([...(a.created ? [a.created] : []), ...a.edits].map((e) => here(e.sid)))
       return [
@@ -220,7 +255,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
     // Codinger's sessions and the terminal ones together, the most recent first (best matches: Codinger's first).
     const when = (r: Row) => r.kind === 'sessions' ? r.s.lastActivity : r.kind === 'history' ? r.h.mtime : 0
     const both = [
-      ...sessions.map(({ x: s, why }): Row => ({ kind: 'sessions', key: s.id, s, why })),
+      ...sessions.map(({ x: s, why }): Row => ({ kind: 'sessions', key: s.id, s, why, seq: query ? tx?.get(s.id)?.seq : undefined })),
       ...terminal.map(({ x: h, why }): Row => ({ kind: 'history', key: `h:${h.id}`, h, machine: history!.machine, why })),
     ]
     if (!best || !query) both.sort((a, b) => when(b) - when(a))
@@ -233,7 +268,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       files: files.map((p): Row => ({ kind: 'files', key: p, path: p })),
       folders: folders.sort((a, b) => away(a.x.machine) - away(b.x.machine)).map(({ x: f, why }): Row => ({ kind: 'folders', key: `${f.machine}\n${f.cwd}`, f, why })),
     }
-  }, [st.sessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, history, st.remoteIn, st.workspace])
+  }, [st.sessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, history, st.remoteIn, st.workspace, tx])
   // The rows of a tab, in the order the keys move through them.
   const rowsOf = (t: Tab): Row[] => t === 'all' ? TABS.slice(1).flatMap((x) => rows[x.id as Exclude<Tab, 'all'>].slice(0, ALL_MAX)) : rows[t]
   const list = rowsOf(tab)
@@ -261,6 +296,13 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
     } else if (r.kind === 'folders') onFolder(r.f)
   }
 
+  // A session or an artifact in a new tab; the palette stays open, to open more. Other results open here.
+  const pickInTab = (r: Row) => {
+    if (r.kind === 'sessions') window.open(sessionUrl(r.s.id), '_blank', 'noopener')
+    else if (r.kind === 'artifacts') window.open(windowUrl(r.a.name), '_blank', 'noopener')
+    else pick(r)
+  }
+
   // The tabs go round: right from the last tab goes to the first, and left from the first to the
   // last. The row has a copy of the last tab before the first and a copy of the first after the
   // last, so the row slides on into the copy (slot), then moves to the real tab with no slide (jump).
@@ -279,6 +321,12 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
     snap.current = window.setTimeout(() => { setJump(true); setSlot(null) }, 240)
   }
   const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.shiftKey) && !e.altKey) {
+      e.preventDefault()
+      const r = list[active] ?? list[0]
+      if (r) pickInTab(r)
+      return
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return
     if (e.key === 'ArrowDown') {
       e.preventDefault()
@@ -409,26 +457,36 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
     }
   }, [active, tab])
 
+  // A preview at the right, on a wide screen with a mouse.
+  const [wide, setWide] = useState(wideQuery.matches)
+  useEffect(() => {
+    const f = () => setWide(wideQuery.matches)
+    wideQuery.addEventListener('change', f)
+    return () => wideQuery.removeEventListener('change', f)
+  }, [])
+
   const count = (t: Tab) => t === 'all' ? null : rows[t].length
   const home = (p: string) => st.home && p.startsWith(st.home) ? '~' + p.slice(st.home.length) : p
   const rel = (p: string) => sel && p.startsWith(sel.cwd + '/') ? p.slice(sel.cwd.length + 1) : home(p)
 
   // The line under a title: what the query matched, if the row does not show it, else its own.
-  const sub = (r: Row, own?: string) => r.why ? <span className="pal-sub pal-why">{r.why}</span> : own ? <span className="pal-sub">{own}</span> : null
+  const sub = (r: Row, own?: string) => r.why ? <span className="pal-sub pal-why">{withMarks(r.why, query)}</span> : own ? <span className="pal-sub">{own}</span> : null
   const row = (r: Row, i: number, on: boolean) => {
     const props = {
       key: `${r.kind}:${r.key}`, 'data-i': i,
       className: `pal-row${on && i === active ? ' active' : ''}`,
       onMouseMove: on ? () => { if (i !== active) setActive(i) } : undefined,
-      onClick: () => pick(r),
+      // A session or an artifact is a link: a Cmd+click or a middle click opens it in a new tab in the
+      // background, as the browser does. Cmd+Enter cannot: a script opens a tab only in front.
+      onClick: (e: React.MouseEvent) => { if (newTab(e) && (r.kind === 'sessions' || r.kind === 'artifacts')) return; e.preventDefault(); if (newTab(e)) pickInTab(r); else pick(r) },
     }
     switch (r.kind) {
       case 'sessions': return (
-        <button {...props}>
+        <a {...props} href={sessionUrl(r.s.id)} draggable={false}>
           <Mascot status={r.s.status} look={r.s.look} fatigue={fatigue(r.s.context.used, r.s.context.window)} size={20} child={!!r.s.parentId} starred={r.s.starred} />
           <span className="pal-main"><span className="pal-title">{r.s.title}</span>{sub(r, ltr(home(r.s.cwd)))}</span>
           <span className="pal-meta">{r.s.archived && <span className="pal-tag">Archived</span>}<SessionWhen s={r.s} /></span>
-        </button>
+        </a>
       )
       case 'history': return (
         <button {...props}>
@@ -438,11 +496,11 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
         </button>
       )
       case 'artifacts': return (
-        <button {...props}>
+        <a {...props} href={windowUrl(r.a.name)} draggable={false}>
           <span className="pal-icon"><ArtifactIcon size={15} /></span>
           <span className="pal-main"><span className="pal-title">{r.a.title || r.a.name}</span>{sub(r, r.a.description)}</span>
           <span className="pal-meta">{timeAgo(r.a.mtime)}</span>
-        </button>
+        </a>
       )
       case 'tasks': return (
         <button {...props}>
@@ -509,7 +567,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
   return (
     <div className="modal-back pal-back" ref={back} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       {/* A click outside the field keeps the focus in it, so the keys always work. */}
-      <div className={`modal palette${inList ? ' in-list' : ''}`} data-pid="palette" onMouseDown={(e) => { if (!(e.target as Element).closest('input')) e.preventDefault() }}>
+      <div className={`modal palette${inList ? ' in-list' : ''}${wide ? ' with-preview' : ''}`} data-pid="palette" onMouseDown={(e) => { if (!(e.target as Element).closest('input')) e.preventDefault() }}>
         <div className="pal-search">
           <SearchIcon size={15} />
           <input autoFocus value={q} placeholder="Search everything" data-pid="palette-search"
@@ -517,10 +575,13 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
           {/* Only a query has an order to change: with none, every tab shows the most recent first. */}
           {query && <button className="pal-sort" data-pid="palette-sort" onClick={() => sortBy(!best)}>{best ? 'Best match' : 'Most recent'}</button>}
           {hasRemotes() && <RemoteToggle labeled />}
+          <button className={`pal-sort pal-toggle${contents ? ' on' : ''}`} data-pid="palette-contents" aria-pressed={contents} onClick={() => contentsBy(!contents)}>Full search</button>
           <button className={`pal-sort pal-toggle${hideArchived ? ' on' : ''}`} data-pid="palette-hide-archived" aria-pressed={hideArchived} onClick={() => hideBy(!hideArchived)}>Hide archived</button>
           {/* On a phone the palette fills the screen, with no Esc key and nothing outside it to tap. */}
           <button className="icon-btn pal-close" aria-label="Close" onClick={onClose}><XIcon size={16} /></button>
         </div>
+        <div className="pal-split">
+        <div className="pal-left">
         <div className="pal-tabs" ref={tabs} role="tablist" data-pid="palette-tabs">
           {TABS.map((x) => (
             <button key={x.id} role="tab" aria-selected={x.id === tab} className={`pal-tab${x.id === tab ? ' on' : ''}`} tabIndex={-1} onClick={() => { setJump(false); setTab(x.id) }}>
@@ -537,6 +598,9 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
             </>}
           </div>
         </div>
+        </div>
+        {wide && <PalPreview r={list[active] ?? list[0]} q={query} sel={sel} />}
+        </div>
       </div>
     </div>
   )
@@ -548,4 +612,145 @@ function SessionWhen({ s }: { s: SessionMeta }) {
   const w = ws !== currentWorkspace().id ? workspaces().find((x) => x.id === ws) : undefined
   if (!w) return <>{timeAgo(s.lastActivity)}</>
   return <span className="pal-when"><span>{timeAgo(s.lastActivity)}</span><span className="pal-ws"><WsIcon name={iconOf(w)} size={11} /><span>{w.name}</span></span></span>
+}
+
+// A line of text with each place that matches the query in a <mark>: the whole query, else each word.
+function withMarks(text: string, q: string): React.ReactNode {
+  const low = text.toLowerCase(), phrase = q.trim().toLowerCase()
+  const terms = !phrase ? [] : low.includes(phrase) ? [phrase] : phrase.split(/\s+/).filter((w) => w.length >= 2)
+  if (!terms.length) return text
+  const re = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi')
+  return text.split(re).map((part, i) => i % 2 ? <mark key={i} className="pv-mark">{part}</mark> : part)
+}
+
+// Wait a moment before a heavy preview (a page, a file) loads, so arrows held down do not load each one.
+function useSettled<T>(v: T, ms = 220): T {
+  const [x, setX] = useState(v)
+  useEffect(() => { const t = setTimeout(() => setX(v), ms); return () => clearTimeout(t) }, [v])
+  return x
+}
+
+// The preview at the right of the palette, of the result marked (or the first one).
+function PalPreview({ r, q, sel }: { r: Row | undefined; q: string; sel: SessionMeta | undefined }) {
+  const key = r ? `${r.kind}:${r.key}` : ''
+  const settled = useSettled(key)
+  let content: React.ReactNode = <div className="pv-none muted">Nothing to show.</div>
+  if (r?.kind === 'sessions') content = <SessionPreview s={r.s} q={q} seq={r.seq} />
+  else if (r?.kind === 'history') content = <HistoryPreview h={r.h} q={q} />
+  else if (r?.kind === 'folders') content = <FolderPreview f={r.f} />
+  else if (r?.kind === 'artifacts') content = (
+    <div className="pv">
+      <div className="pv-head"><span className="pal-icon"><ArtifactIcon size={18} /></span><div className="pv-names">
+        <div className="pv-title">{r.a.title || r.a.name}</div>
+        {r.a.description && <div className="pv-sub pv-wrap">{withMarks(r.a.description, q)}</div>}
+      </div></div>
+      {settled === key ? <ArtifactFrame target={{ artifact: r.a.name }} /> : <div className="pv-body" />}
+    </div>
+  )
+  else if (r?.kind === 'tasks') content = settled === key ? <TaskPreview t={r.t} q={q} /> : <div className="pv" />
+  else if (r?.kind === 'files' && sel) content = settled === key ? <FilePreview sid={sel.id} path={r.path} q={q} /> : <div className="pv" />
+  return <div className="pal-preview" data-pid="palette-preview">{content}</div>
+}
+
+function HistoryPreview({ h, q }: { h: HistoryItem; q: string }) {
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { const m = body.current && markHits(body.current, q); if (m) centerIn(body.current!, m) }, [h.id, q])
+  return (
+    <div className="pv">
+      <div className="pv-head"><span className="pal-icon"><TerminalIcon size={18} /></span><div className="pv-names">
+        <div className="pv-title">{h.title}</div><div className="pv-sub">{ltr(h.cwd)}</div><div className="pv-sub">A conversation from a terminal · {timeAgo(h.mtime)}</div>
+      </div></div>
+      <div className="pv-body" ref={body} key={`${h.id}\n${q}`}>
+        <div className="pv-msg"><div className="pv-who">First prompt</div><div className="user-turn pv-plain">{h.firstPrompt}</div></div>
+        {h.lastPrompt && h.lastPrompt !== h.firstPrompt && <div className="pv-msg"><div className="pv-who">Last prompt</div><div className="user-turn pv-plain">{h.lastPrompt}</div></div>}
+      </div>
+    </div>
+  )
+}
+
+function FolderPreview({ f }: { f: Folder }) {
+  const st = useStore()
+  const list = st.sessions.filter((s) => s.kind === 'worker' && s.cwd === f.cwd && machineOf(s.id) === f.machine).sort((a, b) => b.lastActivity - a.lastActivity)
+  return (
+    <div className="pv">
+      <div className="pv-head"><span className="pal-icon"><FolderIcon size={18} /></span><div className="pv-names">
+        <div className="pv-title">{baseName(f.cwd)}</div><div className="pv-sub">{ltr(f.cwd)}</div><div className="pv-sub">Enter starts a new session here.</div>
+      </div></div>
+      <div className="pv-body">
+        {list.map((s) => (
+          <div key={s.id} className="pv-session">
+            <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={18} child={!!s.parentId} />
+            <span className="pv-session-title">{s.title}</span>
+            <span className="muted">{s.archived ? 'Archived · ' : ''}{timeAgo(s.lastActivity)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// The end of a task's log: what a progress bar drew last on each line, with no colour codes.
+function TaskPreview({ t, q }: { t: Task; q: string }) {
+  const [text, setText] = useState<string | null>(null)
+  useEffect(() => {
+    let gone = false
+    setText(null)
+    void api<{ text: string }>(`/api/tasks/${t.id}/log`, 'GET').then((r) => {
+      // eslint-disable-next-line no-control-regex
+      const lines = r.text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((l) => l.split('\r').filter(Boolean).at(-1) ?? '')
+      if (!gone) setText(lines.slice(-200).join('\n'))
+    }).catch(() => { if (!gone) setText('') })
+    return () => { gone = true }
+  }, [t.id, t.ended])
+  const body = useRef<HTMLPreElement>(null)
+  useLayoutEffect(() => {
+    const el = body.current
+    if (!el) return
+    const m = markHits(el, q)
+    if (m) centerIn(el, m)
+    else el.scrollTop = el.scrollHeight
+  }, [text, q])
+  return (
+    <div className="pv">
+      <div className="pv-head"><span className="pal-icon"><StateMark t={t} /></span><div className="pv-names">
+        <div className="pv-title">{t.title}</div><div className="pv-sub mono">{t.command}</div>
+        <div className="pv-sub">{t.ended ? `Ended ${timeAgo(t.ended)}${t.code != null ? ` · exit code ${t.code}` : ''}` : `Running since ${timeAgo(t.started).replace(/ ago$/, '')}`}</div>
+      </div></div>
+      {text == null ? <div className="pv-body"><div className="pv-none muted">Loading…</div></div>
+        : <pre className="pv-body pv-log" ref={body} key={`${text.length}\n${q}`}>{text || 'The log is empty.'}</pre>}
+    </div>
+  )
+}
+
+// The start of a file: text, or an image.
+function FilePreview({ sid, path, q }: { sid: string; path: string; q: string }) {
+  const url = media(`/api/sessions/${localId(sid)}/file?path=${encodeURIComponent(path)}`, machineOf(sid))
+  const [got, setGot] = useState<{ kind: 'text'; text: string; cut: boolean } | { kind: 'image' } | { kind: 'none'; why: string } | null>(null)
+  useEffect(() => {
+    let gone = false
+    setGot(null)
+    const MAX = 64 * 1024
+    void fetch(url, { headers: { range: `bytes=0-${MAX - 1}` } }).then(async (r) => {
+      if (!r.ok && r.status !== 206) return { kind: 'none' as const, why: r.status === 404 ? 'The file is not there now.' : 'No preview.' }
+      const type = r.headers.get('content-type') ?? ''
+      if (type.startsWith('image/')) return { kind: 'image' as const }
+      if (!type.startsWith('text/') && !/json|javascript|xml/.test(type)) return { kind: 'none' as const, why: 'No preview for this kind of file.' }
+      const text = await r.text()
+      return { kind: 'text' as const, text, cut: r.status === 206 && text.length >= MAX - 4 }
+    }).then((g) => { if (!gone) setGot(g) }).catch(() => { if (!gone) setGot({ kind: 'none', why: 'No preview.' }) })
+    return () => { gone = true }
+  }, [url])
+  const body = useRef<HTMLPreElement>(null)
+  useLayoutEffect(() => { const m = body.current && markHits(body.current, q); if (m) centerIn(body.current!, m) }, [got, q])
+  return (
+    <div className="pv">
+      <div className="pv-head"><span className="pal-icon"><FileTypeIcon name={path} /></span><div className="pv-names">
+        <div className="pv-title">{baseName(path)}</div><div className="pv-sub">{ltr(dirName(path))}</div>
+      </div></div>
+      {!got ? <div className="pv-body"><div className="pv-none muted">Loading…</div></div>
+        : got.kind === 'image' ? <div className="pv-body pv-image"><img src={url} alt="" /></div>
+        : got.kind === 'none' ? <div className="pv-body"><div className="pv-none muted">{got.why}</div></div>
+        : <pre className="pv-body pv-log" ref={body} key={`${url}\n${q}`}>{got.text}{got.cut ? '\n…' : ''}</pre>}
+    </div>
+  )
 }

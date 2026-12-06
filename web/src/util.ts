@@ -5,6 +5,8 @@ import DOMPurify from 'dompurify'
 import type { ImageRef } from '../../shared/types.ts'
 import { MEDIA_URL, embedOf, mediaKind } from '../../shared/media.ts'
 import { api, localId, media, state } from './store.ts'
+import { mentioned } from './mdlive.ts'
+import { critterUrl } from './critterIcon.tsx'
 
 export const marked = new Marked(
   markedHighlight({ emptyLangClass: 'hljs', langPrefix: 'hljs language-', highlight: (code, lang) => linkUrls(highlight(code, lang)) }),
@@ -15,9 +17,30 @@ export const marked = new Marked(
       image: ({ href, text }) => mediaHtml(href, text),
       link(token) { return sessionLink(token.href, this.parser.parseInline(token.tokens)) },
     },
-    extensions: [highlightMark()],
+    extensions: [highlightMark(), mention()],
   },
 )
+
+// @7ef1aff9, an @ and a session's id, names that session (as you put it in with the @ menu,
+// Mentions.tsx): a pill with its critter and name, which shows it on a click (main.tsx), as a
+// session link does. An id that names no session stays text. The critter is a background, not an
+// <img>, so the image viewer (Lightbox.tsx) and the style of images in your messages leave it alone.
+function mention(): TokenizerAndRendererExtension {
+  return {
+    name: 'mention',
+    level: 'inline',
+    start: (src) => { const m = /(?:^|[^\w@.])@[0-9a-f]{8}(?![\w-])/.exec(src); return m ? m.index + m[0].indexOf('@') : undefined },
+    tokenizer(src) {
+      const m = /^@([0-9a-f]{8})(?![\w-])/.exec(src)
+      const s = m && mentioned(m[1])
+      if (!m || !s) return
+      return { type: 'mention', raw: m[0], id: m[1], title: s.title, icon: critterUrl(s.look) }
+    },
+    renderer(token) {
+      return `<a class="session-link session-pill" href="#" data-session="${token.id}"><span class="session-pill-critter" style="background-image: url('${token.icon}')"></span><span class="session-pill-name">${escapeHtml(token.title)}</span></a>`
+    },
+  }
+}
 
 // ==text== is a highlight, as in Obsidian. A colour emoji right after the opening == gives
 // its colour (==🔴text==); with none it is yellow. "a == b" and "x === y" stay plain text.
@@ -117,7 +140,7 @@ export function renderMd(md: string): string {
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const textMarked = new Marked(
   markedHighlight({ emptyLangClass: 'hljs', langPrefix: 'hljs language-', highlight: (code, lang) => linkUrls(highlight(code, lang)) }),
-  { gfm: true, breaks: false, renderer: { html: ({ text }) => escapeHtml(text), codespan: urlCode }, extensions: [highlightMark()] },
+  { gfm: true, breaks: false, renderer: { html: ({ text }) => escapeHtml(text), codespan: urlCode }, extensions: [highlightMark(), mention()] },
 )
 export function renderText(md: string): string {
   return served(DOMPurify.sanitize(textMarked.parse(md, { async: false }) as string))

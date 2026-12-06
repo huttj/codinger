@@ -6,6 +6,7 @@ import { rollUp, suggestedPrice } from '../../../shared/agentplans.ts'
 import { PROVIDER_NAMES, type ProviderId } from '../../../shared/providers.ts'
 import { artifactIn } from '../store.ts'
 import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, hubLabel, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf, hasRemotes, remoteOn, setRemoteOn } from '../store.ts'
+import { newTab, sessionUrl } from '../url.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { WorkspaceSelect, sendGroupItems, sendItems, workspaceAt, workspaceDragEnd, workspaceDragOpen } from './Workspaces.tsx'
 import { fatigue, timeAgo } from '../util.ts'
@@ -709,16 +710,16 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
               const d = sortable(`${machine}|dock`, s.id)
               const parent = s.parentId && m?.sessions.find((x) => x.id === s.parentId)
               return (
-                <button key={s.id} {...d} className={`face${st.selected === s.id ? ' active' : ''}${alertOf(s) ? ' alert' : ''}${d.className}`}
+                <a key={s.id} {...d} href={sessionUrl(s.id)} draggable={false} className={`face${st.selected === s.id ? ' active' : ''}${alertOf(s) ? ' alert' : ''}${d.className}`}
                   data-tip={`${s.title}${parent ? ` (from ${parent.title})` : ''} · ${s.compacting ? 'compacting' : STATUS_LABEL[s.status]}${machine && st.machines[LOCAL] ? ` · on ${labelOf(machine)}` : ''}`} data-tip-at="right" data-tip-touch
-                  onClick={() => select(s.id)} onPointerDown={(e) => start(e, `${machine}|dock`, s.id, g.id, true)} onContextMenu={(e) => onMenu(e, rowItems(s))}>
+                  onClick={(e) => { if (!newTab(e)) { e.preventDefault(); select(s.id) } }} onPointerDown={(e) => start(e, `${machine}|dock`, s.id, g.id, true)} onContextMenu={(e) => onMenu(e, rowItems(s))}>
                   <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={22} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} />
                   <RemoteMark s={s} tip={false} />
                   {/* The open one can be archived from here, as a row can. */}
                   {st.selected === s.id && !s.archived && (
-                    <span className="face-close" role="button" aria-label="Archive session" onClick={(e) => { e.stopPropagation(); void closeSession(s.id) }}><XIcon size={9} /></span>
+                    <span className="face-close" role="button" aria-label="Archive session" onClick={(e) => { e.preventDefault(); e.stopPropagation(); void closeSession(s.id) }}><XIcon size={9} /></span>
                   )}
-                </button>
+                </a>
               )
             })}
           </div>
@@ -776,7 +777,8 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
   const made = artifactsOf(artifacts, s.id)
   const asks = sendAsksOf(sessions, s.id).length
   return (
-    <button className={`row${active ? ' active' : ''}${s.unread ? ' unread' : ''}${alertOf(s) ? ' alert' : ''}${s.status === 'error' ? ' error' : ''}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={() => select(s.id)} onPointerDown={onPointerDown} onContextMenu={onMenu && ((e) => onMenu(e, rowItems(s)))}>
+    // A link to the session, so a Cmd+click or a middle click opens it in a new tab in the background, as the browser does.
+    <a href={sessionUrl(s.id)} draggable={false} className={`row${active ? ' active' : ''}${s.unread ? ' unread' : ''}${alertOf(s) ? ' alert' : ''}${s.status === 'error' ? ' error' : ''}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={(e) => { if (!newTab(e)) { e.preventDefault(); select(s.id) } }} onPointerDown={onPointerDown} onContextMenu={onMenu && ((e) => onMenu(e, rowItems(s)))}>
       <span className="critter"><Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={26} title={STATUS_LABEL[s.status]} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} /><RemoteMark s={s} /></span>
       <span className="row-main">
         {/* A child session: a mark after its title; its parent's name on the mark. */}
@@ -788,9 +790,9 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
       {!!s.pendingCritical && <span className="count critical" data-tip="Critical items" data-tip-at="right">{s.pendingCritical}</span>}
       {asks > 0 && <span className="count held" data-tip="Asks to send a message: it waits for your OK" data-tip-at="right">{asks}</span>}
       {s.kind === 'worker' && !s.archived && (
-        <span className="row-close" role="button" title="Archive session" onClick={(e) => { e.stopPropagation(); void closeSession(s.id) }}><XIcon size={12} /></span>
+        <span className="row-close" role="button" title="Archive session" onClick={(e) => { e.preventDefault(); e.stopPropagation(); void closeSession(s.id) }}><XIcon size={12} /></span>
       )}
-    </button>
+    </a>
   )
 }
 

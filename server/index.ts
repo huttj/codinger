@@ -41,6 +41,7 @@ import { backfillSubagentSpend } from './subspend.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { answered, askTools, asksReply, cancelAsk, forgetAsks, startAsks } from './asks.ts'
 import { forgetIcon, setIcon } from './icons.ts'
+import { previewOf, searchTranscripts } from './search.ts'
 import { MAIL_TOOLS, flushMail, mailTools, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey } from './mail.ts'
 import { AUTOPILOT_MODES, amount, nudge, startAutopilot, usedOf, verdict } from './autopilot.ts'
 import { blame, initFileHistory, noteEdit, record as recordVersion, versions } from './filehistory.ts'
@@ -1391,6 +1392,11 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     return send(res, 200, usageLedger.reply(title))
   }
   if (a === 'meter' && method === 'GET') return send(res, 200, { rate: meter.rate(), five: meter.pairs('five'), seven: meter.pairs('seven') })
+  // The palette's search of the transcripts (server/search.ts), over the sessions this caller sees.
+  if (a === 'search' && !id && method === 'GET') {
+    const ids = [...sessions.values()].filter((x) => x.meta.kind === 'worker' && (!who.remote || levelIn(who, x.meta.workspace) != null)).map((x) => x.meta.id)
+    return send(res, 200, searchTranscripts(ids, url.searchParams.get('q') ?? ''))
+  }
   if (a === 'history' && !id && method === 'GET') {
     const byClaude = new Map(metas().map((m) => [m.claudeSessionId, m.id]))
     const q = (url.searchParams.get('q') ?? '').toLowerCase()
@@ -1581,6 +1587,11 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     return send(res, 200, { ok: true })
   }
   if (b === 'events' && method === 'GET') return send(res, 200, s.getEvents())
+  // Some of its messages, for the preview in the palette and in the @ menu (server/search.ts).
+  if (b === 'preview' && method === 'GET') {
+    const seq = url.searchParams.get('seq')
+    return send(res, 200, previewOf(s.meta.id, url.searchParams.get('q') ?? '', seq ? Number(seq) : null))
+  }
   // Its transcript, published read-only (server/share.ts): what would go, and taking it down.
   if (b === 'share' && method === 'GET') {
     const { paths, ...preview } = buildShare(s.meta, s.getEvents(), settings, shareOpts(Object.fromEntries(url.searchParams)))
