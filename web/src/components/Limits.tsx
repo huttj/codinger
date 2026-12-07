@@ -125,16 +125,17 @@ function Face({ u, plans, view }: { u: Usage; plans: Plan[]; view: View }) {
     const r = rollUp(plans.map((p) => ({ id: p.id, share: shareOf(p), usd: p.usd })))!
     // The logos of the plans in the number: a plan with no price is not in it while another has one.
     const counted = r.weighted ? plans.filter((p) => p.usd != null && p.usd > 0) : plans
-    const label = many ? '' : plans[0].week != null ? '7d ' : plans[0].month != null ? 'month ' : '5h '
     return <>
       {counted.length > 1 && <span className="usage-logos">{counted.map((p) => <AgentLogo key={p.id} id={p.id} size={10} />)}</span>}
-      <span className={level(Math.max(...counted.map(shareOf)))}>{label}{pct(r.share)}</span>
+      <span className={level(Math.max(...counted.map(shareOf)))}>{pct(r.share)}</span>
       {hotPart}
     </>
   }
   if (view === 'week' || view === 'five') {
     const each = plans.map((p) => ({ p, x: view === 'five' ? p.five : p.week ?? p.month })).filter((e) => e.x != null)
     if (!each.length) return <span>{view === 'five' ? '5h' : '7d'} –</span>
+    // One agent: one span, so the space after "7d" is the same as in the other views.
+    if (!many) return <><span className={level(each[0].x!)}>{view === 'five' ? '5h' : '7d'} {pct(each[0].x!)}</span>{hotPart}</>
     return <>
       <span>{view === 'five' ? '5h' : '7d'}</span>
       {each.map(({ p, x }) => <span key={p.id} className={`usage-each ${level(x!)}`}>{many && <AgentLogo id={p.id} size={10} />}{pct(x!)}</span>)}
