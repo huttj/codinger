@@ -73,6 +73,21 @@ function plansDollars(plans: Plan[]): { used: number; whole: number } | null {
   return each.length ? { used: each.reduce((a, x) => a + x.used, 0), whole: each.reduce((a, x) => a + x.whole, 0) } : null
 }
 
+// Whether a view has data for the plans you show. The menu lists only the views that have, and
+// the footer shows "All plans together" while the view you picked has none (it comes back when
+// its data does).
+function hasData(v: View, plans: Plan[], u: Usage): boolean {
+  const claude = plans.some((p) => p.id === 'claude')
+  switch (v) {
+    case 'together': return true
+    case 'week': return plans.some((p) => (p.week ?? p.month) != null)
+    case 'five': return plans.some((p) => p.five != null)
+    case 'usd-week': return claude && !!dollars(u, 'sevenDay')
+    case 'usd-five': return claude && !!dollars(u, 'fiveHour')
+    case 'plan-week': return !!plansDollars(plans)
+  }
+}
+
 export function LimitsRollUp({ u, openSettings }: { u: Usage; openSettings(): void }) {
   const st = useStore()
   const c = useCosts()
@@ -83,6 +98,7 @@ export function LimitsRollUp({ u, openSettings }: { u: Usage; openSettings(): vo
   const all = plansOf(u, st.settings, c?.plan?.usd ?? null)
   if (!all.length) return null
   const plans = all.filter((p) => !hidden.includes(p.id))
+  const shows = hasData(view, plans, u) ? view : 'together'
   const pick = (v: View) => { setView(v); localStorage.setItem('codinger.limitsView', v) }
   const toggle = (id: ProviderId) => {
     const next = hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id]
@@ -91,9 +107,9 @@ export function LimitsRollUp({ u, openSettings }: { u: Usage; openSettings(): vo
   return (
     <>
       <div className="usage" data-pid="limits-rollup" ref={anchor} onClick={() => setOpen(!open)}>
-        <Face u={u} plans={plans} view={view} />
+        <Face u={u} plans={plans} view={shows} />
       </div>
-      {open && <LimitsMenu at={anchor.current} u={u} all={all} hidden={hidden} view={view} pick={pick} toggle={toggle} openSettings={() => { setOpen(false); openSettings() }} onClose={() => setOpen(false)} />}
+      {open && <LimitsMenu at={anchor.current} u={u} all={all} hidden={hidden} view={shows} pick={pick} toggle={toggle} openSettings={() => { setOpen(false); openSettings() }} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -180,7 +196,7 @@ function LimitsMenu({ at, u, all, hidden, view, pick, toggle, openSettings, onCl
   return (
     <div className="menu ctx-menu limits-menu" ref={box} data-pid="limits-menu" style={pos ?? { left: -9999, bottom: 0 }}>
       <div className="ctx-head">Show</div>
-      {VIEWS.map((x) => (
+      {VIEWS.filter((x) => hasData(x.v, shown, u)).map((x) => (
         <button key={x.v} className="lm-item" data-pid={`limits-view-${x.v}`} onClick={() => pick(x.v)}>
           <span className="lm-check">{view === x.v && <CheckIcon size={13} />}</span>
           <span>{x.label}</span>
