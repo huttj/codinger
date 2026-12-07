@@ -39,13 +39,16 @@ const shareOf = (p: Plan) => p.week ?? p.month ?? p.five ?? 0
 
 // What the footer shows. usd-*: Claude's API work in the current window at API prices, from the
 // meter's rate (the share of the limit one dollar uses); the other CLIs report no dollars.
-type View = 'together' | 'week' | 'five' | 'usd-week' | 'usd-five'
+// plan-week: what you pay, in the share you used: each priced plan's share of its window times
+// what you pay for that window (a week of the monthly price, or the month for a monthly quota).
+type View = 'together' | 'week' | 'five' | 'usd-week' | 'usd-five' | 'plan-week'
 const VIEWS: { v: View; label: string }[] = [
   { v: 'together', label: 'All plans together' },
   { v: 'week', label: 'Weekly, each agent' },
   { v: 'five', label: '5-hour, each agent' },
-  { v: 'usd-week', label: 'API dollars, weekly window' },
-  { v: 'usd-five', label: 'API dollars, 5-hour window' },
+  { v: 'usd-week', label: 'API dollars, week' },
+  { v: 'usd-five', label: 'API dollars, 5 hours' },
+  { v: 'plan-week', label: 'Plan dollars, week' },
 ]
 const readView = (): View => { const v = localStorage.getItem('codinger.limitsView'); return VIEWS.some((x) => x.v === v) ? v as View : 'together' }
 const readHidden = (): ProviderId[] => { try { return JSON.parse(localStorage.getItem('codinger.limitsHidden') ?? '[]') } catch { return [] } }
@@ -54,6 +57,20 @@ const readHidden = (): ProviderId[] => { try { return JSON.parse(localStorage.ge
 function dollars(u: Usage, key: 'fiveHour' | 'sevenDay'): { used: number; whole: number } | null {
   const share = u[key], rate = u.rate?.[key]
   return share != null && rate ? { used: share / rate, whole: 1 / rate } : null
+}
+
+// What a plan's current window costs you, and the part of it you used: the weekly window is a week
+// of the monthly price (12 / 52), a monthly quota the whole price. null: no price, or only a 5-hour share.
+function planDollars(p: Plan): { used: number; whole: number; month: boolean } | null {
+  if (p.usd == null) return null
+  if (p.week != null) { const whole = p.usd * 12 / 52; return { used: p.week * whole, whole, month: false } }
+  if (p.month != null) return { used: p.month * p.usd, whole: p.usd, month: true }
+  return null
+}
+// The same for all priced plans you show, added up.
+function plansDollars(plans: Plan[]): { used: number; whole: number } | null {
+  const each = plans.map(planDollars).filter((x) => x != null && x.whole > 0) as { used: number; whole: number }[]
+  return each.length ? { used: each.reduce((a, x) => a + x.used, 0), whole: each.reduce((a, x) => a + x.whole, 0) } : null
 }
 
 export function LimitsRollUp({ u, openSettings }: { u: Usage; openSettings(): void }) {
@@ -108,9 +125,9 @@ function Face({ u, plans, view }: { u: Usage; plans: Plan[]; view: View }) {
       {hotPart}
     </>
   }
-  const d = plans.some((p) => p.id === 'claude') ? dollars(u, view === 'usd-five' ? 'fiveHour' : 'sevenDay') : null
+  const d = view === 'plan-week' ? plansDollars(plans) : plans.some((p) => p.id === 'claude') ? dollars(u, view === 'usd-five' ? 'fiveHour' : 'sevenDay') : null
   return <>
-    <span className={d ? level(d.used / d.whole) : ''}>{view === 'usd-five' ? '5h' : '7d'} {d ? money(d.used) : '$ –'}</span>
+    <span className={d ? level(d.used / d.whole) : ''}>{view === 'usd-five' ? '5h' : '7d'} {d ? `${money(d.used)} / ${money(d.whole)}` : '$ –'}</span>
     {hotPart}
   </>
 }
@@ -142,17 +159,22 @@ function LimitsMenu({ at, u, all, hidden, view, pick, toggle, openSettings, onCl
   const value = (v: View) => {
     if (v === 'together') return r ? pct(r.share) : ''
     if (v === 'week' || v === 'five') return shown.map((p) => v === 'five' ? p.five : p.week ?? p.month).filter((x) => x != null).map((x) => pct(x!)).join(' · ')
-    const d = v === 'usd-week' ? week : five
-    return d ? money(d.used) : ''
+    const d = v === 'plan-week' ? plansDollars(shown) : v === 'usd-week' ? week : five
+    return d ? `${money(d.used)} of ${money(d.whole)}` : ''
+  }
+  // A plan's dollars on one line, its price on the next.
+  const planLines = (p: Plan) => {
+    const d = planDollars(p)
+    return [d && p.usd ? `Plan ${money(d.used)} of ${money(d.whole)} this ${d.month ? 'month' : 'week'}` : '', `${money(p.usd!)} a month${p.suggested ? ' (list price, not confirmed)' : ''}`]
   }
   const when = (t?: number) => t ? new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : ''
   const lines = (p: Plan) => {
     const d = p.id === 'claude' ? { week, five } : {}
     return [
-      p.five != null ? `5-hour ${pct(p.five)}${d.five ? ` · ${money(d.five.used)} of ${money(d.five.whole)}` : ''}${p.resets?.fiveHour ? ` · resets ${when(p.resets.fiveHour)}` : ''}` : '',
-      p.week != null ? `Weekly ${pct(p.week)}${d.week ? ` · ${money(d.week.used)} of ${money(d.week.whole)}` : ''}${p.resets?.sevenDay ? ` · resets ${when(p.resets.sevenDay)}` : ''}` : '',
+      p.five != null ? `5-hour ${pct(p.five)}${d.five ? ` · API ${money(d.five.used)} of ${money(d.five.whole)}` : ''}${p.resets?.fiveHour ? ` · resets ${when(p.resets.fiveHour)}` : ''}` : '',
+      p.week != null ? `Weekly ${pct(p.week)}${d.week ? ` · API ${money(d.week.used)} of ${money(d.week.whole)}` : ''}${p.resets?.sevenDay ? ` · resets ${when(p.resets.sevenDay)}` : ''}` : '',
       p.month != null ? `Monthly ${pct(p.month)}${p.resets?.month ? ` · resets ${when(p.resets.month)}` : ''}` : '',
-      p.usd == null ? 'No price yet, so not in “All plans together”' : `${money(p.usd)} a month${p.suggested ? ' (list price, not confirmed)' : ''}`,
+      ...(p.usd == null ? ['No price yet, so not in “All plans together”'] : planLines(p)),
     ].filter(Boolean)
   }
   return (
@@ -169,6 +191,7 @@ function LimitsMenu({ at, u, all, hidden, view, pick, toggle, openSettings, onCl
         {r.weighted ? 'Each plan counts by what you pay for it a month.' : 'No plan has a price yet, so this is the most used plan.'}
         {r.weighted && unpriced.length ? ` Not in the number: ${unpriced.join(', ')} (no price).` : ''}
       </div>}
+      {view === 'plan-week' && <div className="lm-note">The share of each plan's window you used, times what that window costs you: a week is 12/52 of the monthly price.{unpriced.length ? ` Not in it: ${unpriced.join(', ')} (no price).` : ''}</div>}
       {view.startsWith('usd') && <div className="lm-note">{week || five ? 'Claude only, at API prices. The other agents report no dollars.' : 'Codinger does not know your Claude limits in dollars yet. It learns them as you use Claude Code.'}</div>}
       <hr />
       <div className="ctx-head">Agents</div>

@@ -355,7 +355,7 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .usage-logos { display: inline-flex; align-items: center; gap: 2px; }
 .usage-each { display: inline-flex; align-items: center; gap: 3px; }
 /* The menu of the footer's limits (Limits.tsx): fixed, above the footer. */
-.menu.limits-menu { position: fixed; right: auto; top: auto; width: 300px; max-width: calc(100vw - 12px); max-height: calc(100vh - 80px); overflow-y: auto; }
+.menu.limits-menu { position: fixed; right: auto; top: auto; width: 330px; max-width: calc(100vw - 12px); max-height: calc(100vh - 80px); overflow-y: auto; }
 .limits-menu button.lm-item { display: flex; align-items: center; gap: 8px; }
 .limits-menu button.lm-agent { align-items: flex-start; }
 .limits-menu .lm-logo { margin-top: 2px; flex: none; }
