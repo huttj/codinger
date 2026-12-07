@@ -63,9 +63,11 @@ export function useCritterIcons(sessions: SessionMeta[]) {
 
 // A critter as an SVG data URL, for a pill that names a session (an @ mention: mdlive.ts and util.ts).
 // One unit of the drawing to one pixel (18 by 18), so its edges stay sharp; without the saturate
-// filter, which drew grey lines at its sides. The drawing leaves room for a hat above the critter,
-// so a critter with no hat sat low in the pill: the 18 rows shown are those around what this critter
-// draws (its hat, if it has one), moved by whole units, so it is in the middle of the pill.
+// filter, which drew grey lines at its sides. The 18 rows shown start 2 rows above the head, so the
+// body is at the same place in each critter, near the middle, and the eye lines them up by the body.
+// A hat or a held thing up to 2 rows high fits (a beanie, a coffee's steam). A taller hat (a wizard's,
+// a chef's) moves the rows up to its top, so it shows whole; that critter's body sits lower. Before,
+// the rows were those around all that the critter draws, so a tall hat or steam put the body low.
 const urls = new Map<string, string>()
 export function critterUrl(look: SessionMeta['look']): string {
   const key = JSON.stringify(look ?? {})
@@ -75,21 +77,21 @@ export function critterUrl(look: SessionMeta['look']): string {
       .replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
       .replace(/ style="[^"]*"/, '')
       .replace(/height="[^"]*"/, 'height="18"')
-    const top = Math.round(middleOf(svg) - 9)
+    const top = Math.min(-2, Math.floor(topOf(svg)))
     url = 'data:image/svg+xml,' + encodeURIComponent(svg.replace(/viewBox="[^"]*"/, `viewBox="0 ${top} 18 18"`))
     urls.set(key, url)
   }
   return url
 }
 
-// The middle, top to bottom, of what an SVG draws, in its units (a hidden copy on the page measures it).
-function middleOf(svg: string): number {
+// The top of what an SVG draws, in its units (a hidden copy on the page measures it).
+function topOf(svg: string): number {
   const box = document.createElement('div')
   box.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden'
   box.innerHTML = svg
   document.body.append(box)
   try {
     const b = (box.firstElementChild as SVGSVGElement).getBBox()
-    return b.height ? b.y + b.height / 2 : 4
-  } catch { return 4 } finally { box.remove() }
+    return b.height ? b.y : 3
+  } catch { return 3 } finally { box.remove() }
 }
