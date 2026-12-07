@@ -1805,7 +1805,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-chat-session .composer { padding: 8px 10px 10px; }
 .artifact-chat-start { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .artifact-chat-session { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.artifact-chat-session .transcript-inner, .artifact-chat-session .transcript-inner.gutter { padding-left: 34px; padding-right: 12px; }
+.artifact-chat-session .transcript-inner, .artifact-chat-session .transcript-inner.gutter { padding-left: 40px; padding-right: 12px; }
 .artifact-chat-first.composer { flex: none; padding: 8px 10px 10px; }
 /* The tab with only an artifact and its chat (ArtifactWindow). */
 .artifact-window-app main { height: 100vh; height: 100dvh; }
