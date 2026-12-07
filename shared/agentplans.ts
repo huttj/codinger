@@ -10,7 +10,8 @@ import type { ProviderId } from './providers.ts'
 export function suggestedPrice(id: ProviderId, plan: string | undefined): number | null {
   const p = (plan ?? '').toLowerCase()
   if (!p) return null
-  if (/trial|free/.test(p)) return 0
+  // Antigravity's "Starter Quota": the Gemini use an account gets with no Google AI plan.
+  if (/trial|free|starter/.test(p)) return 0
   if (id === 'codex') return p === 'plus' ? 20 : p === 'pro' ? 200 : null
   if (id === 'antigravity' || id === 'gemini') return /ultra/.test(p) ? 249.99 : /\bpro\b/.test(p) ? 19.99 : null
   if (id === 'copilot') return /pro_plus|pro\+|proplus/.test(p) ? 39 : /enterprise/.test(p) ? 39 : /business/.test(p) ? 19 : /pro/.test(p) ? 10 : null
