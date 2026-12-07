@@ -1100,6 +1100,13 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
 .ri-edit .md-quote:not(.md-at-mark) > .md-mark { display: none; }
 .ri-edit .md-quote.md-at-mark { border-left-color: transparent; padding-left: 0; }
 .ri-edit .md-quote { display: inline-block; width: 100%; box-sizing: border-box; vertical-align: top; padding-left: 10px; border-left: 3px solid color-mix(in srgb, var(--text) 18%, transparent); color: color-mix(in srgb, var(--text) 75%, transparent); }
+/* A table (mdlive.ts) is a grid until the caret goes into it; then it is its source. The pipes, the
+   delimiter line, the spaces at the sides of a cell and the newlines are hidden text (.md-mark). */
+.ri-edit .md-table:not(.md-active) { display: inline-table; vertical-align: top; border-collapse: collapse; margin: 2px 0; max-width: 100%; }
+.ri-edit .md-table:not(.md-active) .md-mark, .ri-edit .md-table:not(.md-active) > .md-tdelim { display: none; }
+.ri-edit .md-table:not(.md-active) > .md-tr { display: table-row; }
+.ri-edit .md-table:not(.md-active) > .md-tr > .md-td { display: table-cell; border: 1px solid var(--line); padding: 1px 6px; overflow-wrap: break-word; }
+.ri-edit .md-table:not(.md-active) > .md-thead > .md-td { background: var(--panel); font-weight: 600; }
 .ri-edit:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
 .ri-edit[data-empty]::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; position: absolute; }
 .ri-img { height: 24px; max-width: 96px; object-fit: cover; vertical-align: middle; margin: -6px 0 -4px; border-radius: 4px; border: 1px solid var(--line); cursor: zoom-in; }

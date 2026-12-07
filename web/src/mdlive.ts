@@ -231,6 +231,65 @@ function line(text: string, list: boolean): { nodes: Node[]; list: boolean } {
   return { nodes: inline(text), list: false }
 }
 
+// A table (GFM): a head line with pipes, a delimiter line (|---|:--:|), then the lines with pipes
+// after them. Away from the caret it is a grid (styles.css: .md-table); with the caret in it, its
+// source, as Obsidian does. The pipes, the delimiter line, the spaces at the sides of a cell and the
+// newlines between the lines are text in hidden spans, so the offsets do not change.
+
+// The offsets of the pipes that split a row: not an escaped \|, not one in `code`.
+function pipes(text: string): number[] {
+  const out: number[] = []
+  let code = false
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') i++
+    else if (text[i] === '`') code = !code
+    else if (text[i] === '|' && !code) out.push(i)
+  }
+  return out
+}
+// The cells of a row, as [start, end] offsets; a pipe at the start or end of the line closes no cell.
+function cellsOf(text: string): [number, number][] {
+  const ps = pipes(text)
+  const edges = [-1, ...ps, text.length]
+  const cells: [number, number][] = []
+  for (let k = 0; k + 1 < edges.length; k++) cells.push([edges[k] + 1, edges[k + 1]])
+  if (ps.length && !text.slice(0, ps[0]).trim()) cells.shift()
+  if (ps.length && !text.slice(ps.at(-1)! + 1).trim()) cells.pop()
+  return cells
+}
+const DELIM = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
+// The number of lines of the table that starts at lines[i], or 0.
+function tableAt(lines: string[], i: number): number {
+  const head = lines[i], delim = lines[i + 1]
+  if (delim == null || !pipes(head).length || !delim.includes('|') || !DELIM.test(delim)) return 0
+  if (cellsOf(head).length !== cellsOf(delim).length) return 0
+  let n = 2
+  while (i + n < lines.length && lines[i + n].trim() && pipes(lines[i + n]).length) n++
+  return n
+}
+function tableRow(text: string, cls: string): HTMLElement {
+  const tr = span(`md-tr ${cls}`)
+  let at = 0
+  for (const [a, b] of cellsOf(text)) {
+    if (a > at) tr.append(mark(text.slice(at, a)))
+    const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(text.slice(a, b))!
+    const td = span('md-td', ...(m[1] ? [mark(m[1])] : []), ...inline(m[2]), ...(m[3] ? [mark(m[3])] : []))
+    tr.append(td)
+    at = b
+  }
+  if (at < text.length) tr.append(mark(text.slice(at)))
+  return tr
+}
+function table(lines: string[]): HTMLElement {
+  const t = span('md-x md-table')
+  lines.forEach((l, k) => {
+    const tr = k === 1 ? span('md-tr md-tdelim', mark(l)) : tableRow(l, k ? '' : 'md-thead')
+    if (k < lines.length - 1) tr.append(mark('\n'))
+    t.append(tr)
+  })
+  return t
+}
+
 export function render(el: HTMLElement, value: string) {
   const nodes: Node[] = []
   // A list line (.md-hang) is a block as wide as the box. Until its line ends, what follows
@@ -249,16 +308,20 @@ export function render(el: HTMLElement, value: string) {
       for (const f of splitFiles(r.text)) {
         if ('file' in f) { pill(fileNode(f.file)); continue }
         let list = false
-        f.text.split('\n').forEach((l, i) => {
+        const lines = f.text.split('\n')
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i]
           if (i) { open = null; nodes.push(document.createTextNode('\n')) }
           // The rest of an open list line is not the start of a line.
-          if (open) { push(...inline(l)); return }
+          if (open) { push(...inline(l)); continue }
+          const rows = list ? 0 : tableAt(lines, i)
+          if (rows) { nodes.push(table(lines.slice(i, i + rows))); i += rows - 1; continue }
           const out = line(l, list)
           nodes.push(...out.nodes)
           list = out.list
           const end = out.nodes.at(-1)
           if (end instanceof HTMLElement && end.classList.contains('md-hang')) open = end
-        })
+        }
       }
     }
   }
