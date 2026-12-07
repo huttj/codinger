@@ -37,7 +37,7 @@ function mention(): TokenizerAndRendererExtension {
       return { type: 'mention', raw: m[0], id: m[1], title: s.title, icon: critterUrl(s.look) }
     },
     renderer(token) {
-      return `<a class="session-link critter" href="#" data-session="${token.id}">${critterSpan(token.icon)}${escapeHtml(token.title)}</a>`
+      return `<a class="session-link has-critter" href="#" data-session="${token.id}">${critterSpan(token.icon)}${escapeHtml(token.title)}</a>`
     },
   }
 }
@@ -80,7 +80,7 @@ function sessionLink(href: string, html: string): string | false {
   const s = state.sessions.find((x) => localId(x.id) === id) ?? (id.length >= 6 ? state.sessions.find((x) => localId(x.id).startsWith(id)) : undefined)
   const said = html.replace(/<[^>]*>/g, '').trim()
   const tip = s && said && said !== s.title ? ` data-tip="${escapeHtml(s.title).replace(/"/g, '&quot;')}"` : ''
-  return `<a class="session-link${s ? ' critter' : ''}" href="#" data-session="${id}"${tip}>${s ? critterSpan(critterUrl(s.look)) : ''}${said ? html : escapeHtml(s?.title ?? id)}</a>`
+  return `<a class="session-link${s ? ' has-critter' : ''}" href="#" data-session="${id}"${tip}>${s ? critterSpan(critterUrl(s.look)) : ''}${said ? html : escapeHtml(s?.title ?? id)}</a>`
 }
 
 // So is a web URL in a code block: in the text between the highlighter's tags, up to a

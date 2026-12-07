@@ -2021,8 +2021,8 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .mention-id { flex: none; font-size: 10.5px; color: var(--muted); }
 /* A link to a session in a message (util.ts): its critter before the name, in the line's text. The
    critter marks it as a session, so it has no underline until the pointer is on it: then a web link's. */
-.md a.session-link.critter { text-decoration: none; }
-.md a.session-link.critter:hover { text-decoration: underline; }
+.md a.session-link.has-critter { text-decoration: none; }
+.md a.session-link.has-critter:hover { text-decoration: underline; }
 .session-link-critter { display: inline-block; width: 16px; height: 16px; margin-right: 3px; vertical-align: middle; position: relative; top: -1px; background: no-repeat center / 16px 16px; }
 /* The tabs and results at the left; on a wide screen with a mouse, the preview of the result marked
    at the right (Palette.tsx: PalPreview). Its line is on one side, so it has no rounded corners. */
