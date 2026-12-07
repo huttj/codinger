@@ -103,15 +103,32 @@ export function ArtifactCard({ sid, name, v, caption }: { sid: string; name: str
 
 // When an agent shows an artifact, a hidden copy loads it once, so show_artifact can
 // report its script errors even when no pane shows it.
+// Only one tab of this browser loads it: Chrome runs the artifact frames of all tabs in one
+// process, and a heavy page loaded in many tabs at once made that process hang (every pane
+// was then blank). A lock picks the tab; a visible tab asks first, so it usually gets it.
+// Without the Web Locks API (a page that is not a secure context), only a visible tab loads it.
+const CHECK_LOCK = 'codinger-artifact-check'
 export function ArtifactCheck() {
   const st = useStore()
   const [show, setShow] = useState<{ name: string; at: number } | null>(null)
   const last = Object.values(st.preview).reduce<{ target: PreviewTarget; at: number } | null>((m, p) => !m || p.at > m.at ? p : m, null)
   useEffect(() => {
     if (!last || !('artifact' in last.target) || last.target.v != null || Date.now() - last.at > 5000) return
-    setShow({ name: last.target.artifact, at: last.at })
-    const t = setTimeout(() => setShow(null), 12_000)
-    return () => clearTimeout(t)
+    const next = { name: last.target.artifact, at: last.at }
+    const visible = document.visibilityState === 'visible'
+    let over = false, release = () => {}
+    const held = new Promise<void>((r) => { release = r })
+    const take = () => {
+      if (!navigator.locks) { if (visible) setShow(next); return }
+      void navigator.locks.request(CHECK_LOCK, { ifAvailable: true }, async (lock) => {
+        if (!lock || over) return
+        setShow(next)
+        await held
+      })
+    }
+    const ask = setTimeout(take, visible ? 50 : 1000)
+    const end = setTimeout(() => { over = true; release(); setShow(null) }, 12_000)
+    return () => { over = true; clearTimeout(ask); clearTimeout(end); release(); setShow(null) }
   }, [last?.at])
   return show ? <ArtifactFrame key={show.at} target={{ artifact: show.name }} at={show.at} hidden /> : null
 }
