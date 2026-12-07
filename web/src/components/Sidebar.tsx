@@ -1,9 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { AgentLogo } from './AgentLogos.tsx'
 import { modelLabel } from '../../../shared/models.ts'
-import type { AgentLimits, SessionGroup, SessionMeta, Settings, Usage } from '../../../shared/types.ts'
-import { rollUp, suggestedPrice } from '../../../shared/agentplans.ts'
-import { PROVIDER_NAMES, type ProviderId } from '../../../shared/providers.ts'
+import type { SessionGroup, SessionMeta } from '../../../shared/types.ts'
 import { artifactIn } from '../store.ts'
 import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, hubLabel, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf, hasRemotes, remoteOn, setRemoteOn } from '../store.ts'
 import { newTab, sessionUrl } from '../url.ts'
@@ -18,7 +16,8 @@ import { ArtifactIcon } from './Artifacts.tsx'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import { SettingsDialog } from './SettingsDialog.tsx'
 import { cacheOf, minutes, spendOf, useNow } from '../cache.ts'
-import { CostBanner, useCosts } from './CostPanel.tsx'
+import { CostBanner } from './CostPanel.tsx'
+import { LimitsRollUp } from './Limits.tsx'
 import type { Page } from './SettingsDialog.tsx'
 import { shortPath } from './DirPicker.tsx'
 import { NEEDS_YOU } from '../favicon.tsx'
@@ -350,7 +349,7 @@ export function Sidebar({ width }: { width: number }) {
       <div className="side-foot">
         <button className="link" title={st.web ? `Settings of ${currentMachine()}` : 'Settings'} onClick={() => setSettings(true)}><GearIcon size={14} /></button>
         <div className="side-foot-mid">
-          <LimitsRollUp u={u} onClick={() => setSettings('cost')} />
+          <LimitsRollUp u={u} openSettings={() => setSettings('cost')} />
         </div>
         {st.artifacts.length > 0 && <button className={`link side-artifacts${st.page === 'artifacts' ? ' on' : ''}`} title={`Artifacts: ${st.artifacts.filter((a) => artifactIn(a)).length}`} onClick={() => { state.page = state.page === 'artifacts' ? null : 'artifacts'; state.sideOpen = false; changed() }}><ArtifactIcon size={14} /></button>}
         {st.tasks.length > 0 && (() => {
@@ -878,75 +877,6 @@ export function CtxMenu({ at, onClose }: { at: MenuAt; onClose(): void }) {
       )}
     </div>
   )
-}
-
-// A usage window in dollars at API prices, once the meter knows what a dollar uses:
-// the meter's rate is the share of the limit one dollar uses, so the whole limit is 1 / rate.
-// A limit close to used up: yellow from 80%, red from 90%.
-const level = (used: number) => used >= 0.9 ? 'usage-bad' : used >= 0.8 ? 'usage-warn' : ''
-
-// Each plan's limits, Claude's first, as each CLI reports them: the shares used (0–1) of its 5-hour,
-// weekly or monthly (Copilot) window, and what you pay for it a month (Settings › Plan and cost;
-// for another agent, the list price of its plan until you confirm one). Reports older than 8 days
-// are left out.
-type Plan = { id: ProviderId; five?: number; week?: number; month?: number; resets?: { fiveHour?: number; sevenDay?: number; month?: number }; plan?: string; usd: number | null; suggested?: boolean }
-function plansOf(u: Usage, settings: Settings, claudeList: number | null): Plan[] {
-  const out: Plan[] = []
-  // Claude's: the price you saved, else the list price of the plan Claude Code is signed in to.
-  if (u.fiveHour != null || u.sevenDay != null) out.push({ id: 'claude', five: u.fiveHour, week: u.sevenDay, usd: settings.plan?.usd ?? claudeList, suggested: !settings.plan && claudeList != null })
-  for (const [id, l] of Object.entries(u.agents ?? {}) as [ProviderId, AgentLimits | undefined][]) {
-    if (!l || Date.now() - l.at > 8 * 86_400_000 || (l.fiveHour == null && l.sevenDay == null && l.month == null)) continue
-    const mine = settings.agentPlans?.[id], list = suggestedPrice(id, l.plan)
-    out.push({ id, five: l.fiveHour, week: l.sevenDay, month: l.month, resets: l.resets, plan: l.plan, usd: mine?.usd ?? list, suggested: !mine && list != null })
-  }
-  return out
-}
-// A plan's share in the roll-up: its weekly window, else its monthly one (Copilot), else its 5-hour one.
-const shareOf = (p: Plan) => p.week ?? p.month ?? p.five ?? 0
-
-// The footer's limits: all plans as one number, each weighted by what you pay for it
-// (shared/agentplans.ts), colored by the most used plan; a 5-hour share shows only when one is
-// close to its limit. The tooltip has each plan.
-function LimitsRollUp({ u, onClick }: { u: Usage; onClick(): void }) {
-  const st = useStore()
-  const c = useCosts()
-  const plans = plansOf(u, st.settings, c?.plan?.usd ?? null), r = rollUp(plans.map((p) => ({ id: p.id, share: shareOf(p), usd: p.usd })))
-  if (!r) return null
-  const worst = Math.max(...plans.map(shareOf))
-  const hot = plans.filter((p) => (p.five ?? 0) >= 0.8).sort((a, b) => b.five! - a.five!)[0]
-  const label = plans.length === 1 ? (plans[0].week != null ? '7d ' : plans[0].month != null ? 'month ' : '5h ') : ''
-  return (
-    <div className="usage" data-pid="limits-rollup" data-tip={rollUpTip(plans, r)} onClick={onClick}>
-      {plans.length > 1 && <span className="usage-logos">{plans.map((p) => <AgentLogo key={p.id} id={p.id} size={10} />)}</span>}
-      <span className={level(worst)}>{label}{Math.round(r.share * 100)}%</span>
-      {hot && <><span className="usage-dot">·</span><span className={level(hot.five!)}>5h {Math.round(hot.five! * 100)}%{plans.length > 1 ? ` ${PROVIDER_NAMES[hot.id].name}` : ''}</span></>}
-    </div>
-  )
-}
-
-function rollUpTip(plans: Plan[], r: { share: number; weighted: boolean }) {
-  const at = (t?: number) => t ? `, resets ${new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''
-  const pct = (x: number) => `${Math.round(x * 100)}%`
-  const unpriced = plans.filter((p) => p.usd == null).map((p) => PROVIDER_NAMES[p.id].name)
-  const free = plans.filter((p) => p.usd === 0).map((p) => PROVIDER_NAMES[p.id].name)
-  const head = plans.length === 1 ? `You used ${pct(r.share)} of your ${plans[0].week != null ? 'weekly' : plans[0].month != null ? 'monthly' : '5-hour'} limit.`
-    : r.weighted ? `Your plans together: ${pct(r.share)} used. Each plan counts by what you pay for it a month, so this is the share of the capacity you pay for that you used in the current windows.`
-    : `The most used plan is at ${pct(r.share)}. Codinger weights the plans by what you pay for them, and knows no price yet.`
-  const lines = plans.map((p) => {
-    const parts = [
-      p.week != null ? `weekly ${pct(p.week)}${at(p.resets?.sevenDay)}` : '',
-      p.month != null ? `monthly ${pct(p.month)}${at(p.resets?.month)}` : '',
-      p.five != null ? `5-hour ${pct(p.five)}${at(p.resets?.fiveHour)}` : '',
-    ].filter(Boolean).join('; ')
-    const price = p.usd == null ? 'No price yet' : `$${+p.usd.toFixed(2)} a month${p.suggested ? ' (list price, not confirmed)' : ''}`
-    return `${PROVIDER_NAMES[p.id].name}${p.plan ? ` (${p.plan})` : ''}: ${parts}. ${price}.`
-  })
-  const notes = [
-    unpriced.length ? `Not in the number: ${unpriced.join(', ')} (no price yet).` : '',
-    free.length && plans.length > 1 ? `Free or trial plans add no weight: ${free.join(', ')}.` : '',
-    'Set the prices in Settings › Plan and cost. Other agents count all use of their accounts, also outside Codinger.',
-  ].filter(Boolean)
-  return [head, lines.join('\n'), notes.join(' ')].join('\n\n')
 }
 
 // What the conversation has cost so far. Only a label: the session's own pill explains it.

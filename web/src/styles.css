@@ -353,6 +353,19 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .side-foot-mid { gap: 10px; }
 .side-foot-mid .usage { white-space: nowrap; align-items: center; }
 .usage-logos { display: inline-flex; align-items: center; gap: 2px; }
+.usage-each { display: inline-flex; align-items: center; gap: 3px; }
+/* The menu of the footer's limits (Limits.tsx): fixed, above the footer. */
+.menu.limits-menu { position: fixed; right: auto; top: auto; width: 300px; max-width: calc(100vw - 12px); max-height: calc(100vh - 80px); overflow-y: auto; }
+.limits-menu button.lm-item { display: flex; align-items: center; gap: 8px; }
+.limits-menu button.lm-agent { align-items: flex-start; }
+.limits-menu .lm-logo { margin-top: 2px; flex: none; }
+.lm-check { width: 13px; flex: none; display: inline-flex; }
+.lm-agent .lm-check { margin-top: 2px; }
+.lm-val { margin-left: auto; padding-left: 10px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lm-agent-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.lm-plan, .lm-sub { color: var(--muted); }
+.lm-sub { font-size: calc(11.5px * var(--fs, 1)); }
+.lm-note { padding: 2px 10px 4px 31px; color: var(--muted); font-size: calc(11.5px * var(--fs, 1)); }
 .cost-agent { margin-bottom: 12px; }
 .cost-agent .cost-line { margin-bottom: 4px; }
 

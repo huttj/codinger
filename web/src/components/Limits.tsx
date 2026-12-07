@@ -1,0 +1,190 @@
+// The sidebar footer's plan limits, and the menu a click on them opens: what the footer shows
+// (all plans as one share, each plan's weekly or 5-hour share, or Claude's API dollars in a
+// window), which agents it counts, and each agent's limits in full. The choices are kept in the
+// browser (codinger.limitsView, codinger.limitsHidden).
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { AgentLogo } from './AgentLogos.tsx'
+import { CheckIcon } from './Icons.tsx'
+import { useCosts } from './CostPanel.tsx'
+import { useStore } from '../store.ts'
+import { rollUp, suggestedPrice } from '../../../shared/agentplans.ts'
+import { money } from '../../../shared/costs.ts'
+import { PROVIDER_NAMES, type ProviderId } from '../../../shared/providers.ts'
+import type { AgentLimits, Settings, Usage } from '../../../shared/types.ts'
+
+// A limit close to used up: yellow from 80%, red from 90%.
+const level = (used: number) => used >= 0.9 ? 'usage-bad' : used >= 0.8 ? 'usage-warn' : ''
+const pct = (x: number) => `${Math.round(x * 100)}%`
+
+// Each plan's limits, Claude's first, as each CLI reports them: the shares used (0–1) of its 5-hour,
+// weekly or monthly (Copilot) window, and what you pay for it a month (Settings › Plan and cost;
+// for another agent, the list price of its plan until you confirm one). Reports older than 8 days
+// are left out.
+type Plan = { id: ProviderId; five?: number; week?: number; month?: number; resets?: { fiveHour?: number; sevenDay?: number; month?: number }; plan?: string; usd: number | null; suggested?: boolean }
+function plansOf(u: Usage, settings: Settings, claudeList: number | null): Plan[] {
+  const out: Plan[] = []
+  // Claude's: the price you saved, else the list price of the plan Claude Code is signed in to.
+  // Its resetsAt (seconds) is the 5-hour window's.
+  if (u.fiveHour != null || u.sevenDay != null) out.push({ id: 'claude', five: u.fiveHour, week: u.sevenDay, resets: u.resetsAt ? { fiveHour: u.resetsAt * 1000 } : undefined, plan: settings.plan?.tier, usd: settings.plan?.usd ?? claudeList, suggested: !settings.plan && claudeList != null })
+  for (const [id, l] of Object.entries(u.agents ?? {}) as [ProviderId, AgentLimits | undefined][]) {
+    if (!l || Date.now() - l.at > 8 * 86_400_000 || (l.fiveHour == null && l.sevenDay == null && l.month == null)) continue
+    const mine = settings.agentPlans?.[id], list = suggestedPrice(id, l.plan)
+    out.push({ id, five: l.fiveHour, week: l.sevenDay, month: l.month, resets: l.resets, plan: l.plan, usd: mine?.usd ?? list, suggested: !mine && list != null })
+  }
+  return out
+}
+// A plan's share in the roll-up: its weekly window, else its monthly one (Copilot), else its 5-hour one.
+const shareOf = (p: Plan) => p.week ?? p.month ?? p.five ?? 0
+
+// What the footer shows. usd-*: Claude's API work in the current window at API prices, from the
+// meter's rate (the share of the limit one dollar uses); the other CLIs report no dollars.
+type View = 'together' | 'week' | 'five' | 'usd-week' | 'usd-five'
+const VIEWS: { v: View; label: string }[] = [
+  { v: 'together', label: 'All plans together' },
+  { v: 'week', label: 'Weekly, each agent' },
+  { v: 'five', label: '5-hour, each agent' },
+  { v: 'usd-week', label: 'API dollars, weekly window' },
+  { v: 'usd-five', label: 'API dollars, 5-hour window' },
+]
+const readView = (): View => { const v = localStorage.getItem('codinger.limitsView'); return VIEWS.some((x) => x.v === v) ? v as View : 'together' }
+const readHidden = (): ProviderId[] => { try { return JSON.parse(localStorage.getItem('codinger.limitsHidden') ?? '[]') } catch { return [] } }
+
+// Claude's API dollars in a window, and the whole window in dollars, when the meter knows its rate.
+function dollars(u: Usage, key: 'fiveHour' | 'sevenDay'): { used: number; whole: number } | null {
+  const share = u[key], rate = u.rate?.[key]
+  return share != null && rate ? { used: share / rate, whole: 1 / rate } : null
+}
+
+export function LimitsRollUp({ u, openSettings }: { u: Usage; openSettings(): void }) {
+  const st = useStore()
+  const c = useCosts()
+  const [view, setView] = useState(readView)
+  const [hidden, setHidden] = useState(readHidden)
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLDivElement>(null)
+  const all = plansOf(u, st.settings, c?.plan?.usd ?? null)
+  if (!all.length) return null
+  const plans = all.filter((p) => !hidden.includes(p.id))
+  const pick = (v: View) => { setView(v); localStorage.setItem('codinger.limitsView', v) }
+  const toggle = (id: ProviderId) => {
+    const next = hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id]
+    setHidden(next); localStorage.setItem('codinger.limitsHidden', JSON.stringify(next))
+  }
+  return (
+    <>
+      <div className="usage" data-pid="limits-rollup" ref={anchor} onClick={() => setOpen(!open)}>
+        <Face u={u} plans={plans} view={view} />
+      </div>
+      {open && <LimitsMenu at={anchor.current} u={u} all={all} hidden={hidden} view={view} pick={pick} toggle={toggle} openSettings={() => { setOpen(false); openSettings() }} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+// What the footer shows for the view: one number, or one for each agent with its logo.
+function Face({ u, plans, view }: { u: Usage; plans: Plan[]; view: View }) {
+  if (!plans.length) return <span>Limits</span>
+  const many = plans.length > 1
+  // A 5-hour share close to its limit shows next to the other views.
+  const hot = view === 'five' ? undefined : plans.filter((p) => (p.five ?? 0) >= 0.8).sort((a, b) => b.five! - a.five!)[0]
+  const hotPart = hot && <><span className="usage-dot">·</span><span className={level(hot.five!)}>5h {pct(hot.five!)}{many ? ` ${PROVIDER_NAMES[hot.id].name}` : ''}</span></>
+  if (view === 'together') {
+    const r = rollUp(plans.map((p) => ({ id: p.id, share: shareOf(p), usd: p.usd })))!
+    // The logos of the plans in the number: a plan with no price is not in it while another has one.
+    const counted = r.weighted ? plans.filter((p) => p.usd != null && p.usd > 0) : plans
+    const label = many ? '' : plans[0].week != null ? '7d ' : plans[0].month != null ? 'month ' : '5h '
+    return <>
+      {counted.length > 1 && <span className="usage-logos">{counted.map((p) => <AgentLogo key={p.id} id={p.id} size={10} />)}</span>}
+      <span className={level(Math.max(...counted.map(shareOf)))}>{label}{pct(r.share)}</span>
+      {hotPart}
+    </>
+  }
+  if (view === 'week' || view === 'five') {
+    const each = plans.map((p) => ({ p, x: view === 'five' ? p.five : p.week ?? p.month })).filter((e) => e.x != null)
+    if (!each.length) return <span>{view === 'five' ? '5h' : '7d'} –</span>
+    return <>
+      <span>{view === 'five' ? '5h' : '7d'}</span>
+      {each.map(({ p, x }) => <span key={p.id} className={`usage-each ${level(x!)}`}>{many && <AgentLogo id={p.id} size={10} />}{pct(x!)}</span>)}
+      {hotPart}
+    </>
+  }
+  const d = plans.some((p) => p.id === 'claude') ? dollars(u, view === 'usd-five' ? 'fiveHour' : 'sevenDay') : null
+  return <>
+    <span className={d ? level(d.used / d.whole) : ''}>{view === 'usd-five' ? '5h' : '7d'} {d ? money(d.used) : '$ –'}</span>
+    {hotPart}
+  </>
+}
+
+function LimitsMenu({ at, u, all, hidden, view, pick, toggle, openSettings, onClose }: {
+  at: HTMLElement | null; u: Usage; all: Plan[]; hidden: ProviderId[]; view: View
+  pick(v: View): void; toggle(id: ProviderId): void; openSettings(): void; onClose(): void
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node) && !at?.contains(e.target as Node)) onClose() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('mousedown', down)
+    document.addEventListener('keydown', key)
+    window.addEventListener('resize', onClose)
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); window.removeEventListener('resize', onClose) }
+  }, [at, onClose])
+  // Above the footer, centered on it, inside the window.
+  const [pos, setPos] = useState<{ left: number; bottom: number } | null>(null)
+  useLayoutEffect(() => {
+    const a = at?.getBoundingClientRect(), r = box.current?.getBoundingClientRect()
+    if (!a || !r) return
+    setPos({ left: Math.max(6, Math.min(a.left + a.width / 2 - r.width / 2, innerWidth - r.width - 6)), bottom: innerHeight - a.top + 6 })
+  }, [at])
+  const shown = all.filter((p) => !hidden.includes(p.id))
+  const r = shown.length ? rollUp(shown.map((p) => ({ id: p.id, share: shareOf(p), usd: p.usd }))) : null
+  const unpriced = shown.filter((p) => p.usd == null).map((p) => PROVIDER_NAMES[p.id].name)
+  const week = dollars(u, 'sevenDay'), five = dollars(u, 'fiveHour')
+  const value = (v: View) => {
+    if (v === 'together') return r ? pct(r.share) : ''
+    if (v === 'week' || v === 'five') return shown.map((p) => v === 'five' ? p.five : p.week ?? p.month).filter((x) => x != null).map((x) => pct(x!)).join(' · ')
+    const d = v === 'usd-week' ? week : five
+    return d ? money(d.used) : ''
+  }
+  const when = (t?: number) => t ? new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : ''
+  const lines = (p: Plan) => {
+    const d = p.id === 'claude' ? { week, five } : {}
+    return [
+      p.five != null ? `5-hour ${pct(p.five)}${d.five ? ` · ${money(d.five.used)} of ${money(d.five.whole)}` : ''}${p.resets?.fiveHour ? ` · resets ${when(p.resets.fiveHour)}` : ''}` : '',
+      p.week != null ? `Weekly ${pct(p.week)}${d.week ? ` · ${money(d.week.used)} of ${money(d.week.whole)}` : ''}${p.resets?.sevenDay ? ` · resets ${when(p.resets.sevenDay)}` : ''}` : '',
+      p.month != null ? `Monthly ${pct(p.month)}${p.resets?.month ? ` · resets ${when(p.resets.month)}` : ''}` : '',
+      p.usd == null ? 'No price yet, so not in “All plans together”' : `${money(p.usd)} a month${p.suggested ? ' (list price, not confirmed)' : ''}`,
+    ].filter(Boolean)
+  }
+  return (
+    <div className="menu ctx-menu limits-menu" ref={box} data-pid="limits-menu" style={pos ?? { left: -9999, bottom: 0 }}>
+      <div className="ctx-head">Show</div>
+      {VIEWS.map((x) => (
+        <button key={x.v} className="lm-item" data-pid={`limits-view-${x.v}`} onClick={() => pick(x.v)}>
+          <span className="lm-check">{view === x.v && <CheckIcon size={13} />}</span>
+          <span>{x.label}</span>
+          <span className="lm-val">{value(x.v)}</span>
+        </button>
+      ))}
+      {view === 'together' && r && <div className="lm-note">
+        {r.weighted ? 'Each plan counts by what you pay for it a month.' : 'No plan has a price yet, so this is the most used plan.'}
+        {r.weighted && unpriced.length ? ` Not in the number: ${unpriced.join(', ')} (no price).` : ''}
+      </div>}
+      {view.startsWith('usd') && <div className="lm-note">{week || five ? 'Claude only, at API prices. The other agents report no dollars.' : 'Codinger does not know your Claude limits in dollars yet. It learns them as you use Claude Code.'}</div>}
+      <hr />
+      <div className="ctx-head">Agents</div>
+      {all.map((p) => (
+        <button key={p.id} className="lm-item lm-agent" data-pid={`limits-agent-${p.id}`} onClick={() => toggle(p.id)}>
+          <span className="lm-check">{!hidden.includes(p.id) && <CheckIcon size={13} />}</span>
+          <AgentLogo id={p.id} size={13} className="lm-logo" />
+          <span className="lm-agent-text">
+            <span>{PROVIDER_NAMES[p.id].name}{p.plan ? <span className="lm-plan"> {p.plan}</span> : null}</span>
+            {lines(p).map((l, i) => <span key={i} className="lm-sub">{l}</span>)}
+          </span>
+        </button>
+      ))}
+      <div className="lm-note">The other agents count all use of their accounts, also outside Codinger.</div>
+      <hr />
+      <button className="lm-item" data-pid="limits-settings" onClick={openSettings}><span className="lm-check" />Plan and cost settings</button>
+    </div>
+  )
+}
