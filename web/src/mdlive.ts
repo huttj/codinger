@@ -152,14 +152,16 @@ export function mentioned(id: string) {
   const all = state.sessions.filter((x) => x.kind === 'worker' && localId(x.id) === id)
   return all.find((x) => machineOf(x.id) === currentMachine()) ?? all[0]
 }
-const MENTION = /@([0-9a-f]{8})(?![\w-])/y
+// A mention is a link with a kind ([name](session:<id>), from the @ menu), or @<id> in older text.
+const MENTION = /\[([^\]\n]*)\]\(session:([0-9a-f]{8})\)|@([0-9a-f]{8})(?![\w-])/y
 // The pill draws the critter and the name with CSS (styles.css: .md-mention), so they are not text.
+// It says the name in the link, as the message does (util.ts: sessionLink), or the session's name.
 function mention(text: string, i: number): [Node, number] | null {
   MENTION.lastIndex = i
-  const m = MENTION.exec(text), s = m && mentioned(m[1])
+  const m = MENTION.exec(text), s = m && mentioned(m[2] ?? m[3])
   if (!m || !s) return null
   const n = span('md-x md-mention', mark(m[0]))
-  n.dataset.title = s.title
+  n.dataset.title = m[1]?.trim() || s.title
   n.dataset.sid = s.id
   n.style.setProperty('--critter', `url("${critterUrl(s.look)}")`)
   return [n, m[0].length]
@@ -172,7 +174,7 @@ function inline(text: string): Node[] {
   let i = 0
   while (i < text.length) {
     let hit: Node | null = null
-    if (text[i] === '@' && (i === 0 || !/[\w@.]/.test(text[i - 1]))) {
+    if (text[i] === '[' || (text[i] === '@' && (i === 0 || !/[\w@.]/.test(text[i - 1])))) {
       const m = mention(text, i)
       // A gap (a zero-width space, not text) before a mention at the start of a line and after one at
       // its end gives the caret a text node to stand in there: without it, Chrome put a caret after a

@@ -11,8 +11,8 @@ import type { ImageRef } from '../../../shared/types.ts'
 import { htmlToMarkdown } from '../htmlmd.ts'
 import { activate, arrowKey, mentioned, deleteKey, enterKey, fromDom, gapKey, imageCaret, imgNode, nodeOffset, pasteText, pillText, rangeAt, rangeOffset, render, select, selectionOffsets, snapCaret, uploadNode, wrapKey } from '../mdlive.ts'
 import { imagesFrom, uploadImage } from '../util.ts'
-import { localId, media, uploadFile } from '../store.ts'
-import { MentionMenu, mentionMatches } from './Mentions.tsx'
+import { media, uploadFile } from '../store.ts'
+import { MentionMenu, mentionMatches, mentionText } from './Mentions.tsx'
 import type { SessionMeta } from '../../../shared/types.ts'
 import { fileToken } from '../../../shared/files.ts'
 import { isFilePaste, isLongPaste, pasteToken } from '../../../shared/pastes.ts'
@@ -157,8 +157,9 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
   const pickMention = (x: SessionMeta) => {
     const el = ed.current!, sel = selectionOffsets(el)
     if (!men || !sel) return
-    // No space after it: a punctuation mark goes right after it, and a letter gets a space first (below).
-    const v = fromDom(el), t = `@${localId(x.id)}`
+    // A link with the session's name ([name](session:<id>)), so the text says who it names (in logs and
+    // to the agent), and a kind (session:) that other kinds of mention (people, plugins) can join.
+    const v = fromDom(el), t = mentionText(x)
     setMen(null)
     edit(v.slice(0, men.start) + t + v.slice(sel[1]), men.start + t.length)
   }
@@ -483,8 +484,8 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
           onCut={(e) => copy(e, true)}
           onKeyDown={(e) => {
             if (mentionKey(e)) { e.preventDefault(); e.stopPropagation(); return }
-            // A letter or a digit typed just after a mention gets a space before it, so it does not join
-            // the id (which would end the mention). Punctuation and a space go in as they are.
+            // A letter or a digit typed just after an old @<id> mention gets a space before it, so it does not
+            // join the id (which would end the mention). Punctuation and a space go in as they are.
             if (/^[\p{L}\p{N}]$/u.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && !composing.current) {
               const el = ed.current!, sel = selectionOffsets(el)
               const m = sel && sel[0] === sel[1] ? /(?:^|[^\w@.])@([0-9a-f]{8})$/.exec(fromDom(el).slice(0, sel[0])) : null

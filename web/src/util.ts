@@ -22,7 +22,7 @@ export const marked = new Marked(
 )
 
 // @7ef1aff9, an @ and a session's id, names that session (as you put it in with the @ menu,
-// Mentions.tsx): a pill with its critter and name, which shows it on a click (main.tsx), as a
+// Mentions.tsx): a link with its critter and name, which shows it on a click (main.tsx), as a
 // session link does. An id that names no session stays text. The critter is a background, not an
 // <img>, so the image viewer (Lightbox.tsx) and the style of images in your messages leave it alone.
 function mention(): TokenizerAndRendererExtension {
@@ -37,7 +37,7 @@ function mention(): TokenizerAndRendererExtension {
       return { type: 'mention', raw: m[0], id: m[1], title: s.title, icon: critterUrl(s.look) }
     },
     renderer(token) {
-      return `<a class="session-link session-pill" href="#" data-session="${token.id}"><span class="session-pill-critter" style="background-image: url('${token.icon}')"></span><span class="session-pill-name">${escapeHtml(token.title)}</span></a>`
+      return `<a class="session-link critter" href="#" data-session="${token.id}">${critterSpan(token.icon)}${escapeHtml(token.title)}</a>`
     },
   }
 }
@@ -72,13 +72,15 @@ function urlCode({ text }: { text: string }): string | false {
 // [title](session:<id>) names another session; a click shows it (main.tsx). DOMPurify
 // drops a session: href, so the id goes in a data attribute. With no title ([](session:<id>))
 // the link says the session's name; with a title that is not its name, a tip says the name.
+// A link to a session that this machine knows has its critter before the name, as an @ mention has.
+const critterSpan = (url: string) => `<span class="session-link-critter" style="background-image: url('${url}')"></span>`
 function sessionLink(href: string, html: string): string | false {
   const id = /^session:([\w.-]+)$/.exec(href)?.[1]
   if (!id) return false
   const s = state.sessions.find((x) => localId(x.id) === id) ?? (id.length >= 6 ? state.sessions.find((x) => localId(x.id).startsWith(id)) : undefined)
   const said = html.replace(/<[^>]*>/g, '').trim()
   const tip = s && said && said !== s.title ? ` data-tip="${escapeHtml(s.title).replace(/"/g, '&quot;')}"` : ''
-  return `<a class="session-link" href="#" data-session="${id}"${tip}>${said ? html : escapeHtml(s?.title ?? id)}</a>`
+  return `<a class="session-link${s ? ' critter' : ''}" href="#" data-session="${id}"${tip}>${s ? critterSpan(critterUrl(s.look)) : ''}${said ? html : escapeHtml(s?.title ?? id)}</a>`
 }
 
 // So is a web URL in a code block: in the text between the highlighter's tags, up to a
@@ -140,7 +142,10 @@ export function renderMd(md: string): string {
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const textMarked = new Marked(
   markedHighlight({ emptyLangClass: 'hljs', langPrefix: 'hljs language-', highlight: (code, lang) => linkUrls(highlight(code, lang)) }),
-  { gfm: true, breaks: false, renderer: { html: ({ text }) => escapeHtml(text), codespan: urlCode }, extensions: [highlightMark(), mention()] },
+  {
+    gfm: true, breaks: false, extensions: [highlightMark(), mention()],
+    renderer: { html: ({ text }) => escapeHtml(text), codespan: urlCode, link(token) { return sessionLink(token.href, this.parser.parseInline(token.tokens)) } },
+  },
 )
 export function renderText(md: string): string {
   return served(DOMPurify.sanitize(textMarked.parse(md, { async: false }) as string))

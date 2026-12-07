@@ -2019,12 +2019,11 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .mention-title { font-size: 13px; }
 .mention-sub { font-size: 11px; color: var(--muted); }
 .mention-id { flex: none; font-size: 10.5px; color: var(--muted); }
-/* An @ mention in a message (util.ts): a pill with the session's critter and name. */
-.md a.session-link.session-pill { display: inline-flex; align-items: baseline; gap: 4px; margin: -4px 1px 0; padding: 1px 5px 1px 4px; max-width: min(260px, 60%); border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); text-decoration: none; font-size: .92em; line-height: 18px; white-space: nowrap; vertical-align: baseline; }
-.md a.session-link.session-pill:hover { border-color: var(--accent); }
-/* The name takes the pill's baseline (it lines up with the text around it), and the critter sits in the middle. */
-.session-pill-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.session-pill-critter { flex: none; align-self: center; width: 18px; height: 18px; background: no-repeat center / 18px 18px; }
+/* A link to a session in a message (util.ts): its critter before the name, in the line's text. The
+   critter marks it as a session, so it has no underline until the pointer is on it: then a web link's. */
+.md a.session-link.critter { text-decoration: none; }
+.md a.session-link.critter:hover { text-decoration: underline; }
+.session-link-critter { display: inline-block; width: 16px; height: 16px; margin-right: 3px; vertical-align: middle; position: relative; top: -1px; background: no-repeat center / 16px 16px; }
 /* The tabs and results at the left; on a wide screen with a mouse, the preview of the result marked
    at the right (Palette.tsx: PalPreview). Its line is on one side, so it has no rounded corners. */
 .pal-split { flex: 1; min-height: 0; display: flex; }

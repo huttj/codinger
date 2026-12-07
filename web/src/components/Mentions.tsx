@@ -1,6 +1,7 @@
 // The @ menu of a text field (Inputs.tsx): an @ at the start of a word lists the sessions, and
 // what you type after it, spaces too, narrows the list (each word by name or folder, or an id). Up
-// and down mark one, Enter or Tab puts "@<its id>" in the text, and Escape or the right arrow
+// and down mark one, Enter or Tab puts "[<its name>](session:<its id>)" in the text (an old message
+// can have "@<its id>", which shows the same), and Escape or the right arrow
 // closes the menu; it closes by itself when nothing matches. The field shows the id as a pill
 // with the session's critter and name (mdlive.ts: mention). The sessions are those of the field's
 // machine, since an id names a session on one machine; archived ones come last.
@@ -14,6 +15,9 @@ import { Mascot } from './Mascot.tsx'
 import { baseName } from './FileView.tsx'
 
 const MAX = 8
+
+// What the menu puts in the text for a session. Brackets in the name would end the link text.
+export const mentionText = (s: SessionMeta) => `[${s.title.replace(/\[/g, '(').replace(/\]/g, ')').trim() || localId(s.id)}](session:${localId(s.id)})`
 
 // The sessions for what follows the @: a name that starts with it, then a word in the name that
 // does, then a name or folder that has it, then an id that starts with it. The most recent first in each.
