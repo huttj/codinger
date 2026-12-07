@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
 import type { ImageRef, PermissionMode, SessionMeta } from '../../../shared/types.ts'
 import { api, currentMachine, currentWorkspace, folderWorkspace, globalId, localId, LOCAL, machineList, machineOf, select, setComposer, state, workspaces } from '../store.ts'
@@ -115,6 +115,31 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   }, [machine])
   const installed = providers.filter((p) => p.installed)
 
+  // The dialog fits in the window: the first message gets shorter and scrolls inside, down to its
+  // minimum height. Only below that does the backdrop scroll the whole dialog. A CSS clamp on the
+  // dialog would clip the menus of the pickers, which go below their fields.
+  const form = useRef<HTMLFormElement>(null)
+  const cap = useRef(Infinity)
+  useLayoutEffect(() => {
+    const f = form.current, back = f?.parentElement, ed = first.current?.querySelector<HTMLElement>('.ri-edit')
+    if (!f || !back || !ed) return
+    // Its CSS max-height, read before fit sets one on the element.
+    if (ed.style.maxHeight === '') cap.current = parseFloat(getComputedStyle(ed).maxHeight) || Infinity
+    const fit = () => {
+      const cs = getComputedStyle(back)
+      const room = back.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
+      // Its own height without the clamp: the content (scrollHeight) and its borders, at most the CSS max-height.
+      const natural = Math.min(ed.scrollHeight + ed.offsetHeight - ed.clientHeight, cap.current)
+      const fits = room - (f.offsetHeight - ed.offsetHeight)
+      // Below its min-height (minRows), CSS keeps the min-height and the backdrop scrolls.
+      ed.style.maxHeight = fits < natural ? `${Math.floor(fits)}px` : ''
+    }
+    const ro = new ResizeObserver(fit)
+    ro.observe(back)
+    for (const c of f.children) ro.observe(c)
+    return () => ro.disconnect()
+  })
+
 
   const create = async () => {
     setBusy(true); setErr(null)
@@ -132,8 +157,8 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   }
 
   return (
-    <div className="modal-back top" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <form className="modal wide" onSubmit={(e) => { e.preventDefault(); void create() }}>
+    <div className="modal-back top scroll" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <form ref={form} className="modal wide" onSubmit={(e) => { e.preventDefault(); void create() }}>
         <h2>New session</h2>
         {machineList().length > 1 && (
           <label>Machine

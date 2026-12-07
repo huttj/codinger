@@ -1238,6 +1238,8 @@ mark.hl-purple { --hl: #8e4ec6; }
    list) sits near the top instead (.top), so it grows downward and does not jump. */
 .modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); display: flex; align-items: center; justify-content: center; padding: 4vh 0; z-index: 30; }
 .modal-back.top { align-items: flex-start; padding-top: 10vh; }
+/* A dialog taller than the window (New session): the backdrop scrolls it, and the page under it does not scroll. */
+.modal-back.scroll { overflow-y: auto; overscroll-behavior: contain; }
 .modal { background: var(--bg); border-radius: 12px; padding: 18px 20px; width: min(520px, 92vw); display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
 .modal.wide { width: min(720px, 94vw); }
 .modal .field { display: flex; flex-direction: column; gap: 3px; font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); }
