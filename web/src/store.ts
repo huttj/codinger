@@ -141,8 +141,9 @@ export const state = {
   events: {},
   streaming: {},
   selected: saved('codinger.selected', ''),
-  drafts: saved('codinger.drafts', {}),
-  composer: saved('codinger.composer', {}),
+  // .v2: see sharedKey below; the first load after the change reads the old key.
+  drafts: saved('codinger.drafts.v2', null) ?? saved('codinger.drafts', {}),
+  composer: saved('codinger.composer.v2', null) ?? saved('codinger.composer', {}),
   focus: null,
   showArchived: false,
   sideOpen: false,
@@ -291,6 +292,73 @@ export function setPanel(sid: string, p: Partial<Panel>) {
   state.panels = { ...state.panels, [sid]: next }
 }
 
+// Drafts and composers: all of this page's tabs share one copy in localStorage. A tab that wrote its
+// whole copy deleted the drafts that the other tabs made since it loaded, and a reload (each restart)
+// then read that copy. So each tab keeps, for each session, the JSON it last read or wrote (lastSync),
+// and merges three ways with the copy in localStorage: a session that only this tab changed goes in,
+// a session that only another tab changed comes in, and a session that both changed merges draft by
+// draft (a draft this tab removed, for example a sent one, stays removed).
+// The keys end in .v2 because a tab that loaded older code writes its whole copy to the old keys on
+// each change of any kind, and this tab then took that stale copy from the storage event and deleted
+// the text and the images that you typed in it. Tabs with older code keep the old keys to themselves.
+type Shared = 'drafts' | 'composer'
+const sharedKey: Record<Shared, string> = { drafts: 'codinger.drafts.v2', composer: 'codinger.composer.v2' }
+// An empty list or composer is no entry, so it equals a session with nothing.
+const enc = (v: unknown): string | undefined => {
+  if (v == null) return undefined
+  if (Array.isArray(v)) return v.length ? JSON.stringify(v) : undefined
+  const c = v as Composer
+  return c.text || c.images?.length ? JSON.stringify(v) : undefined
+}
+const lastSync: Record<Shared, Record<string, string>> = { drafts: {}, composer: {} }
+for (const k of ['drafts', 'composer'] as const) for (const [sid, v] of Object.entries(state[k])) { const s = enc(v); if (s) lastSync[k][sid] = s }
+function mergeDrafts(base: string | undefined, mine: string | undefined, theirs: string | undefined): string | undefined {
+  const list = (s?: string): Draft[] => s ? JSON.parse(s) : []
+  const b = new Map(list(base).map((d) => [d.id, JSON.stringify(d)])), m = list(mine)
+  const out = list(theirs).filter((d) => !b.has(d.id) || m.some((x) => x.id === d.id))
+  for (const d of m) {
+    if (b.get(d.id) === JSON.stringify(d)) continue
+    const i = out.findIndex((x) => x.id === d.id)
+    if (i >= 0) out[i] = d; else out.push(d)
+  }
+  return enc(out)
+}
+// theirs: the copy in localStorage, changed in place. Returns what changed.
+function reconcile(k: Shared, theirs: Record<string, unknown>) {
+  const mine = state[k] as Record<string, unknown>, base = lastSync[k]
+  let mineChanged = false, theirsChanged = false
+  for (const sid of new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(base)])) {
+    const b = base[sid], m = enc(mine[sid]), t = enc(theirs[sid])
+    const r = m === b ? t : t === b ? m : k === 'drafts' ? mergeDrafts(b, m, t) : m
+    if (r !== m) { mineChanged = true; if (r) mine[sid] = JSON.parse(r); else delete mine[sid] }
+    if (r !== t) { theirsChanged = true; if (r) theirs[sid] = JSON.parse(r); else delete theirs[sid] }
+    if (r) base[sid] = r; else delete base[sid]
+  }
+  return { mineChanged, theirsChanged }
+}
+function persistShared(k: Shared) {
+  const mine = state[k] as Record<string, unknown>
+  if (Object.keys(mine).every((sid) => enc(mine[sid]) === lastSync[k][sid]) && Object.keys(lastSync[k]).every((sid) => sid in mine)) return
+  const theirs = saved<Record<string, unknown>>(sharedKey[k], {})
+  const before = { ...lastSync[k] }
+  const r = reconcile(k, theirs)
+  // A write that fails (the storage is full) must not count as written: else the next write of
+  // another tab, which does not have this change, looks newer and deletes it here.
+  if (r.theirsChanged) try { localStorage.setItem(sharedKey[k], JSON.stringify(theirs)) } catch { lastSync[k] = before }
+  if (r.mineChanged) queueMicrotask(changed)
+}
+// Another tab wrote: take its changes now, so a draft it sent or a rewind cut does not come back.
+addEventListener('storage', (e) => {
+  const k = (Object.keys(sharedKey) as Shared[]).find((x) => sharedKey[x] === e.key)
+  if (!k) return
+  let theirs: Record<string, unknown>
+  try { theirs = JSON.parse(e.newValue ?? '{}') ?? {} } catch { return }
+  const before = { ...lastSync[k] }
+  const r = reconcile(k, theirs)
+  if (r.theirsChanged) try { localStorage.setItem(sharedKey[k], JSON.stringify(theirs)) } catch { lastSync[k] = before }
+  if (r.mineChanged) changed()
+})
+
 let version = 0
 const listeners = new Set<() => void>()
 let persistTimer = 0
@@ -303,8 +371,8 @@ export function changed() {
   for (const l of listeners) l()
   clearTimeout(persistTimer)
   persistTimer = window.setTimeout(() => {
-    localStorage.setItem('codinger.drafts', JSON.stringify(state.drafts))
-    localStorage.setItem('codinger.composer', JSON.stringify(state.composer))
+    persistShared('drafts')
+    persistShared('composer')
     localStorage.setItem('codinger.selected', JSON.stringify(state.selected))
     localStorage.setItem('codinger.showSteps', JSON.stringify(state.showSteps))
     localStorage.setItem('codinger.touchPick', JSON.stringify(state.touchPick))
