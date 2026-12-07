@@ -1183,9 +1183,10 @@ h1.rename { cursor: text; border-radius: 5px; } h1.rename:hover { background: rg
 .mail-pop .inbox-on { white-space: normal; }
 .mail-pop.held .inbox-on { color: var(--warn); }
 .mail-pop .mail-text { max-height: 40vh; margin-top: 4px; }
-.composer-row { display: flex; gap: 8px; align-items: flex-end; }
+/* When the field would get narrower than 240px beside Stop and Send, the buttons go to a line of their own, under it at the right. */
+.composer-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: flex-end; }
 /* A long attachment name must not keep the field wide and push Stop and Send off the screen. */
-.composer-row .rich-input { min-width: 0; }
+.composer-row .rich-input { flex: 1 1 240px; min-width: 0; }
 .composer-row > button { flex: none; }
 .slash-menu { position: absolute; width: calc(min(820px, 100% - 40px) - 80px); max-height: 320px; overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .15); padding: 4px; z-index: 10; }
 .slash-menu button, .dir-menu button { display: flex; width: 100%; text-align: left; border: none; background: none; border-radius: 6px; gap: 12px; align-items: baseline; padding: 5px 8px; }
