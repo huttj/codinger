@@ -1709,12 +1709,12 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .publish-btn.none .icon { color: var(--muted); }
 .publish-there { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .publish-there a { display: inline-flex; align-items: center; gap: 3px; }
-.publish-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); text-align: left; }
+.publish-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 380px; max-width: calc(100vw - 16px); display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); text-align: left; }
 .publish-pop label { display: flex; flex-direction: column; gap: 4px; font-size: calc(12.5px * var(--fs, 1)); }
 .publish-pop label.check { flex-direction: row; align-items: center; gap: 6px; }
 .publish-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .publish-foot button { white-space: nowrap; }
-.publish-foot .muted { flex: 1; }
+.publish-foot .muted { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .small { font-size: calc(12px * var(--fs, 1)); }
 .prolifica-conn { display: inline-flex; align-items: center; gap: 4px; font-size: calc(12.5px * var(--fs, 1)); }
 .side-artifacts.on { color: var(--accent); }
