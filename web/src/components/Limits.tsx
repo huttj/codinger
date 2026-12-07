@@ -134,17 +134,16 @@ function Face({ u, plans, view }: { u: Usage; plans: Plan[]; view: View }) {
   if (view === 'week' || view === 'five') {
     const each = plans.map((p) => ({ p, x: view === 'five' ? p.five : p.week ?? p.month })).filter((e) => e.x != null)
     if (!each.length) return <span>{view === 'five' ? '5h' : '7d'} –</span>
-    // One agent: one span, so the space after "7d" is the same as in the other views.
-    if (!many) return <><span className={level(each[0].x!)}>{view === 'five' ? '5h' : '7d'} {pct(each[0].x!)}</span>{hotPart}</>
     return <>
-      <span>{view === 'five' ? '5h' : '7d'}</span>
+      <span>{view === 'five' ? '5h' : '7d'}</span><span className="usage-dot">·</span>
       {each.map(({ p, x }) => <span key={p.id} className={`usage-each ${level(x!)}`}>{many && <AgentLogo id={p.id} size={10} />}{pct(x!)}</span>)}
       {hotPart}
     </>
   }
   const d = view === 'plan-week' ? plansDollars(plans) : plans.some((p) => p.id === 'claude') ? dollars(u, view === 'usd-five' ? 'fiveHour' : 'sevenDay') : null
   return <>
-    <span className={d ? level(d.used / d.whole) : ''}>{view === 'usd-five' ? '5h' : '7d'} {d ? `${money(d.used)} / ${money(d.whole)}` : '$ –'}</span>
+    <span>{view === 'usd-five' ? '5h' : '7d'}</span><span className="usage-dot">·</span>
+    <span className={d ? level(d.used / d.whole) : ''}>{d ? `${money(d.used)} / ${money(d.whole)}` : '$ –'}</span>
     {hotPart}
   </>
 }
