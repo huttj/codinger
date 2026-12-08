@@ -30,6 +30,15 @@ const watch = (el: SVGSVGElement | null) => {
   return () => seen?.unobserve(el)
 }
 
+// All critters keep still while the window is not in focus (unfocused, styles.css). A focus in an
+// artifact's frame blurs the window too, but the document still has the focus: so check after the blur.
+if (typeof window !== 'undefined') {
+  const sync = () => document.documentElement.classList.toggle('unfocused', !document.hasFocus())
+  window.addEventListener('focus', sync)
+  window.addEventListener('blur', () => setTimeout(sync))
+  sync()
+}
+
 export function Mascot({ status, fatigue, size = 28, title, look = {}, body, alert, child, review, starred }: Props) {
   // Looks saved before 'teal' became the default may still say 'classic'.
   // The ids of the critter's shape and of the aura drawn from it: one each per critter on the page.

@@ -376,12 +376,14 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 
 /* ---- mascot ---- */
 .mascot { flex: none; overflow: visible; }
-.mascot .m-aura { transform-box: fill-box; transform-origin: center; animation: aura 2.4s ease-in-out infinite; }
+/* The critters move in steps, as pixel art does: Chrome draws an SVG again only when a step changes it, not at each
+   frame. All of them stop while the window is not in focus (unfocused, Mascot.tsx) and while they are out of view (off). */
+.mascot .m-aura { transform-box: fill-box; transform-origin: center; animation: aura 2.4s steps(6) infinite; }
 @keyframes aura { 0%, 100% { opacity: .75; transform: scale(1); } 50% { opacity: 1; transform: scale(1.08); } }
 .calm .mascot, .calm .mascot * { animation: none !important; }
-.mascot.off, .mascot.off * { animation-play-state: paused !important; }
+.mascot.off, .mascot.off *, .unfocused .mascot, .unfocused .mascot * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) { .mascot, .mascot * { animation: none !important; } }
-.mascot.st-working .m-body { animation: bob .5s ease-in-out infinite alternate; }
+.mascot.st-working .m-body { animation: bob .5s steps(2, jump-none) infinite alternate; }
 .mascot.st-working .m-leg.a { animation: step .25s steps(1) infinite; }
 .mascot.st-working .m-leg.b { animation: step .25s steps(1) infinite reverse; }
 .mascot.st-working .m-arm-l, .mascot.st-working .m-arm-r { animation: bob .3s steps(2) infinite alternate; }
@@ -390,10 +392,12 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .mascot.st-new .m-body { opacity: .85; }
 .mascot.spent:not(.st-working) .m-body { transform: translateY(1px); }
 .mascot .m-badge { animation: pop .3s ease-out; transform-box: fill-box; transform-origin: center; }
-.mascot.st-permission .m-badge, .mascot.st-asking .m-badge { animation: pulse 1.4s ease-in-out infinite; }
-.mascot .m-sweat { animation: drip 1.6s ease-in infinite; }
-.mascot .m-z { animation: float 2.4s ease-in-out infinite; }
-.mascot .m-spin { transform-box: fill-box; transform-origin: center; animation: spin-x .5s linear infinite; }
+/* A "?" pulses three times when it comes; a "!" (the agent waits for a permission) pulses until you answer. */
+.mascot.st-asking .m-badge { animation: pulse 1.4s steps(3) 3; }
+.mascot.st-permission .m-badge { animation: pulse 1.4s steps(3) infinite; }
+.mascot .m-sweat { animation: drip 1.6s steps(3) infinite; }
+.mascot .m-z { animation: float 2.4s steps(4) infinite; }
+.mascot .m-spin { transform-box: fill-box; transform-origin: center; animation: spin-x .5s steps(4) infinite; }
 .mascot.st-idle .m-spin, .mascot.st-waiting .m-spin, .mascot.st-new .m-spin { animation-duration: 2.5s; }
 @keyframes spin-x { 0% { transform: scaleX(1); } 50% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
 @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-1px); } }
