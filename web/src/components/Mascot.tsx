@@ -20,6 +20,16 @@ const LAYERS = ['face', 'hair', 'neck', 'eyewear', 'hat', 'held'] as const
 
 const SHOE = '#ff2a2a'
 
+// A critter's animations run only while it is in view: each one that runs makes the browser draw the
+// page again at each frame, and a long sidebar has many critters out of view (off: paused, styles.css).
+let seen: IntersectionObserver | null = null
+const watch = (el: SVGSVGElement | null) => {
+  if (!el || typeof IntersectionObserver === 'undefined') return
+  seen ??= new IntersectionObserver((list) => { for (const x of list) x.target.classList.toggle('off', !x.isIntersecting) })
+  seen.observe(el)
+  return () => seen?.unobserve(el)
+}
+
 export function Mascot({ status, fatigue, size = 28, title, look = {}, body, alert, child, review, starred }: Props) {
   // Looks saved before 'teal' became the default may still say 'classic'.
   // The ids of the critter's shape and of the aura drawn from it: one each per critter on the page.
@@ -33,9 +43,9 @@ export function Mascot({ status, fatigue, size = 28, title, look = {}, body, ale
   const parts = LAYERS.map((slot) => ({ slot, ...partsOf(look[slot] ? (DRAWINGS[slot] as Record<string, any>)[look[slot]!] : undefined) }))
   return (
     <svg
-      className={`mascot st-${status}${tired ? ' tired' : ''}${spent ? ' spent' : ''}`}
+      ref={watch} className={`mascot st-${status}${tired ? ' tired' : ''}${spent ? ' spent' : ''}`}
       width={size} height={size * 20 / 18} viewBox="0 -6 18 20" shapeRendering="crispEdges"
-      style={{ filter: `saturate(${1 - fatigue * 0.55})` }}
+      style={fatigue > 0 ? { filter: `saturate(${1 - fatigue * 0.55})` } : undefined}
       role="img" aria-label={title ?? status}
     >
       {title && <title>{title}</title>}
