@@ -703,6 +703,10 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .head-sub .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; min-width: 0; }
 .head-sub > .status-pill, .head-sub > .head-model, .head-sub > .head-effort { flex: none; }
 /* In a narrow head the items after the status shrink with an ellipsis instead of going under the gauges. */
+/* The folder's monospace letters look higher than the text after them: the rest of the line sits
+   1px lower, and in it the brain icon and the @ of the id 1px higher again. */
+.head-sub > :not(.path) { position: relative; top: 1px; }
+.head-sub .head-effort .icon, .head-sub .head-at { position: relative; top: -1px; }
 .head-sub > :not(.mono):not(.status-pill):not(.head-model):not(.head-effort) { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .head-side { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .head-actions { display: flex; gap: 6px; align-items: center; }

@@ -104,7 +104,7 @@ function IdChip({ m }: { m: SessionMeta }) {
   const [copied, setCopied] = useState(false)
   const id = `@${localId(m.id)}`
   const copy = () => { void navigator.clipboard.writeText(id); setCopied(true); setTimeout(() => setCopied(false), 1200) }
-  return <button className="link mono head-id" title={`Codinger session ${id}\n${m.provider ? PROVIDER_NAMES[m.provider].cli : `Claude Code: name codinger-${localId(m.id)},`} session ${m.claudeSessionId}\nClick to copy ${id}`} onClick={copy}>{copied ? 'copied' : `\u200E${id}\u200E`}</button>
+  return <button className="link mono head-id" title={`Codinger session ${id}\n${m.provider ? PROVIDER_NAMES[m.provider].cli : `Claude Code: name codinger-${localId(m.id)},`} session ${m.claudeSessionId}\nClick to copy ${id}`} onClick={copy}>{copied ? 'copied' : <>{'\u200E'}<span className="head-at">@</span>{localId(m.id) + '\u200E'}</>}</button>
 }
 
 // How hard it thinks, after its id. A menu where the agent takes a new level mid-chat (Codex,
