@@ -55,8 +55,8 @@ export function openFile(sid: string, p: string, changes = false, group?: string
   changed()
 }
 
-// A document to read (markdown): from a message, it opens in the large space.
-export const isDoc = (p: string) => /\.(md|markdown|mdx)(:\d+){0,2}$/i.test(p.trim())
+// A document to read (markdown, PDF, HTML): from a message, it opens in the large space.
+export const isDoc = (p: string) => /\.(md|markdown|mdx|pdf|html?)(:\d+){0,2}$/i.test(p.trim())
 
 async function getJson<T>(url: string): Promise<T> {
   const r = await fetch(url)

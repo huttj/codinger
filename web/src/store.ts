@@ -373,6 +373,13 @@ let persistTimer = 0
 // Changes the server makes (quietly), not you: the address changes in place for them (url.ts).
 export let quiet = 0
 export function quietly(fn: () => void) { quiet++; try { fn() } finally { quiet-- } }
+
+// You are typing: you pressed a key in a text field in the last 15 seconds, and the caret is still
+// in one. Then a page that an agent shows does not move the panes (SessionView.tsx).
+let typedAt = 0
+const editable = (el: EventTarget | Element | null) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable)
+document.addEventListener('keydown', (e) => { if (editable(e.target)) typedAt = Date.now() }, true)
+export const typing = () => Date.now() - typedAt < 15_000 && editable(document.activeElement)
 export const onChanged = (l: () => void) => { listeners.add(l) }
 export function changed() {
   version++

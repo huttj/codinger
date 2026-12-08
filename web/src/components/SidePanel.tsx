@@ -3,14 +3,15 @@
 // wide: it takes the conversation's place too, because you asked or because the two do not fit
 // side by side (auto). swap: it takes the large space, and the conversation the column at the side. A tab you opened stays mounted, so it keeps its place when you come back.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { type PanelTab } from '../store.ts'
 import { useItems } from '../items.ts'
 import { ArtifactIcon, ArtifactPane, NarrowIcon, WideIcon } from './Artifacts.tsx'
 import { AttentionPanel, ItemCount } from './AttentionPanel.tsx'
 import { FileBrowser } from './FileBrowser.tsx'
 import { useReview } from './Review.tsx'
-import { FolderIcon, PanelIcon, SwapIcon, XIcon } from './Icons.tsx'
+import { FolderIcon, PanelIcon } from './Icons.tsx'
+import { dragToSide } from '../sideDrag.ts'
 import type { SessionMeta } from '../../../shared/types.ts'
 
 const LABEL: Record<PanelTab, string> = { preview: 'Artifacts', files: 'Files', items: 'Issues' }
@@ -25,18 +26,25 @@ export function SidePanel({ m, tab, tabs, width, full, wide, auto, swap, onTab, 
   if (!seen.has(tab)) setSeen(new Set([...seen, tab]))
   const waiting = useItems(m.id).filter((i) => i.status === 'open')
   const left = useReview(m).n.left
+  // A drag on the tab row moves the panel to the other side of the conversation (sideDrag.ts):
+  // a release past the middle swaps them. Hide it with a click on the splitter, on the panel
+  // button in the session's head, or on the tab that shows.
+  const aside = useRef<HTMLElement>(null)
+  const grab = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (wide) return
+    const body = aside.current?.parentElement
+    dragToSide(e, { col: aside.current, other: body?.querySelector<HTMLElement>(':scope > .session-main') ?? null, split: body?.querySelector<HTMLElement>(':scope > .splitter'), right: !swap, swap: onSwap })
+  }
   return (
-    <aside className={`side-panel${wide ? ' wide' : ''}`} style={wide || swap ? undefined : { width }} data-pid="side-panel">
-      <div className="panel-tabs" role="tablist">
+    <aside ref={aside} className={`side-panel${wide ? ' wide' : ''}`} style={wide || swap ? undefined : { width }} data-pid="side-panel">
+      <div className="panel-tabs" role="tablist" onPointerDown={grab}>
         {tabs.map((t) => (
           <button key={t} role="tab" aria-selected={t === tab} className={`panel-tab${t === tab ? ' on' : ''}`} data-pid={`panel-tab-${t}`} onClick={() => onTab(t)}>
             {ICON[t]}<span>{LABEL[t]}</span>{t === 'items' && waiting.length > 0 && <ItemCount items={waiting} />}{t === 'files' && left > 0 && <span className="count rv-count">{left}</span>}
           </button>
         ))}
         <span className="grow" />
-        {!auto && !wide && <button className={`icon-btn${swap ? ' on' : ''}`} data-pid="panel-swap" aria-pressed={swap} data-tip={swap ? 'Put the conversation back in the middle' : 'Put this in the middle, and the conversation at the side'} onClick={onSwap}><SwapIcon size={14} /></button>}
         {!auto && <button className="icon-btn" data-tip={wide ? 'Show the conversation' : 'Use the full width'} onClick={onWide}>{wide ? <NarrowIcon size={14} /> : <WideIcon size={14} />}</button>}
-        <button className="icon-btn" data-tip="Hide" onClick={onHide}><XIcon size={13} /></button>
       </div>
       {tabs.filter((t) => seen.has(t)).map((t) => (
         <div key={t} className="panel-body" hidden={t !== tab}>

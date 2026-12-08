@@ -5,7 +5,7 @@ import { useProviders } from '../providers.ts'
 import type { Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
-import { api, changed, closeSession, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useStore, deselect, globalId, machineOf, labelOf, localId, quietly, panelOf, setPanel, type PanelTab } from '../store.ts'
+import { api, changed, closeSession, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useStore, deselect, globalId, machineOf, labelOf, localId, quietly, panelOf, setPanel, setPanelLarge, typing, type PanelTab } from '../store.ts'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { dragToGroup } from './Sidebar.tsx'
@@ -672,7 +672,13 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
   // the conversation. The strip in its place shows it again.
   const hideSide = () => { if (swap) setPanel(id, { wide: true }); else setPanel(id, { tab: null }); changed() }
   const shownAt = st.preview[id]?.at
-  useEffect(() => { if (shownAt && Date.now() - shownAt < 5000 && panelOf(id).tab !== 'preview') quietly(() => { setPanel(id, { tab: 'preview' }); changed() }) }, [shownAt])
+  // A page that the agent shows takes the large space, unless you are typing: then only its tab opens.
+  useEffect(() => {
+    if (!shownAt || Date.now() - shownAt >= 5000) return
+    const p = panelOf(id)
+    if (!typing() && !(p.tab === 'preview' && (p.swap || p.wide))) quietly(() => { setPanelLarge(id, 'preview'); changed() })
+    else if (p.tab !== 'preview') quietly(() => { setPanel(id, { tab: 'preview' }); changed() })
+  }, [shownAt])
   if (!m) return <div className="empty">No such session.</div>
   const open = items.filter((i) => i.status === 'open')
   return (
