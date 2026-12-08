@@ -1753,8 +1753,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-row:hover { background: rgba(127, 127, 127, .1); }
 .artifact-row.active { background: var(--accent-soft); }
 .artifact-title { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
-/* The newest version, after the title: a light pill. */
-.artifact-vpill { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: rgba(127, 127, 127, .14); color: var(--muted); font-weight: 500; font-size: calc(11px * var(--fs, 1)); line-height: 1.35; vertical-align: 1px; font-variant-numeric: tabular-nums; }
+/* The newest version, after the title: light gray text. */
+.artifact-vpill { margin-left: 6px; color: var(--muted); opacity: .8; font-weight: 500; font-size: calc(11.5px * var(--fs, 1)); font-variant-numeric: tabular-nums; }
 .artifact-row-pub { display: inline-flex; align-items: center; gap: 3px; vertical-align: bottom; }
 .artifact-row-pub .icon { position: relative; top: -0.5px; }
 .artifact-row .err { color: var(--bad); }
@@ -1947,7 +1947,7 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   .artifacts-view.picked .artifacts-list, .artifacts-view:not(.picked) .artifact-detail { display: none; }
   /* The full width is for the desktop. */
   .artifacts-view:not(.picked) .artifacts-list { display: flex; }
-  .artifact-detail-actions .artifact-desk, .artifact-detail-actions .artifact-sep { display: none; }
+  .artifact-detail-actions .artifact-sep { display: none; }
   /* One line, 48px high, so its middle lines up with the button that shows the sidebar: back, the title, the menu. */
   .artifact-detail-head { flex: none; flex-wrap: wrap; align-items: center; gap: 0 4px; min-height: 48px; padding: 4px 8px 4px 42px; }
   .artifact-back, .artifact-more { display: inline-flex; padding: 6px; }

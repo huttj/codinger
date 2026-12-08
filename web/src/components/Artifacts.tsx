@@ -483,7 +483,8 @@ export function ArtifactsView() {
       <div className="artifacts-list" style={{ width: listW }}>
         <div className="artifacts-head">
           <h1>Artifacts</h1>
-          <button className="icon-btn" data-tip="Back to the session" onClick={() => { state.page = null; changed() }}><XIcon size={14} /></button>
+          {/* Hides the list (the strip in its place shows it again). On a phone the list is the whole page: back to the session. */}
+          <button className="icon-btn" data-tip="Hide the list" onClick={() => { if (matchMedia('(max-width: 720px)').matches) { state.page = null; changed() } else setFull(true) }}><XIcon size={14} /></button>
         </div>
         {st.prolifica && (
           <div className="artifacts-conn muted small">
@@ -536,11 +537,9 @@ export function ArtifactsView() {
             <h2 className="artifact-more-title">{a.title}</h2>
             {a.description && <p className="muted artifact-more-desc">{a.description}</p>}
             <span className="artifact-detail-actions">
-              <button className="icon-btn artifact-desk" data-tip={full ? 'Show the list' : 'Hide the list'} onClick={() => setFull(!full)}>{full ? <NarrowIcon size={14} /> : <WideIcon size={14} />}</button>
-              {tab && <a className="icon-btn" data-tip="Open in a new tab" href={tab} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>}
-              <span className="artifact-sep" />
               <VersionPicker a={a} v={v} onPick={setV} />
               <PublishControl key={a.name} a={a} v={v} />
+              {tab && <a className="icon-btn" data-tip="Open in a new tab" href={tab} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>}
             </span>
           </div>
           {info && (
