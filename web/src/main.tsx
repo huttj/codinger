@@ -36,7 +36,7 @@ function App() {
 
   // The tab counts and names only the workspace on view.
   const ws = currentWorkspace()
-  useFavicon(st.sessions.filter((s) => wsOf(s) === ws.id), st.settings.appearance)
+  useFavicon(st.sessions.filter((s) => wsOf(s) === ws.id), sel, st.settings.appearance)
   // The tab names what is on view: the artifact on the Artifacts page (as ArtifactsView picks
   // it), else the open session; with nothing open, the workspace.
   const inWs = st.page === 'artifacts' ? st.artifacts.filter((x) => artifactIn(x)) : []

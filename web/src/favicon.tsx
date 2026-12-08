@@ -1,7 +1,7 @@
-// The tab's icon is the critter of the session that was active last, in its
-// look and pose, bobbing while it works. A red number counts the sessions that
-// wait on you (questions or permission). With no sessions it
-// is a critter in the accent colour.
+// The tab's icon is the critter of the open session (else of the session that
+// was active last), in its look and pose, bobbing while it works. A red number
+// counts the sessions that wait on you (questions or permission). With no
+// sessions it is a critter in the accent colour.
 
 import { useEffect } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -30,9 +30,10 @@ function icon(props: React.ComponentProps<typeof Mascot>, count: number, up: boo
   return 'data:image/svg+xml,' + encodeURIComponent(svg)
 }
 
-export function useFavicon(sessions: SessionMeta[], appearance: Appearance | undefined) {
+export function useFavicon(sessions: SessionMeta[], open: SessionMeta | undefined, appearance: Appearance | undefined) {
   const live = sessions.filter((s) => !s.archived)
-  const last = live.filter((s) => s.started).sort((a, b) => b.lastActivity - a.lastActivity)[0]
+  // The tab names the open session, so its icon shows the same critter.
+  const last = open ?? live.filter((s) => s.started).sort((a, b) => b.lastActivity - a.lastActivity)[0]
   // Workers only: a machine that runs an older Codinger can still list its lead agent, which does not show.
   const count = live.filter((s) => s.kind === 'worker' && NEEDS_YOU.includes(s.status)).length
   // The count stands in for the critter's own badge ('idle' has none).
