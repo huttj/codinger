@@ -19,7 +19,7 @@ import { confirmDialog } from './ConfirmDialog.tsx'
 import { BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, MailIcon, MoreIcon, PanelIcon, SendIcon, StarIcon, StopIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { renderInline } from '../util.ts'
 import { isReaction } from '../emoji.ts'
-import { Splitter, useWidth } from './Splitter.tsx'
+import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { cacheOf, limitLeft, minutes, money, moneyLong, ofFresh, pct, shareOf, spendOf, toggleMoney, useNow, usd } from '../cache.ts'
 import { ttlLabel } from '../../../shared/cache.ts'
 import { NotesPill } from './NotesDialog.tsx'
@@ -588,7 +588,8 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
 
 // Files dropped anywhere in the chat go to the message box: images into the text,
 // other files into the session's directory (Inputs.tsx).
-function DropZone({ m, children }: { m: SessionMeta; children(attachRef: React.RefObject<((files: File[]) => void) | null>): React.ReactNode }) {
+// width: in a swapped layout (SessionView), the conversation is the narrow column at the side.
+function DropZone({ m, width, children }: { m: SessionMeta; width?: number; children(attachRef: React.RefObject<((files: File[]) => void) | null>): React.ReactNode }) {
   const attachRef = useRef<((files: File[]) => void) | null>(null)
   const [over, setOver] = useState(false)
   const depth = useRef(0)   // dragenter and dragleave come for each child the pointer crosses
@@ -597,6 +598,7 @@ function DropZone({ m, children }: { m: SessionMeta; children(attachRef: React.R
   return (
     <div
       className="session-main"
+      style={width ? { width } : undefined}
       onDragEnter={(e) => { if (files(e)) { depth.current++; setOver(true) } }}
       onDragLeave={(e) => { if (files(e) && --depth.current <= 0) reset() }}
       onDragOver={(e) => { if (files(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
@@ -649,9 +651,12 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
     ro.observe(el)
     return () => ro.disconnect()
   }, [!!m])
-  // The panel gets narrower as the session does, down to PANEL_MIN; past that it takes the full width.
-  const fit = bodyW > 0 ? Math.min(panelW, bodyW - CONVERSATION_MIN) : panelW
-  const auto = fit < PANEL_MIN
+  // Swapped (panel.swap): the panel takes the large space and the conversation the column at the
+  // side, at the same width. The column at the side gets narrower as the session does, down to its
+  // least width; past that the panel takes the full width.
+  const swap = !!tab && !!panel.swap
+  const fit = bodyW > 0 ? Math.min(panelW, bodyW - (swap ? PANEL_MIN : CONVERSATION_MIN)) : panelW
+  const auto = fit < (swap ? CHAT_SIDE_MIN : PANEL_MIN)
   const wide = !!tab && (panel.wide || auto)
   // A tap on the tab that shows: in Files, closes the file on view; else hides the panel.
   const again = (t: PanelTab) => {
@@ -662,6 +667,10 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
     } else setTab(null)
   }
   const toggleWide = () => { setPanel(id, { wide: !panel.wide }); changed() }
+  const toggleSwap = () => { setPanel(id, { swap: !panel.swap, wide: false }); changed() }
+  // A click on the splitter hides the column at the side, as on the sidebar's: the panel, or (swapped)
+  // the conversation. The strip in its place shows it again.
+  const hideSide = () => { if (swap) setPanel(id, { wide: true }); else setPanel(id, { tab: null }); changed() }
   const shownAt = st.preview[id]?.at
   useEffect(() => { if (shownAt && Date.now() - shownAt < 5000 && panelOf(id).tab !== 'preview') quietly(() => { setPanel(id, { tab: 'preview' }); changed() }) }, [shownAt])
   if (!m) return <div className="empty">No such session.</div>
@@ -674,8 +683,8 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
       </>} end={
         <button className={`panel-toggle icon-tall${tab ? ' on' : ''}`} data-tip={tab ? 'Hide the panel' : 'Show the panel: issues, artifacts, files'} onClick={togglePanel}><PanelIcon size={15} />{open.length > 0 && <ItemCount items={open} />}</button>
       } />
-      <div ref={body} className={`session-body${wide ? ' panel-wide' : ''}`}>
-        <DropZone m={m}>
+      <div ref={body} className={`session-body${wide ? ' panel-wide' : swap ? ' panel-swap' : ''}`}>
+        <DropZone m={m} width={swap && !wide ? fit : undefined}>
           {(attachRef) => <>
             <Transcript sid={id} />
             {/* A machine that shares this session's workspace to read only (server/sharing.ts). */}
@@ -683,9 +692,12 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
           </>}
         </DropZone>
         {tab && <>
-          {!wide && <Splitter width={fit} setWidth={setPanelW} min={PANEL_MIN} max={Math.max(PANEL_MIN, bodyW - CONVERSATION_MIN)} initial={440} reverse />}
-          <SidePanel m={m} tab={tab} tabs={tabs} width={fit} full={bodyW} wide={wide} auto={auto} onTab={(t) => t === tab ? again(t) : setTab(t)} onWide={toggleWide} onHide={() => setTab(null)} />
+          {!wide && <Splitter width={fit} setWidth={setPanelW} min={swap ? CHAT_SIDE_MIN : PANEL_MIN} max={Math.max(PANEL_MIN, bodyW - (swap ? PANEL_MIN : CONVERSATION_MIN))} initial={440} reverse
+            tip="Drag to resize · click to hide" onClick={hideSide} />}
+          <SidePanel m={m} tab={tab} tabs={tabs} width={fit} full={bodyW} wide={wide} auto={auto} swap={swap} onTab={(t) => t === tab ? again(t) : setTab(t)} onWide={toggleWide} onSwap={toggleSwap} onHide={() => setTab(null)} />
+          {wide && !auto && <Reveal side={swap ? 'right' : 'left'} label="Show the conversation" pid="chat-reveal" onClick={() => { setPanel(id, { wide: false }); changed() }} />}
         </>}
+        {!tab && <Reveal side="right" label="Show the panel: issues, artifacts, files" pid="panel-reveal" onClick={togglePanel} />}
       </div>
     </div>
   )
@@ -694,3 +706,4 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
 // The least widths of the conversation and of the panel beside it.
 const CONVERSATION_MIN = 380
 const PANEL_MIN = 260
+const CHAT_SIDE_MIN = 300   // the conversation in the column at the side (swapped)

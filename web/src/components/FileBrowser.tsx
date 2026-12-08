@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SessionMeta } from '../../../shared/types.ts'
 import { filesIn } from '../../../shared/files.ts'
-import { api, changed, LOCAL, localId, machineOf, media, panelOf, setPanel, state, useStore } from '../store.ts'
+import { api, changed, LOCAL, localId, machineOf, media, panelOf, setPanel, setPanelLarge, state, useStore } from '../store.ts'
 import { ChevronIcon, FolderIcon } from './Icons.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { baseName, dirName, FileView, ltr, sepOf, type Edit, type ReviewOf } from './FileView.tsx'
@@ -46,13 +46,17 @@ function editsOf(sid: string): Map<string, Edit[]> {
 
 // Opens the Files tab on a path (absolute, ~/, or under the session's directory), maybe with :line.
 // changes: show what changed in it; group: the group for review it was opened from (Review.tsx);
-// seq: the message that names it, when that is not the group's.
-export function openFile(sid: string, p: string, changes = false, group?: string, seq = group ? parseInt(group) : undefined) {
+// seq: the message that names it, when that is not the group's. large: the panel goes in the large
+// space (SessionView.tsx swap), for a document that a message names.
+export function openFile(sid: string, p: string, changes = false, group?: string, seq = group ? parseInt(group) : undefined, large = false) {
   const m = /^(.*?)(?::(\d+))?(?::\d+)?$/.exec(p.trim())!
-  setPanel(sid, { tab: 'files' })
+  if (large) setPanelLarge(sid, 'files'); else setPanel(sid, { tab: 'files' })
   state.fileOpen = { ...state.fileOpen, [sid]: { path: m[1], line: m[2] ? Number(m[2]) : undefined, changes, group, seq, at: Date.now() } }
   changed()
 }
+
+// A document to read (markdown): from a message, it opens in the large space.
+export const isDoc = (p: string) => /\.(md|markdown|mdx)(:\d+){0,2}$/i.test(p.trim())
 
 async function getJson<T>(url: string): Promise<T> {
   const r = await fetch(url)

@@ -3,7 +3,7 @@
 // session's preview pane (a, v) and whether it takes the full width (wide). A change to one of
 // these makes a history entry, so the browser's back and forward buttons go between them, and
 // a reload or a copied link comes back to the same place.
-// The side panel's tab and the sidebar (pane, side, rows, tab) are in it too, but a change to them
+// The side panel's tab and place (pane, swap) and the sidebar (side, rows, tab) are in it too, but a change to them
 // changes the address in place, with no entry, and back and forward leave them as they are.
 // So does any change the server makes (a session that is gone, an artifact an agent shows),
 // and on a phone every change does: there the back swipe opens the sessions (main.tsx).
@@ -41,6 +41,7 @@ function encode(): { nav: URLSearchParams; look: URLSearchParams } {
   if (panel.wide) nav.set('wide', '1')
   if (state.settingsPage) nav.set('settings', state.settingsPage)
   look.set('pane', panel.tab ?? 'off')
+  if (panel.swap) look.set('swap', '1')
   if (sideHidden()) look.set('side', 'hidden')
   if (state.sideAll) look.set('rows', 'all')
   return { nav, look }
@@ -65,7 +66,7 @@ function apply(q: URLSearchParams, look: boolean) {
   const ws = q.get('ws')
   if (ws) state.workspace = ws
   const pane = q.get('pane')
-  if (!phone.matches && pane && s) setPanel(s, { tab: pane === 'off' ? null : (['preview', 'files', 'items'] as const).find((t) => t === pane) ?? panelOf(s).tab })
+  if (!phone.matches && pane && s) setPanel(s, { tab: pane === 'off' ? null : (['preview', 'files', 'items'] as const).find((t) => t === pane) ?? panelOf(s).tab, swap: q.get('swap') === '1' })
   state.sideHiddenIn = { ...state.sideHiddenIn, [state.workspace]: q.get('side') === 'hidden' }
   state.sideAll = q.get('rows') === 'all'
 }

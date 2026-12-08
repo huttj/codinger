@@ -49,3 +49,17 @@ export function Splitter({ width, setWidth, min, max, initial, reverse, vertical
     />
   )
 }
+
+// The thin strip that takes the place of a pane you hid with a click on its splitter: a click on it
+// shows the pane again. side: where the hidden pane was ('left': the strip has its line on its right).
+// Every pane that hides works this way: the sidebar (main.tsx), the panel beside a session
+// (SessionView.tsx), the list of files (FileBrowser.tsx), the list of artifacts (Artifacts.tsx).
+export function Reveal({ side, label, onClick, pid }: { side: 'left' | 'right'; label: string; onClick(): void; pid?: string }) {
+  return (
+    <button className={`pane-reveal ${side}`} aria-label={label} data-pid={pid} onClick={onClick}>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={side === 'left' ? 'm9 18 6-6-6-6' : 'm15 18-6-6 6-6'} />
+      </svg>
+    </button>
+  )
+}

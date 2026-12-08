@@ -103,6 +103,11 @@ body.resizing-v .splitter-v::after { background: var(--accent); }
   .app.side-hidden > .side-reveal { display: flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 100%; padding: 0; border: none; border-right: 1px solid var(--line); border-radius: 0; background: var(--panel); color: var(--muted); cursor: pointer; }
   .app.side-hidden > .side-reveal:hover { color: var(--text); background: var(--card); }
 }
+/* The same strip for the other panes that hide (Splitter.tsx Reveal): its line is on the side of the content. */
+.pane-reveal { flex: none; display: flex; align-items: center; justify-content: center; width: 14px; align-self: stretch; padding: 0; border: none; border-radius: 0; background: var(--panel); color: var(--muted); cursor: pointer; }
+.pane-reveal.left { border-right: 1px solid var(--line); }
+.pane-reveal.right { border-left: 1px solid var(--line); }
+.pane-reveal:hover { color: var(--text); background: var(--card); }
 
 /* ---- sidebar ---- */
 .sidebar { flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
@@ -430,6 +435,11 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .panel-body > .attention { flex: 1; border-left: none; }
 .panel-body > .artifact-pane { flex: 1; border-left: none; }
 .session-body.panel-wide > .session-main { display: none; }
+/* Swapped (SessionView.tsx): the panel in the large space at the left, the conversation in the column at the right. */
+.session-body.panel-swap > .side-panel { order: -2; flex: 1; border-left: none; }
+.session-body.panel-swap > .splitter { order: -1; }
+.session-body.panel-swap > .session-main { flex: none; border-left: 1px solid var(--line); }
+.session-body.panel-wide > .pane-reveal.left { order: -3; }
 
 /* The Files tab (FileBrowser.tsx): the list, and the file on view beside it (or in its place when narrow). */
 /* The padding is inside each part that scrolls, so its scroll bar is at the edge of the panel. */
@@ -1955,7 +1965,7 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   .composer .slash-menu { left: 10px; width: calc(100% - 20px); }
 
   /* The panels at the side of a session cover it. */
-  .session-body > .splitter { display: none; }
+  .session-body > .splitter, .pane-reveal { display: none; }
   .artifacts-view { flex-direction: column; }
   .artifacts-list { flex: 1; width: auto !important; border-right: none; }
   .artifacts-view > .splitter { display: none; }

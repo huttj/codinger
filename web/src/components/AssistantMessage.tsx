@@ -21,7 +21,7 @@ import { revealItem, type TrackedItem } from '../items.ts'
 import { focusField, RichInput, Thumbs } from './Inputs.tsx'
 import { CheckIcon, ChevronIcon, CommentIcon, PlusIcon, TerminalIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
-import { openFile } from './FileBrowser.tsx'
+import { isDoc, openFile } from './FileBrowser.tsx'
 import { ReviewCard } from './Review.tsx'
 import { ArtifactCard } from './Artifacts.tsx'
 import { focusPassage, onPassage } from './Margin.tsx'
@@ -629,7 +629,11 @@ function useReveal(root: React.RefObject<HTMLDivElement | null>, sid: string, ms
       const href = a.getAttribute('href')!
       if (!LOCAL_HREF.test(href) || a.dataset.file) continue
       a.dataset.file = '1'
-      a.addEventListener('click', (e) => { e.preventDefault(); openFile(sid, decodeURI(href.split('#')[0]), false, undefined, seq) })
+      a.addEventListener('click', (e) => {
+        e.preventDefault()
+        const p = decodeURI(href.split('#')[0])
+        openFile(sid, p, false, undefined, seq, isDoc(p))
+      })
     }
     const machine = machineOf(sid)
     const cwd = state.sessions.find((s) => s.id === sid)?.cwd ?? '~'
@@ -646,7 +650,7 @@ function useReveal(root: React.RefObject<HTMLDivElement | null>, sid: string, ms
         const abs = found.get(key(t))
         if (!abs || !c.isConnected || c.classList.contains('file-link')) continue
         c.classList.add('file-link')
-        c.addEventListener('click', () => { if (getSelection()?.isCollapsed) openFile(sid, t, false, undefined, seq) })
+        c.addEventListener('click', () => { if (getSelection()?.isCollapsed) openFile(sid, t, false, undefined, seq, isDoc(t)) })
         if (machine !== LOCAL || state.web) continue
         const b = document.createElement('button')
         b.className = 'reveal'

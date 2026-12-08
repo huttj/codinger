@@ -128,7 +128,8 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
     ...related.map(({ s, why }) => ({ value: s.id, label: s.title, sub: [why, timeAgo(s.lastActivity), s.archived && 'archived', elsewhere(s)?.name].filter(Boolean).join(' · ') })),
   ]
   return <>
-    <Splitter width={w} setWidth={setW} min={300} max={900} initial={380} reverse={!left} />
+    {/* A click on the splitter closes the chat, as on the sidebar's; the chat button shows it again. */}
+    <Splitter width={w} setWidth={setW} min={300} max={900} initial={380} reverse={!left} tip="Drag to resize · click to close" onClick={onClose} />
     <aside ref={aside} className={`artifact-chat${left ? ' left' : ''}`} style={{ width: w }} data-pid="artifact-chat">
       <div className="artifact-chat-head" onPointerDown={grab}>
         <Picker label={m ? 'Session' : 'New session'} className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />

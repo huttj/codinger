@@ -77,3 +77,5 @@ const Logo = ({ os, x, y, size }: { os: string; x: number; y: number; size: numb
   : null
 export const LaptopIcon = (p: P & { os: string }) => <Svg {...p}><rect x="2.5" y="2.5" width="11" height="8" rx="1" /><path d="M1 13h14" /><Logo os={p.os} x={8} y={6.5} size={5.6} /></Svg>
 export const DesktopIcon = (p: P & { os: string }) => <Svg {...p}><rect x="1.5" y="1.5" width="13" height="9.5" rx="1" /><path d="M8 11v2.5M5 14h6" /><Logo os={p.os} x={8} y={6.25} size={6.4} /></Svg>
+// The panel and the conversation change places (SidePanel.tsx).
+export const SwapIcon = (p: P) => <Svg {...p}><path d="M5.5 2.5L3 5l2.5 2.5M3 5h10M10.5 8.5L13 11l-2.5 2.5M13 11H3" /></Svg>
