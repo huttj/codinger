@@ -7,6 +7,7 @@ import type { RemoteMachine } from '../../shared/remote.ts'
 import type { UpdateStatus } from '../../shared/update.ts'
 import { itemsOf } from '../../shared/blocks.ts'
 import { applyAppearance, holdingAppearance } from './appearance.ts'
+import { isReaction } from './emoji.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
 import type { LineComment, Verdict } from '../../shared/review.ts'
 import { DEFAULT_HUB, hubName } from '../../shared/hub.ts'
@@ -349,18 +350,25 @@ function reconcile(k: Shared, theirs: Record<string, unknown>) {
   const mine = state[k] as Record<string, unknown>, base = lastSync[k]
   let mineChanged = false, theirsChanged = false
   const mineSids: string[] = []
+  const minePrev = new Map<string, unknown>()   // what this tab had before, for each session it changed
   for (const sid of new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(base)])) {
     const b = base[sid], m = enc(mine[sid]), t = enc(theirs[sid])
     const r = m === b ? t : t === b ? m : k === 'drafts' ? mergeDrafts(b, m, t) : m
-    if (r !== m) { mineChanged = true; mineSids.push(sid); if (r) mine[sid] = JSON.parse(r); else delete mine[sid] }
+    if (r !== m) { mineChanged = true; mineSids.push(sid); minePrev.set(sid, mine[sid]); if (r) mine[sid] = JSON.parse(r); else delete mine[sid] }
     if (r !== t) { theirsChanged = true; if (r) theirs[sid] = JSON.parse(r); else delete theirs[sid] }
     if (r) base[sid] = r; else delete base[sid]
   }
-  return { mineChanged, mineSids, theirsChanged }
+  return { mineChanged, mineSids, minePrev, theirsChanged }
 }
 // What another tab changed renders again here: a composer renders only itself, as a keystroke
 // does (setComposer), so text that you type in one tab does not render all of the other tabs.
-const changedShared = (k: Shared, sids: string[]) => { if (k === 'composer') for (const sid of sids) changedKey(composerKey(sid)); else changed() }
+// Drafts whose text alone changed render only their fields, as when you type in them here (draftsChanged).
+function changedShared(k: Shared, sids: string[], prev: Map<string, unknown>) {
+  if (k === 'composer') { for (const sid of sids) changedKey(composerKey(sid)); return }
+  const diffs = sids.map((sid) => [sid, textOnly(sid, (prev.get(sid) as Draft[] | undefined) ?? [])] as const)
+  if (diffs.some(([, d]) => !d)) return changed()
+  for (const [sid, d] of diffs) keyDrafts(sid, d!)
+}
 function persistShared(k: Shared) {
   const mine = state[k] as Record<string, unknown>
   if (Object.keys(mine).every((sid) => enc(mine[sid]) === lastSync[k][sid]) && Object.keys(lastSync[k]).every((sid) => sid in mine)) return
@@ -370,7 +378,7 @@ function persistShared(k: Shared) {
   // A write that fails (the storage is full) must not count as written: else the next write of
   // another tab, which does not have this change, looks newer and deletes it here.
   if (r.theirsChanged) try { localStorage.setItem(sharedKey[k], JSON.stringify(theirs)) } catch { lastSync[k] = before }
-  if (r.mineChanged) queueMicrotask(() => changedShared(k, r.mineSids))
+  if (r.mineChanged) queueMicrotask(() => changedShared(k, r.mineSids, r.minePrev))
 }
 // Another tab wrote: take its changes now, so a draft it sent or a rewind cut does not come back.
 addEventListener('storage', (e) => {
@@ -381,7 +389,7 @@ addEventListener('storage', (e) => {
   const before = { ...lastSync[k] }
   const r = reconcile(k, theirs)
   if (r.theirsChanged) try { localStorage.setItem(sharedKey[k], JSON.stringify(theirs)) } catch { lastSync[k] = before }
-  if (r.mineChanged) changedShared(k, r.mineSids)
+  if (r.mineChanged) changedShared(k, r.mineSids, r.minePrev)
 })
 
 let version = 0
@@ -419,6 +427,10 @@ export function useKey(key: string) {
 }
 export const composerKey = (sid: string) => `composer:${sid}`
 export const streamKey = (sid: string) => `stream:${sid}`
+// One draft (an answer, a comment, a note on Done or on a review): its field renders again when you
+// type in it (useKey(draftKey(sid, id))). draftsKey(sid): any draft of the session.
+export const draftKey = (sid: string, id: string) => `draft:${sid}:${id}`
+export const draftsKey = (sid: string) => `drafts:${sid}`
 function persistSoon() {
   clearTimeout(persistTimer)
   persistTimer = window.setTimeout(() => {
@@ -766,13 +778,48 @@ export function addDraft(sid: string, d: Draft) {
   state.focus = d.id
   changed()
 }
+// What the rest of the page reads of a draft: all of it but the time of the edit, and of the text
+// only whether it counts (hasContent), has text, is an emoji reaction, has letters (an answer to an
+// item marked critical, items.ts), and is still the agent's own draft. The emoji of a reaction show
+// beside the text, so a reaction keeps its whole text.
+function shownOf(d: Draft): string {
+  const { editedAt: _, ...rest } = d as Draft & { editedAt?: number }
+  const t = 'text' in d && typeof d.text === 'string' ? d.text : null
+  if (t == null || ('reaction' in d && d.reaction)) return JSON.stringify(rest)
+  return JSON.stringify({ ...rest, text: [hasContent(d), !!t.trim(), isReaction(t), /[\p{L}\p{N}]/u.test(t), d.kind === 'answer' && d.original != null ? t.trim() === d.original.trim() : null] })
+}
+// The drafts that changed only in what the rest of the page does not read (their text), or null when
+// anything else changed: a draft came or went, or it changed in a way that shows elsewhere.
+function textOnly(sid: string, before: Draft[]): Draft[] | null {
+  const after = draftsOf(sid)
+  if (before.length !== after.length) return null
+  const out: Draft[] = []
+  for (let i = 0; i < after.length; i++) {
+    if (before[i] === after[i]) continue
+    if (before[i].id !== after[i].id || shownOf(before[i]) !== shownOf(after[i])) return null
+    out.push(after[i])
+  }
+  return out
+}
+function keyDrafts(sid: string, list: Draft[]) {
+  for (const d of list) changedKey(draftKey(sid, d.id))
+  changedKey(draftsKey(sid))
+}
+// After a change of a session's drafts: a keystroke renders only the field of its draft; anything
+// more renders the page. Before, each key in an answer or a comment rendered the whole page.
+export function draftsChanged(sid: string, before: Draft[]) {
+  const d = textOnly(sid, before)
+  if (d) keyDrafts(sid, d); else changed()
+}
+
 export function updateDraft(sid: string, id: string, patch: Partial<NoteDraft> | Partial<ArtDraft> | Partial<AnswerDraft>) {
+  const before = draftsOf(sid)
   const at = 'text' in patch ? { editedAt: Date.now() } : {}
   state.drafts[sid] = draftsOf(sid).map((d) => d.id === id ? { ...d, ...patch, ...at } as Draft : d)
   // A written reply to a set-aside item takes the dismissal back (a reaction does not).
   const d = draftsOf(sid).find((x) => x.id === id)
   if (d?.kind === 'note' && d.itemKey && !d.reaction && hasContent(d)) reviveItem(sid, d.itemKey)
-  changed()
+  draftsChanged(sid, before)
 }
 export function removeDraft(sid: string, id: string) {
   state.drafts[sid] = draftsOf(sid).filter((d) => d.id !== id)
@@ -851,8 +898,9 @@ export function markDone(sid: string, key: string, label: string) {
   changed()
 }
 export function setDoneText(sid: string, key: string, text: string) {
+  const before = draftsOf(sid)
   state.drafts[sid] = draftsOf(sid).map((d) => d.kind === 'done' && d.key === key ? { ...d, text, editedAt: Date.now() } : d)
-  changed()
+  draftsChanged(sid, before)
 }
 
 // Everything queued for a session, in reading order: notes and answers in the

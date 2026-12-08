@@ -10,7 +10,7 @@
 import { useState } from 'react'
 import type { SessionMeta } from '../../../shared/types.ts'
 import type { LineVerdict, Verdict } from '../../../shared/review.ts'
-import { changed, dismissItem, removeDraft, state, undismissItem, useStore, type LineDraft } from '../store.ts'
+import { changed, dismissItem, draftKey, draftsOf, removeDraft, state, undismissItem, useKey, useStore, type LineDraft } from '../store.ts'
 import { useItems, type ItemStatus } from '../items.ts'
 import { decide, decisionOf, groupsOf, resolve, reviewStatus, setDecisionText, setFileVerdict, uncommittedOf, updateLine, verdictsOf, type Group } from '../review.ts'
 import { CheckIcon, ChevronIcon, TrashIcon, UndoIcon, XIcon } from './Icons.tsx'
@@ -123,6 +123,7 @@ type Review = { key: string; label: string; files: string[]; asked?: boolean }
 function Decision({ sid, g, rel, ro }: { sid: string; g: Review; rel(p: string): string; ro: boolean }) {
   const v = verdictsOf(sid)(g.key, '')
   const d = decisionOf(sid, g.key)
+  useKey(draftKey(sid, d?.id ?? ''))
   return <>
     {!ro && (
       <div className="rv-decide">
@@ -225,7 +226,10 @@ export function ReviewCard({ sid, group, title, block, files, live, children }: 
 const LINE_WORDS: [LineVerdict, string][] = [['approve', 'Approve'], ['reject', 'Reject'], ['unsure', 'Unsure']]
 
 // A comment on lines of a file, below the last of them.
-export function LineCard({ sid, d, focus }: { sid: string; d: LineDraft; focus: boolean }) {
+export function LineCard({ sid, d: given, focus }: { sid: string; d: LineDraft; focus: boolean }) {
+  // Its newest version: the list does not render again while you type in it (store.ts draftsChanged).
+  useKey(draftKey(sid, given.id))
+  const d = (draftsOf(sid).find((x) => x.id === given.id) as LineDraft | undefined) ?? given
   const at = d.end > d.line ? `Lines ${d.line}–${d.end}` : `Line ${d.line}`
   return (
     <div className={`rv-card ${d.verdict}`} data-pid="line-comment" onPointerDown={(e) => e.stopPropagation()}>

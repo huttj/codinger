@@ -7,7 +7,7 @@ import type { Event } from '../../shared/types.ts'
 import type { Verdict } from '../../shared/review.ts'
 import { reviewsOf } from '../../shared/blocks.ts'
 import { splitPastes } from '../../shared/pastes.ts'
-import { addDraft, changed, draftsOf, localId, machineOf, media, removeDraft, state, uid, type LineDraft, type VerdictDraft } from './store.ts'
+import { addDraft, changed, draftsChanged, draftsOf, localId, machineOf, media, removeDraft, state, uid, type LineDraft, type VerdictDraft } from './store.ts'
 
 // key: for a turn, the seq of the message that started it ('0' before the first one); for a <review>
 // tag, "<seq>.<block>:r<n>" (its message and its place in it). asked: the agent asked with a tag.
@@ -103,10 +103,11 @@ export function setVerdict(sid: string, group: string, path: string, rel: string
 // Your note on a whole review, with your decision or before it.
 export const decisionOf = (sid: string, group: string) => draftsOf(sid).find((d): d is VerdictDraft => d.kind === 'verdict' && d.group === group && !d.path)
 export function setDecisionText(sid: string, group: string, label: string, text: string) {
+  const before = draftsOf(sid)
   const d = decisionOf(sid, group)
   if (d) state.drafts[sid] = draftsOf(sid).flatMap((x) => x !== d ? [x] : d.verdict || text ? [{ ...d, text, editedAt: Date.now() }] : [])
   else if (text) state.drafts[sid] = [...draftsOf(sid), { id: uid(), kind: 'verdict', group, path: '', rel: label, text, createdAt: Date.now() } satisfies VerdictDraft]
-  changed()
+  draftsChanged(sid, before)
 }
 
 export const linesOf = (sid: string, path: string) => draftsOf(sid).filter((d): d is LineDraft => d.kind === 'line' && d.path === path)
@@ -118,8 +119,9 @@ export function addLine(sid: string, c: Omit<LineDraft, 'id' | 'kind' | 'created
 }
 
 export function updateLine(sid: string, id: string, patch: Partial<Pick<LineDraft, 'text' | 'verdict'>>) {
+  const before = draftsOf(sid)
   state.drafts[sid] = draftsOf(sid).map((d) => d.id === id && d.kind === 'line' ? { ...d, ...patch, ...(patch.text != null ? { editedAt: Date.now() } : {}) } : d)
-  changed()
+  draftsChanged(sid, before)
 }
 
 // The files of each session's folder with changes git has not committed (relative to the folder when

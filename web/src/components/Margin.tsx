@@ -8,7 +8,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { rangesFor, setHighlights } from '../anchoring.ts'
-import { addDraft, draftsOf, removeDraft, state, uid, updateDraft, useStore, type ArtDraft, type NoteDraft } from '../store.ts'
+import { addDraft, draftKey, draftsOf, removeDraft, state, uid, updateDraft, useKey, useStore, type ArtDraft, type NoteDraft } from '../store.ts'
 import type { Anchor, Event, ImageRef } from '../../../shared/types.ts'
 import { isReaction, topEmoji, usedEmoji } from '../emoji.ts'
 import { holdKeyboard, renderMd, visibleBox } from '../util.ts'
@@ -87,6 +87,8 @@ export function Margin({ sid, inner, column, gutter, events }: Props) {
   const layout = () => {
     const box = inner.current, col = column.current, el = layer.current
     if (!box || !col || !el) return
+    // No cards: nothing to place, and no read of the layout (it runs at each render of the page).
+    if (!el.children.length) { if (box.style.minHeight) box.style.minHeight = ''; return }
     const ib = box.getBoundingClientRect()
     const cb = col.getBoundingClientRect()
     const cards = [...el.children] as HTMLElement[]
@@ -301,6 +303,9 @@ export function SentCard({ sid, n, onHover = (on) => 'anchor' in n && focusPassa
 // Also the card of a comment on an artifact (ArtifactNotes.tsx).
 // onHover: the pointer comes onto the card or leaves it (for a comment on a message, its passage darkens).
 export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) => note.kind === 'note' && focusPassage(sid, on ? note : null) }: { sid: string; note: NoteDraft | ArtDraft; onOpen(): void; onFocus(): void; onBlur(): void; onHover?(on: boolean): void }) {
+  // Its newest version: the Margin does not render again while you type in it (store.ts draftsChanged).
+  useKey(draftKey(sid, note.id))
+  const n = (draftsOf(sid).find((x) => x.id === note.id) as NoteDraft | ArtDraft | undefined) ?? note
   const [focus] = useState(() => state.focus === note.id)
   const card = useRef<HTMLDivElement>(null)
   // A new card stays open even if the focus misses it, as a phone allows a focus only in a touch
@@ -327,7 +332,7 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
     el.removeAttribute('data-multi')
     el.toggleAttribute('data-multi', ed.scrollHeight > 30)
   }
-  useLayoutEffect(measure, [note.text])
+  useLayoutEffect(measure, [n.text])
   // An image that loads, or a new width of the card, can change the lines.
   useEffect(() => {
     const el = card.current!
@@ -381,14 +386,14 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
     >
       <button className="card-x" title="Discard" onMouseDown={(e) => e.preventDefault()} onClick={() => { onHover(false); removeDraft(sid, note.id) }}><XIcon size={12} /></button>
       <RichInput
-        value={note.text}
+        value={n.text}
         onChange={(text) => updateDraft(sid, note.id, { text })}
-        images={note.images}
+        images={n.images}
         onImages={(images) => updateDraft(sid, note.id, { images })}
         placeholder="Comment"
         autoFocus={focus}
         minRows={1}
-        onEscape={() => { if (isEmpty(note)) removeDraft(sid, note.id); else (document.activeElement as HTMLElement | null)?.blur() }}
+        onEscape={() => { if (isEmpty(n)) removeDraft(sid, note.id); else (document.activeElement as HTMLElement | null)?.blur() }}
       />
       {/* The emoji keep the focus in the comment; the picker's search field can take it. */}
       <div className="reactions" onMouseDown={(e) => { if (!(e.target as Element).closest('input')) e.preventDefault() }}>

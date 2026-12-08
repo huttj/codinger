@@ -16,7 +16,7 @@ import type { Anchor } from '../../../shared/types.ts'
 import { holdKeyboard, marked, renderInline, renderText, served } from '../util.ts'
 import { anchorFromRange, mediaIn, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
 import { render as renderLive } from '../mdlive.ts'
-import { addDraft, api, changed, LOCAL, localId, machineOf, dismissItem, draftsOf, hasContent, markDone, removeDraft, reviveItem, setDoneText, state, uid, undismissItem, updateDraft, useStore, type AnswerDraft, type DoneDraft, type NoteDraft } from '../store.ts'
+import { addDraft, api, changed, LOCAL, localId, machineOf, dismissItem, draftsOf, hasContent, markDone, removeDraft, reviveItem, setDoneText, state, uid, undismissItem, updateDraft, draftKey, useKey, useStore, type AnswerDraft, type DoneDraft, type NoteDraft } from '../store.ts'
 import { revealItem, type TrackedItem } from '../items.ts'
 import { focusField, RichInput, Thumbs } from './Inputs.tsx'
 import { CheckIcon, ChevronIcon, CommentIcon, PlusIcon, TerminalIcon, UndoIcon, XIcon } from './Icons.tsx'
@@ -789,6 +789,7 @@ function ConsiderCard({ c, p }: { c: Ctx; p: SectionPiece }) {
 // Marked done: room to say what went wrong, if anything.
 function DoneProblem({ sid, itemKey }: { sid: string; itemKey: string }) {
   const d = draftsOf(sid).find((x): x is DoneDraft => x.kind === 'done' && x.key === itemKey)
+  useKey(draftKey(sid, d?.id ?? ''))
   if (!d) return null
   return (
     <div className="done-problem">
@@ -851,6 +852,7 @@ function DraftCard({ c, ask, compact, block }: { c: Ctx; ask: Ask & { draft: str
   const item = c.items.get(askKey)
   const status = c.live ? 'live' : asOpen(item?.status)
   const draft = draftsOf(c.sid).find((d): d is AnswerDraft => d.kind === 'answer' && d.askKey === askKey)
+  useKey(draftKey(c.sid, draft?.id ?? ''))
   const answer = item?.reply?.kind === 'answer' ? item.reply : undefined
   const attrs = compact ? {} : { 'data-item': askKey }
   const [confirm, setConfirm] = useState(false)
@@ -931,6 +933,7 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
   const item = c.items.get(askKey)
   const status = c.live ? 'live' : asOpen(item?.status)
   const draft = draftsOf(c.sid).find((d): d is AnswerDraft => d.kind === 'answer' && d.askKey === askKey)
+  useKey(draftKey(c.sid, draft?.id ?? ''))
   const question = useMemo(() => DOMPurify.sanitize(marked.parse(ask.question, { async: false }) as string), [ask.question])
   const answer = item?.reply?.kind === 'answer' ? item.reply : undefined
   const label = ask.question.split('\n')[0]
