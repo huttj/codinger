@@ -1,7 +1,8 @@
 // A drag on the tab row of the panel beside a session (SidePanel.tsx) swaps the panel and the
 // conversation, size for size, as the swap button does. Nothing in the page moves or changes size
 // during the drag: a phantom (.panel-ghost, a small copy of the panel, with no frames in it, so that
-// no page loads again) follows the pointer by its tab row, and the conversation's place shows
+// no page loads again) follows the pointer. The copy is laid out small (CSS zoom), not drawn full
+// size and scaled, so the browser paints a small layer once and only moves it (.panel-ghost-box) by its tab row, and the conversation's place shows
 // as the drop area (.panel-drop), which lights up (on) while the pointer is over it. A release there
 // swaps them at once. A smaller drop area at the far end of the conversation (.panel-drop.far) moves
 // the panel to that side at its own size, and the conversation to the panel's side at its own size;
@@ -42,14 +43,19 @@ export function dragSwap(e: React.PointerEvent<HTMLElement>, o: { col: HTMLEleme
     for (const x of g.querySelectorAll('[id]')) x.removeAttribute('id')
     g.removeAttribute('data-pid')
     g.classList.add('panel-ghost')
-    g.setAttribute('aria-hidden', 'true')
-    Object.assign(g.style, { left: '0', top: '0', width: `${r.width}px`, height: `${r.height}px`, transformOrigin: '0 0' })
-    return g
+    Object.assign(g.style, { width: `${r.width}px`, height: `${r.height}px`, zoom: String(scale) })
+    const b = document.createElement('div')
+    b.className = 'panel-ghost-box'
+    b.setAttribute('aria-hidden', 'true')
+    Object.assign(b.style, { width: `${r.width * scale}px`, height: `${r.height * scale}px` })
+    b.append(g)
+    return b
   }
   let ghost: HTMLElement | null = null
   // Where the pointer holds the copy: the same place of its tab row as on the panel.
   const hold = [(e.clientX - r.left) * scale, (e.clientY - r.top) * scale]
   let moved = false, on: 'swap' | 'across' | null = null
+  // Chrome sends pointer moves once for each frame. The drop areas change only when the lit one changes.
   const move = (p: PointerEvent) => {
     if (p.pointerId !== e.pointerId) return
     if (!moved && Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY) < 4) return
@@ -59,9 +65,15 @@ export function dragSwap(e: React.PointerEvent<HTMLElement>, o: { col: HTMLEleme
       col.classList.add('moving')
       document.body.append(drop, far, ghost)
     }
-    ghost!.style.transform = `translate(${p.clientX - hold[0]}px, ${p.clientY - hold[1]}px) scale(${scale})`
+    draw(p)
+  }
+  const draw = (p: PointerEvent) => {
+    if (!ghost) return
+    ghost.style.transform = `translate(${p.clientX - hold[0]}px, ${p.clientY - hold[1]}px)`
     const inC = p.clientX >= c.left && p.clientX <= c.right && p.clientY >= c.top && p.clientY <= c.bottom
+    const was = on
     on = !inC ? null : p.clientX >= farBox.left && p.clientX <= farBox.left + FAR ? 'across' : 'swap'
+    if (on === was) return
     drop.classList.toggle('on', on === 'swap')
     far.classList.toggle('on', on === 'across')
     // While one is lit, the other hides.

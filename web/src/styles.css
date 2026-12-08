@@ -445,7 +445,8 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 /* The far end: a narrow area; while lit, it shows the panel's place on that side, over the drop area. */
 .panel-drop.far { z-index: 61; transition: left .12s, width .12s, background .12s, border-color .12s, opacity .12s; }
 .panel-drop.gone { opacity: 0; }
-.side-panel.panel-ghost { position: fixed; z-index: 61; pointer-events: none; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, .28); opacity: .95; }
+.panel-ghost-box { position: fixed; left: 0; top: 0; z-index: 61; pointer-events: none; will-change: transform; contain: strict; overflow: hidden; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, .28); opacity: .95; }
+.panel-ghost-box > .side-panel { border: none; }
 .panel-tabs .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 3px; }
 .panel-tab { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; color: var(--muted); padding: 4px 12px; border-radius: 6px; cursor: pointer; font-size: calc(12.5px * var(--fs, 1)); }
 .panel-tab:hover { color: var(--text); background: rgba(127, 127, 127, .1); }
