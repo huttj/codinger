@@ -13,6 +13,12 @@
 // the tip only on an element that does nothing on a tap. On an element with data-tip-touch (a
 // critter in the sidebar, which shows only a face) any touch shows the tip at once, and a tap
 // still does what a click does. A tip from a touch sits above the element, clear of the finger.
+//
+// A link of a kind with a preview (linkpreview.ts) shows a card in the tip: a pointer on it, or a
+// finger that holds still on it; a tap opens the link. The card sits just above the link, over
+// text already read, or below it when there is no room above.
+
+import { loadPreview, previewCard, previewLink, startPrefetch } from './linkpreview.ts'
 
 const DELAY = 200
 const HOLD = 500
@@ -28,9 +34,16 @@ export function initTooltips() {
 
   const hide = () => { clearTimeout(timer); target = null; tip.classList.remove('on') }
   const show = (el: HTMLElement, touch = false) => {
+    if (previewLink(el) === el) return void loadPreview((el as HTMLAnchorElement).href).then((p) => {
+      if (!p || target !== el || !el.isConnected) return
+      tip.replaceChildren(previewCard(p, () => placeCard(el)))
+      tip.classList.add('on', 'card')
+      placeCard(el)
+    })
     const text = el.dataset.tip
     if (!text || !el.isConnected) return
     tip.textContent = text
+    tip.classList.remove('card')
     tip.classList.add('on')
     const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect()
     if (touch && r.top - 6 - t.height >= 6) {
@@ -66,8 +79,18 @@ export function initTooltips() {
     tip.style.top = `${below ? r.bottom + 6 : r.top - 6 - t.height}px`
   }
 
+  // A preview card: next to the link, above it (the lines above are read already, and a finger on
+  // the link does not cover it), or below it when there is no room above.
+  const placeCard = (el: HTMLElement) => {
+    const r = el.getClientRects()[0] ?? el.getBoundingClientRect(), t = tip.getBoundingClientRect()
+    tip.style.left = `${Math.max(6, Math.min(r.left, innerWidth - t.width - 6))}px`
+    tip.style.top = `${r.top - 6 - t.height >= 6 ? r.top - 6 - t.height : r.bottom + 6}px`
+  }
+
   // The element with a tip at the target, if any. Its title moves over to data-tip.
   const tipped = (at: EventTarget | null) => {
+    const link = previewLink(at as Element | null)
+    if (link) return link
     const el = (at as Element | null)?.closest?.('[data-tip], [title]') as HTMLElement | null
     const title = el?.getAttribute('title')
     if (el && title) {
@@ -89,6 +112,8 @@ export function initTooltips() {
     const el = e.touches.length === 1 ? tipped(e.target) : null
     if (!el) { start = null; return }
     target = el
+    // iOS shows its own menu for a link that a finger holds; a link with a card shows the card.
+    if (previewLink(el) === el) el.style.setProperty('-webkit-touch-callout', 'none')
     start = { x: e.touches[0].clientX, y: e.touches[0].clientY }
     if (el.hasAttribute('data-tip-touch')) { show(el, true); return }
     // A hold that drags a row in the sidebar shows no tip.
@@ -128,5 +153,6 @@ export function initTooltips() {
   new MutationObserver(() => { if (target && tip.classList.contains('on')) show(target) })
     .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-tip'] })
   document.addEventListener('scroll', hide, true)
+  startPrefetch()
   window.addEventListener('blur', hide)
 }

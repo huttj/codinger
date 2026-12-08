@@ -66,6 +66,8 @@ import { WS_ICON_LIST } from '../shared/wsicons.ts'
 import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, listArtifacts, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
+import { linkPreview } from './linkpreview.ts'
+import { PREVIEW_MODES } from '../shared/linkpreview.ts'
 import type { ShareOpts } from '../shared/share.ts'
 import { hubOrigins } from '../shared/hub.ts'
 import { readSafe, writeSafeQuiet } from './safefile.ts'
@@ -1152,6 +1154,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'agent-prices' && method === 'GET' && !id) return send(res, 200, pricesStatus())
   if (a === 'agent-prices' && method === 'POST' && !id) return send(res, 200, await refreshPrices())
   if (a === 'agent-logos' && method === 'DELETE' && !id) { removeLogos(); return send(res, 200, customLogos()) }
+  // The preview card of a link (server/linkpreview.ts); null when it has none.
+  if (a === 'link-preview' && method === 'GET' && !id) return send(res, 200, { preview: await linkPreview(url.searchParams.get('url') ?? '') })
 
   if (a === 'images' && method === 'GET') {
     const file = imageFile(url.pathname)
@@ -1294,6 +1298,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       ...(Number.isFinite(body.cacheGuard) && body.cacheGuard >= 0 ? { cacheGuard: Math.round(body.cacheGuard) } : {}),
       ...(typeof body.notes === 'boolean' ? { notes: body.notes } : {}),
       ...(typeof body.estimates === 'boolean' ? { estimates: body.estimates } : {}),
+      ...(PREVIEW_MODES.some(([m]) => m === body.linkPreviews) ? { linkPreviews: body.linkPreviews } : {}),
+      ...(Array.isArray(body.linkPrefetch) ? { linkPrefetch: body.linkPrefetch.map((h: unknown) => String(h).trim().toLowerCase()).filter((h: string) => /^[a-z0-9.-]+$/.test(h)) } : {}),
       ...(Number.isFinite(body.keepWarmHours) && body.keepWarmHours >= 0 ? { keepWarmHours: Math.min(48, body.keepWarmHours) } : {}),
       ...(Number.isFinite(body.keepWarmMax) && body.keepWarmMax > 0 ? { keepWarmMax: Math.round(body.keepWarmMax) } : {}),
       ...(Number.isFinite(body.keepWarmUsage) && body.keepWarmUsage > 0 ? { keepWarmUsage: Math.min(100, body.keepWarmUsage) } : {}),

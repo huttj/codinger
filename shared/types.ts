@@ -2,6 +2,7 @@ import type { ProviderId } from './providers.ts'
 // Everything the server and the browser both speak. The server keeps one
 // append-only event log per session; the browser folds it into a transcript.
 
+import type { PreviewMode } from './linkpreview.ts'
 import type { Look } from './looks.ts'
 import type { Appearance } from './appearance.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from './artifacts.ts'
@@ -252,6 +253,9 @@ export type Settings = {
   // what the browser merges across your machines. `workspaces` is the list made from it.
   wsState?: WsState
   notes?: boolean; estimates?: boolean; keepWarmHours?: number; keepWarmMax?: number; keepWarmUsage?: number
+  // Preview cards for links in messages (shared/linkpreview.ts): what they show (unset: text and
+  // image), and the hosts whose cards the page gets in advance (unset: PREFETCH_HOSTS).
+  linkPreviews?: PreviewMode; linkPrefetch?: string[]
   // MCP servers: new sessions start with them off (default), except those always on;
   // Claude may turn one on itself (default) or must ask you.
   mcpStartOff?: boolean; mcpAlways?: string[]; mcpClaude?: boolean

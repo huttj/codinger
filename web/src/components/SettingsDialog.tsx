@@ -23,6 +23,24 @@ import { KEEP_WARM } from '../../../shared/notes.ts'
 import { disablePush, enablePush, pushSubscribed, pushSupported } from '../push.ts'
 import { AsksPanel } from './AsksPanel.tsx'
 import { AttentionData } from './AttentionData.tsx'
+import { PREFETCH_HOSTS, PREVIEW_MODES } from '../../../shared/linkpreview.ts'
+
+// The hosts whose link cards the page gets in advance; the other links get theirs on hover.
+// Saved when the field loses focus or on Enter.
+function PrefetchHosts({ hosts }: { hosts: string[] }) {
+  const [text, setText] = useState(hosts.join(', '))
+  useEffect(() => setText(hosts.join(', ')), [hosts.join()])
+  const save = () => {
+    const list = text.split(/[\s,]+/).filter(Boolean)
+    if (list.join() !== hosts.join()) void api('/api/settings', 'PUT', { linkPrefetch: list })
+  }
+  return (
+    <label className="settings-check prefetch-hosts" data-tip="Other links get their card when the pointer is on them. A fetch of some links does an action, for example a one-time sign-in link.">
+      Get the cards in advance for
+      <input value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} placeholder="no hosts" spellCheck={false} />
+    </label>
+  )
+}
 
 const GUARDS = [0, 20_000, 50_000, 100_000, 250_000, 500_000]
 const WARM_HOURS = [0, 1, 2, 4, 6, 8, 12, 16, 24]
@@ -140,6 +158,16 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
                 <input type="checkbox" checked={st.settings.estimates !== false} onChange={(e) => void api('/api/settings', 'PUT', { estimates: e.target.checked })} />
                 Estimates in agent time and cost, measured against the work
               </label>
+            </div>
+            <div className="settings-group">
+              <h3 className="cost-h">Link previews</h3>
+              <label className="settings-check">
+                Cards for links in messages:
+                <select value={st.settings.linkPreviews ?? 'both'} onChange={(e) => void api('/api/settings', 'PUT', { linkPreviews: e.target.value })}>
+                  {PREVIEW_MODES.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
+                </select>
+              </label>
+              <PrefetchHosts hosts={st.settings.linkPrefetch ?? PREFETCH_HOSTS} />
             </div>
             <div className="settings-group">
               <h3 className="cost-h">Prompt cache and notes</h3>
