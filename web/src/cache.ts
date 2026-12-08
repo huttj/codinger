@@ -88,26 +88,30 @@ export function limitLeft(mode = state.money): number | null {
   return u == null ? null : Math.max(0, 100 - u * 100)
 }
 
-// "$0.12", "$0.03 to you", "0.4% of 5h", "0.1% of 7d"; without an estimate yet, the share shows as "…%".
+// The choice a cost in dollars shows in: tokens, and the effective rate before Codinger knows it, show API dollars.
+export const dollarMode = (mode = state.money): MoneyMode => mode === 'tokens' || (mode === 'eff' && effRate() == null) ? 'usd' : mode
+
+// "$0.12" or "0.4%": the number alone, with no words after it. Without an estimate of the
+// limit yet, a share shows as "…%".
 export function money(dollars: number, mode = state.money): string {
-  const r = effRate()
-  if (mode === 'eff' && r != null) return `${usd(dollars * r)} to you`
-  if (!isShare(mode)) return usd(dollars)
-  const s = shareOf(dollars, mode)
-  return `${s == null ? '…%' : pct(s)} of ${limitOf(mode).short}`
+  const m = dollarMode(mode)
+  if (m === 'eff') return usd(dollars * effRate()!)
+  if (m === 'usd') return usd(dollars)
+  const s = shareOf(dollars, m)
+  return s == null ? '…%' : pct(s)
 }
 
-// The same in a sentence: "0.7% of your 5-hour limit", "$0.40 to you at your effective rate", or "$1.60 at API prices".
+// The same in a sentence: "0.7% of your 5-hour limit", "$0.40 at your effective rate", or "$1.60 at API prices".
 export function moneyLong(dollars: number, mode = state.money): string {
   const r = effRate()
-  if (mode === 'eff' && r != null) return `${usd(dollars * r)} to you at your effective rate`
+  if (mode === 'eff' && r != null) return `${usd(dollars * r)} at your effective rate`
   const s = shareOf(dollars, mode)
   return s == null ? `${usd(dollars)} at API prices` : `${pct(s)} of your ${limitOf(mode).name}`
 }
 
-// What a conversation has cost so far, as a label and a tooltip. Percent: its share
-// of your 5-hour limit over the last 5 hours, and of your weekly limit over the last
-// 7 days; dollars: everything since Codinger began to count.
+// What a conversation has cost so far, as a label (the number alone) and a tooltip.
+// Percent: its share of your 5-hour limit over the last 5 hours, and of your weekly limit
+// over the last 7 days; dollars and tokens: everything since Codinger began to count.
 export function spendOf(m: SessionMeta) {
   if (m.provider) return tokensOf(m)
   if (!m.spend?.usd) return null
@@ -116,10 +120,11 @@ export function spendOf(m: SessionMeta) {
   const share = r?.fiveHour == null ? null : recent * r.fiveHour * 100
   const weekShare = r?.sevenDay == null ? null : week * r.sevenDay * 100
   const rate = effRate(), t = m.tokens, all = t ? t.input + t.read + t.write + t.output : 0
-  const label = state.money === 'eff' && rate != null ? `${usd(m.spend.usd * rate)} to you`
-    : state.money === 'tokens' && all ? `${kTokens(all)} tokens`
-    : state.money === 'week' ? `${weekShare == null ? '…%' : pct(weekShare)} in 7d`
-    : state.money === 'pct' ? `${share == null ? '…%' : pct(share)} in 5h`
+  const mode: MoneyMode = state.money === 'tokens' ? (all ? 'tokens' : 'usd') : dollarMode()
+  const label = mode === 'eff' ? usd(m.spend.usd * rate!)
+    : mode === 'tokens' ? kTokens(all)
+    : mode === 'week' ? (weekShare == null ? '…%' : pct(weekShare))
+    : mode === 'pct' ? (share == null ? '…%' : pct(share))
     : usd(m.spend.usd)
   const keep = m.spend.keep ? ` Notes and keep-warm calls: ${usd(m.spend.keep)}.` : ''
   const tip = `This session cost ${usd(m.spend.usd)} at API prices since ${new Date(m.spend.since).toLocaleDateString()}, each call at the price of that time.${keep}`
@@ -143,7 +148,7 @@ function tokensOf(m: SessionMeta) {
   const tip = `This session used ${kTokens(all)} tokens since ${new Date(t.since).toLocaleDateString()}: ${kTokens(t.input)} new input, ${kTokens(t.read)} input from the cache, ${kTokens(t.output)} output${t.reasoning ? ` (${kTokens(t.reasoning)} of it reasoning)` : ''}.`
     + (usdNow ? `\n\nAt API prices (OpenRouter's list of the makers' prices) that is ${usd(usdNow)}. Your ${name} plan pays for it.` : `\n\nCodinger has no API price for this model, so it shows no dollars. Your ${name} plan pays for it.`)
     + (limits.length ? `\n\nYour ${name} plan's limits, used by the whole account: ${limits.join(', ')}.` : '')
-  return { label: usdNow ? usd(usdNow) : `${kTokens(all)} tokens`, tip }
+  return { label: usdNow ? usd(usdNow) : kTokens(all), tip }
 }
 
 // A click on a cost shows the next choice that can show now.

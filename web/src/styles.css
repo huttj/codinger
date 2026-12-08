@@ -2188,3 +2188,10 @@ mark.pv-mark { background: var(--hl-draft); color: inherit; border-radius: 2px; 
 .read-ask.answered { border-color: var(--line); background: none; }
 .read-ask.answered.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
 .read-ask.answered .perm-head { color: var(--muted); }
+
+/* A version in the version menu (Artifacts.tsx VersionPicker): its number and age at the left, the
+   age in gray, and its cost at the right, digits of one width so the decimal points line up. */
+.version-row { display: flex; gap: 16px; justify-content: space-between; min-width: 150px; font-variant-numeric: tabular-nums; }
+.version-age { margin-left: 5px; color: var(--muted); }
+.version-picker .picker-main { display: flex; align-self: stretch; }
+.version-picker .version-row { flex: 1; }

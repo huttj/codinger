@@ -9,7 +9,8 @@ import { CheckIcon } from './Icons.tsx'
 import { useCosts } from './CostPanel.tsx'
 import { useStore } from '../store.ts'
 import { rollUp, suggestedPrice } from '../../../shared/agentplans.ts'
-import { money } from '../../../shared/costs.ts'
+import { daysAgo, money, type CostsReply } from '../../../shared/costs.ts'
+import { kTokens } from '../util.ts'
 import { PROVIDER_NAMES, type ProviderId } from '../../../shared/providers.ts'
 import type { AgentLimits, Settings, Usage } from '../../../shared/types.ts'
 
@@ -41,7 +42,9 @@ const shareOf = (p: Plan) => p.week ?? p.month ?? p.five ?? 0
 // meter's rate (the share of the limit one dollar uses); the other CLIs report no dollars.
 // plan-week: what you pay, in the share you used: each priced plan's share of its window times
 // what you pay for that window (a week of the monthly price, or the month for a monthly quota).
-type View = 'together' | 'week' | 'five' | 'usd-week' | 'usd-five' | 'plan-week'
+// tokens-week: the tokens of Claude's calls in the last 7 days, on all your machines (the usage
+// ledger, server/usage.ts): new input, cache writes, cache reads and output.
+type View = 'together' | 'week' | 'five' | 'usd-week' | 'usd-five' | 'plan-week' | 'tokens-week'
 const VIEWS: { v: View; label: string }[] = [
   { v: 'together', label: 'All plans together' },
   { v: 'week', label: 'Weekly, each agent' },
@@ -49,6 +52,7 @@ const VIEWS: { v: View; label: string }[] = [
   { v: 'usd-week', label: 'API dollars, week' },
   { v: 'usd-five', label: 'API dollars, 5 hours' },
   { v: 'plan-week', label: 'Plan dollars, week' },
+  { v: 'tokens-week', label: 'Tokens, 7 days' },
 ]
 const readView = (): View => { const v = localStorage.getItem('codinger.limitsView'); return VIEWS.some((x) => x.v === v) ? v as View : 'together' }
 const readHidden = (): ProviderId[] => { try { return JSON.parse(localStorage.getItem('codinger.limitsHidden') ?? '[]') } catch { return [] } }
@@ -73,10 +77,18 @@ function plansDollars(plans: Plan[]): { used: number; whole: number } | null {
   return each.length ? { used: each.reduce((a, x) => a + x.used, 0), whole: each.reduce((a, x) => a + x.whole, 0) } : null
 }
 
+// Claude's tokens in the last 7 days, from the costs reply; null before it came.
+function weekTokens(c: CostsReply | null): number | null {
+  if (!c?.tokens) return null
+  const from = daysAgo(6)
+  return Object.entries(c.tokens).reduce((n, [d, x]) => d >= from ? n + x : n, 0) || null
+}
+const tokensText = (n: number) => n >= 1e9 ? `${+(n / 1e9).toFixed(1)}B` : kTokens(n)
+
 // Whether a view has data for the plans you show. The menu lists only the views that have, and
 // the footer shows "All plans together" while the view you picked has none (it comes back when
 // its data does).
-function hasData(v: View, plans: Plan[], u: Usage): boolean {
+function hasData(v: View, plans: Plan[], u: Usage, c: CostsReply | null): boolean {
   const claude = plans.some((p) => p.id === 'claude')
   switch (v) {
     case 'together': return true
@@ -85,6 +97,7 @@ function hasData(v: View, plans: Plan[], u: Usage): boolean {
     case 'usd-week': return claude && !!dollars(u, 'sevenDay')
     case 'usd-five': return claude && !!dollars(u, 'fiveHour')
     case 'plan-week': return !!plansDollars(plans)
+    case 'tokens-week': return claude && weekTokens(c) != null
   }
 }
 
@@ -98,7 +111,7 @@ export function LimitsRollUp({ u, openSettings }: { u: Usage; openSettings(): vo
   const all = plansOf(u, st.settings, c?.plan?.usd ?? null)
   if (!all.length) return null
   const plans = all.filter((p) => !hidden.includes(p.id))
-  const shows = hasData(view, plans, u) ? view : 'together'
+  const shows = hasData(view, plans, u, c) ? view : 'together'
   const pick = (v: View) => { setView(v); localStorage.setItem('codinger.limitsView', v) }
   const toggle = (id: ProviderId) => {
     const next = hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id]
@@ -107,15 +120,15 @@ export function LimitsRollUp({ u, openSettings }: { u: Usage; openSettings(): vo
   return (
     <>
       <div className="usage" data-pid="limits-rollup" ref={anchor} onClick={() => setOpen(!open)}>
-        <Face u={u} plans={plans} view={shows} />
+        <Face u={u} plans={plans} view={shows} c={c} />
       </div>
-      {open && <LimitsMenu at={anchor.current} u={u} all={all} hidden={hidden} view={shows} pick={pick} toggle={toggle} openSettings={() => { setOpen(false); openSettings() }} onClose={() => setOpen(false)} />}
+      {open && <LimitsMenu at={anchor.current} u={u} c={c} all={all} hidden={hidden} view={shows} pick={pick} toggle={toggle} openSettings={() => { setOpen(false); openSettings() }} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
 // What the footer shows for the view: one number, or one for each agent with its logo.
-function Face({ u, plans, view }: { u: Usage; plans: Plan[]; view: View }) {
+function Face({ u, plans, view, c }: { u: Usage; plans: Plan[]; view: View; c: CostsReply | null }) {
   if (!plans.length) return <span>Limits</span>
   const many = plans.length > 1
   // A 5-hour share close to its limit shows next to the other views.
@@ -140,6 +153,10 @@ function Face({ u, plans, view }: { u: Usage; plans: Plan[]; view: View }) {
       {hotPart}
     </>
   }
+  if (view === 'tokens-week') return <>
+    <span>7d</span><span className="usage-dot">·</span><span>{tokensText(weekTokens(c) ?? 0)}</span>
+    {hotPart}
+  </>
   const d = view === 'plan-week' ? plansDollars(plans) : plans.some((p) => p.id === 'claude') ? dollars(u, view === 'usd-five' ? 'fiveHour' : 'sevenDay') : null
   return <>
     <span>{view === 'usd-five' ? '5h' : '7d'}</span><span className="usage-dot">·</span>
@@ -148,8 +165,8 @@ function Face({ u, plans, view }: { u: Usage; plans: Plan[]; view: View }) {
   </>
 }
 
-function LimitsMenu({ at, u, all, hidden, view, pick, toggle, openSettings, onClose }: {
-  at: HTMLElement | null; u: Usage; all: Plan[]; hidden: ProviderId[]; view: View
+function LimitsMenu({ at, u, c, all, hidden, view, pick, toggle, openSettings, onClose }: {
+  at: HTMLElement | null; u: Usage; c: CostsReply | null; all: Plan[]; hidden: ProviderId[]; view: View
   pick(v: View): void; toggle(id: ProviderId): void; openSettings(): void; onClose(): void
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -174,6 +191,7 @@ function LimitsMenu({ at, u, all, hidden, view, pick, toggle, openSettings, onCl
   const week = dollars(u, 'sevenDay'), five = dollars(u, 'fiveHour')
   const value = (v: View) => {
     if (v === 'together') return r ? pct(r.share) : ''
+    if (v === 'tokens-week') return tokensText(weekTokens(c) ?? 0)
     if (v === 'week' || v === 'five') return shown.map((p) => v === 'five' ? p.five : p.week ?? p.month).filter((x) => x != null).map((x) => pct(x!)).join(' · ')
     const d = v === 'plan-week' ? plansDollars(shown) : v === 'usd-week' ? week : five
     return d ? `${money(d.used)} of ${money(d.whole)}` : ''
@@ -196,7 +214,7 @@ function LimitsMenu({ at, u, all, hidden, view, pick, toggle, openSettings, onCl
   return (
     <div className="menu ctx-menu limits-menu" ref={box} data-pid="limits-menu" style={pos ?? { left: -9999, bottom: 0 }}>
       <div className="ctx-head">Show</div>
-      {VIEWS.filter((x) => hasData(x.v, shown, u)).map((x) => (
+      {VIEWS.filter((x) => hasData(x.v, shown, u, c)).map((x) => (
         <button key={x.v} className="lm-item" data-pid={`limits-view-${x.v}`} onClick={() => pick(x.v)}>
           <span className="lm-check">{view === x.v && <CheckIcon size={13} />}</span>
           <span>{x.label}</span>

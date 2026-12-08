@@ -17,7 +17,7 @@ import { isPrompt } from './meter.ts'
 import { costOf } from '../shared/prices.ts'
 import { dayKey } from '../shared/costs.ts'
 import { hubAuth, remoteStatus } from './remote.ts'
-import { addTok, differ, digest, noTok, type Ledger, type Tok, type UsageConv, type UsageReply } from '../shared/usage.ts'
+import { addTok, differ, digest, noTok, tokIn, type Ledger, type Tok, type UsageConv, type UsageReply } from '../shared/usage.ts'
 import { readSafe, writeSafeQuiet } from './safefile.ts'
 
 const FILE = path.join(DATA, 'usage.json')
@@ -284,6 +284,15 @@ export function tokOf(claudeIds: string[]): { tok: Tok; first: number } | null {
   for (const c of cs) addTok(tok, c.tok)
   return { tok, first: Math.min(...cs.map((c) => c.first)) }
 }
+// The tokens of each day (new input, cache writes, cache reads and output), on this machine
+// and on your other machines (their last synced ledgers).
+export function tokensByDay(): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const ran of [saved.ran, ...others().map((l) => l.ran)])
+    for (const [d, x] of Object.entries(ran)) for (const t of Object.values(x)) out[d] = (out[d] ?? 0) + tokIn(t) + t.out
+  return out
+}
+
 // When the first pass over the copy ends (at once if one ended already).
 let scanned: () => void = () => {}
 export const firstPass = new Promise<void>((r) => { scanned = r })

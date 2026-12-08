@@ -4,7 +4,7 @@
 // a server on another port, so their scripts never share Codinger's origin.
 
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Artifact, ArtifactCost, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
+import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { api, artifactIn, artifactsBase, changed, here, hubLabel, LOCAL, setPanel, setPanelLarge, showArchive, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
@@ -13,7 +13,7 @@ import { AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, Ch
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
-import { effRate, isShare, pct, shareOf, usd } from '../cache.ts'
+import { money, usd } from '../cache.ts'
 import { sessionsOf, useArtifactMove } from './ArtifactMove.tsx'
 import { archiveMatch, type Archived, type MenuItem } from './Sidebar.tsx'
 import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
@@ -269,9 +269,10 @@ export function PublishToasts() {
 
 // A small menu in place of a native select: the current choice on a button, the choices below it.
 // short: what the button says when it is chosen (the label by default). icon: before the label.
-// sep: a line after the choice, between it and the next ones.
+// sep: a line after the choice, between it and the next ones. label: text, or a row of columns
+// (the version menu's); then short says what the button shows.
 // As a native menu: press, drag to a choice and release to pick it; a click opens the list (pressMenu.ts).
-type Choice<T> = { value: T; label: string; sub?: string; short?: string; star?: boolean; icon?: React.ReactNode; sep?: boolean }
+type Choice<T> = { value: T; label: React.ReactNode; sub?: string; short?: string; star?: boolean; icon?: React.ReactNode; sep?: boolean }
 export function Picker<T>({ value, choices, onPick, label, className }: { value: T; choices: Choice<T>[]; onPick(v: T): void; label: string; className?: string }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -327,9 +328,11 @@ function VersionPicker({ a, v, onPick }: { a: Artifact; v?: number; onPick(v?: n
   const who = (n: number) => { const t = a.edits.find((e) => e.v === n); return t && st.sessions.find((x) => x.id === here(t.sid))?.title }
   const choices = [...a.versions].reverse().map((x) => ({
     value: x.n === a.latest ? 0 : x.n,
-    label: x.n === a.latest ? `Latest · v${x.n}` : `Version ${x.n}`,
+    // "v37 · 46m" at the left, the age in gray, and the cost at the right edge. Then the session that made
+    // it. The newest is at the top: it needs no word.
+    label: <span className="version-row"><span>v{x.n}<span className="version-age">· {timeAgo(x.at).replace(/^just /, '').replace(/ ago$/, '')}</span></span><span>{a.cost?.versions[x.n] ? costLabel(a.cost.versions[x.n]) : ''}</span></span>,
     short: `v${x.n}`,
-    sub: [timeAgo(x.at), who(x.n), on(x.n)].filter(Boolean).join(' · '),
+    sub: [who(x.n), on(x.n)].filter(Boolean).join(' · '),
   }))
   return <Picker label="Version" className="version-picker" value={v != null && v !== a.latest ? v : 0} choices={choices} onPick={(n) => onPick(n || undefined)} />
 }
@@ -340,18 +343,13 @@ function VersionBar({ a, v, onLatest }: { a: Artifact; v: number; onLatest(): vo
   return <div className="artifact-version">Version {v} of {a.latest}<button className="link" onClick={onLatest}>Show the latest</button></div>
 }
 
-// What the work on an artifact cost (server/artifactcost.ts reads it from the transcripts): its
-// newest version, then the total, as the sidebar shows costs (Settings > Costs). Dollars at API
-// prices or at your effective rate, tokens, or a share of the weekly limit (for the 5-hour choice
-// too: an artifact's work is usually older than 5 hours). A dash: no turn counted for that version.
-function costText(c: ArtifactCost, latest: number | undefined, mode: typeof state.money): string {
-  const v = latest != null ? c.versions[latest] : undefined
-  const pair = (f: (x: { usd: number; tokens: number }) => string, after = '') => `${v ? f(v) : '—'} / ${f(c)}${after}`
-  if (mode === 'tokens') return pair((x) => kTokens(x.tokens), ' tokens')
-  const r = effRate()
-  if (mode === 'eff' && r != null) return pair((x) => usd(x.usd * r), ' to you')
-  if (!isShare(mode)) return pair((x) => usd(x.usd))
-  return pair((x) => { const s = shareOf(x.usd, 'week'); return s == null ? '…%' : pct(s) }, ' of 7d')
+// What the work on an artifact, or on one of its versions, cost (server/artifactcost.ts reads it
+// from the transcripts), as the sidebar shows costs (Settings > Costs): dollars at API prices or at
+// your effective rate, tokens, or a share of the weekly limit (for the 5-hour choice too: an
+// artifact's work is usually older than 5 hours). The list shows the total; the version menu, each version's.
+function costLabel(x: { usd: number; tokens: number }): string {
+  if (state.money === 'tokens') return kTokens(x.tokens)
+  return money(x.usd, state.money === 'pct' ? 'week' : state.money)
 }
 
 // Starred artifacts first; else the order stays (the newest change first).
@@ -567,7 +565,7 @@ export function ArtifactsView() {
                 <span className="muted small artifact-row-sub">
                   {timeAgo(x.mtime)}{sids.size > 0 && ` · ${sids.size} ${sids.size === 1 ? 'session' : 'sessions'}`}
                   {Vis && <> · <span className="artifact-row-pub" aria-label={`Published, ${x.published!.visibility}, version ${x.published!.version}`}><Vis size={11} />v{x.published!.version}</span></>}
-                  {x.cost && ` · ${costText(x.cost, x.latest, st.money)}`}
+                  {x.cost && ` · ${costLabel(x.cost)}`}
                 </span>
                 {x.error && <span className="small err">{x.error}</span>}
               </button>

@@ -22,7 +22,7 @@ import { costOf } from '../shared/prices.ts'
 import { PLANS, dayKey, type CostDay, type CostsReply, type Extra, type Plan } from '../shared/costs.ts'
 import type { Usage } from '../shared/types.ts'
 import { isPrompt, onCount, rate, startOffsets } from './meter.ts'
-import { others, surfaces } from './usage.ts'
+import { others, surfaces, tokensByDay } from './usage.ts'
 import { readSafe, writeSafeQuiet } from './safefile.ts'
 
 const FILE = path.join(DATA, 'costs.json')
@@ -184,7 +184,7 @@ export async function reply(): Promise<CostsReply> {
   for (const l of ls) for (const [k, x] of Object.entries(l.costs!)) d[k] = d[k] ? join(d[k], x) : x
   const keys = Object.keys(d).sort()
   return {
-    plan: plan(), days: d, rate: bestRate(), extra: saved.extra ?? null, extraMonths: saved.extraMonths ?? {}, scanning, since: keys[0] ?? null,
+    plan: plan(), days: d, tokens: tokensByDay(), rate: bestRate(), extra: saved.extra ?? null, extraMonths: saved.extraMonths ?? {}, scanning, since: keys[0] ?? null,
     others: ls.map((l) => ({ machine: l.machine, ...(l.label ? { label: l.label } : {}), at: l.check?.at ?? null })),
   }
 }
