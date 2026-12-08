@@ -204,6 +204,26 @@ export function starArtifact(name: string, on: boolean) {
   saveRecord()
 }
 
+// Give an artifact another title: the user's rename. It goes in artifact.json, so a publish and the
+// agents use it too. The file keeps its time, so the rename does not move the artifact up the list.
+export function renameArtifact(name: string, title: string) {
+  title = title.trim()
+  if (!title || title.length > 200) throw new Error('A title has 1 to 200 characters.')
+  const file = path.join(dirOf(name), 'artifact.json')
+  if (!NAME_RE.test(name) || !fs.existsSync(file)) throw new Error(`There is no artifact "${name}".`)
+  const { atime, mtime } = fs.statSync(file)
+  const raw = fs.readFileSync(file, 'utf8')
+  const m = JSON.parse(raw) as Manifest
+  const was = m.title != null ? `"title": ${JSON.stringify(m.title)}` : null
+  m.title = title
+  // Only the title's text changes, so the file keeps the format the agent gave it. If that text is
+  // not there once as such, the whole file is written again (2 spaces, its newline at the end as it was).
+  const one = was != null && raw.split(was).length === 2 ? raw.replace(was, () => `"title": ${JSON.stringify(title)}`) : null
+  const out = one != null && JSON.stringify(JSON.parse(one)) === JSON.stringify(m) ? one : JSON.stringify(m, null, 2) + (raw.endsWith('\n') ? '\n' : '')
+  fs.writeFileSync(file, out)
+  fs.utimesSync(file, atime, mtime)
+}
+
 // Archive an artifact, or take it out of the archive. An archived one still opens from a link or a
 // card, and an agent can still show it; only the Artifacts page's list leaves it out.
 export function archiveArtifact(name: string, on: boolean) {

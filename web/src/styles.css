@@ -1424,11 +1424,11 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .row-icon { flex: none; display: inline-flex; margin-left: 6px; }
 .row-artifacts { color: var(--muted); }
 .row-spend { color: var(--muted); }
-.tip { position: fixed; z-index: 100; max-width: min(380px, 90vw); padding: 7px 10px; border-radius: 8px; background: light-dark(var(--card), var(--text)); color: light-dark(var(--text), var(--bg)); border: 1px solid light-dark(var(--line), transparent); font-size: calc(12.5px * var(--fs, 1)); line-height: 1.4; white-space: pre-line; pointer-events: none; opacity: 0; transition: opacity .1s; box-shadow: 0 4px 16px light-dark(rgba(0, 0, 0, .12), rgba(0, 0, 0, .25)); }
+.tip { position: fixed; z-index: 100; max-width: min(380px, 90vw); padding: 3px 7px; border-radius: 5px; background: light-dark(var(--card), var(--text)); color: light-dark(var(--text), var(--bg)); border: 1px solid light-dark(var(--line), transparent); font-size: calc(12.5px * var(--fs, 1)); line-height: 1.4; white-space: pre-line; pointer-events: none; opacity: 0; transition: opacity .1s; box-shadow: 0 4px 16px light-dark(rgba(0, 0, 0, .12), rgba(0, 0, 0, .25)); }
 .appearance-row:has([data-pid="appearance-logos"]) { flex-wrap: wrap; row-gap: 6px; }
 .appearance-row .link.danger { color: var(--bad); font-size: calc(12.5px * var(--fs, 1)); }
 .tip.on { opacity: 1; }
-.tip.card { max-width: min(360px, calc(100vw - 12px)); padding: 9px 11px; background: var(--card); color: var(--text); border-color: var(--line); white-space: normal; }
+.tip.card { max-width: min(360px, calc(100vw - 12px)); padding: 6px 8px; background: var(--card); color: var(--text); border-color: var(--line); white-space: normal; }
 .link-card .lc-head { color: var(--muted); font-size: .92em; }
 .link-card .lc-title { font-weight: 600; margin-top: 1px; overflow-wrap: anywhere; }
 .link-card .lc-text { margin-top: 4px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
@@ -1815,6 +1815,10 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-detail-head > .grow h2 { display: flex; align-items: center; gap: 4px; }
 .artifact-detail-head h2 .star-toggle { flex: none; padding: 6px; margin: -4px; }
 .artifact-h2-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A click on the title renames the artifact (Artifacts.tsx: ArtifactTitle). */
+.artifact-h2-text.rename { cursor: text; padding: 1px 4px; margin: -1px -4px; border-radius: 5px; }
+.artifact-h2-text.rename:hover { background: rgba(127, 127, 127, .12); }
+.artifact-title-edit { flex: 1; min-width: 0; width: auto; margin: -3px 0 -3px -5px; padding: 2px 4px; }
 /* Stars (Artifacts.tsx: ArtifactStar). In the list, a star shows on a starred row, and on the row under the pointer. */
 /* In the middle of the title's line. */
 /* The star, and under it Archive (Restore in archive mode): on hover only. On a phone, a long press on the row has it. */

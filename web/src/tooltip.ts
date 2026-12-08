@@ -8,6 +8,9 @@
 // time the pointer is on it, so the browser's own never shows; React sets the
 // title again only when it changes, and then it moves over again.
 //
+// A click hides the tip, and it does not show again until the pointer leaves the element and
+// comes back to it.
+//
 // On a touch screen there is no hover. A finger that holds still on an element
 // shows its tip, and the click when the finger lets go is dropped. A tap shows
 // the tip only on an element that does nothing on a tap. On an element with data-tip-touch (a
@@ -31,6 +34,8 @@ export function initTooltips() {
   document.body.appendChild(tip)
   let target: HTMLElement | null = null
   let timer = 0
+  // The element a click hid the tip of: no tip for it until the pointer goes to another element.
+  let quiet: HTMLElement | null = null
 
   const hide = () => { clearTimeout(timer); target = null; tip.classList.remove('on') }
   const show = (el: HTMLElement, touch = false) => {
@@ -143,6 +148,8 @@ export function initTooltips() {
   document.addEventListener('mouseover', (e) => {
     if (Date.now() - touchAt < 1000) return
     const el = tipped(e.target)
+    if (el && el === quiet) return
+    quiet = null
     if (el === target) return
     hide()
     if (!el) return
@@ -153,6 +160,18 @@ export function initTooltips() {
   new MutationObserver(() => { if (target && tip.classList.contains('on')) show(target) })
     .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-tip'] })
   document.addEventListener('scroll', hide, true)
+  // A press with a mouse or a pen hides the tip of the element under it, also one that waits to show.
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' || tip.contains(e.target as Node)) return
+    const el = tipped(e.target)
+    if (!el) return
+    quiet = el
+    hide()
+  }, true)
+  // The pointer leaves that element (also into a frame, which sends no mouseover here): its tip can show again.
+  document.addEventListener('mouseout', (e) => {
+    if (quiet && !quiet.contains(e.relatedTarget as Node | null)) quiet = null
+  })
   startPrefetch()
   window.addEventListener('blur', hide)
 }

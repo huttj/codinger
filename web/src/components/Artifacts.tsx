@@ -9,13 +9,13 @@ import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { api, artifactIn, artifactsBase, changed, here, hubLabel, LOCAL, setPanel, setPanelLarge, showArchive, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
-import { AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
+import { AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { effRate, isShare, pct, shareOf, usd } from '../cache.ts'
 import { sessionsOf, useArtifactMove } from './ArtifactMove.tsx'
-import { archiveMatch, type Archived } from './Sidebar.tsx'
+import { archiveMatch, type Archived, type MenuItem } from './Sidebar.tsx'
 import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
 // The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
 const ArtifactChat = lazy(() => import('./ArtifactChat.tsx').then((m) => ({ default: m.ArtifactChat })))
@@ -377,6 +377,38 @@ function ArtifactArchive({ a }: { a: Artifact }) {
   </button>
 }
 
+// Give it another title (server/artifacts.ts: renameArtifact writes it in artifact.json).
+function rename(a: Artifact, title: string) {
+  title = title.trim()
+  if (!title || title === a.title) return
+  state.artifacts = state.artifacts.map((x) => x.name === a.name ? { ...x, title } : x)
+  changed()
+  void api(`/api/artifacts/${encodeURIComponent(a.name)}/title`, 'POST', { title })
+}
+// The title in the head: a click on it opens a field to rename it (as a session's title does).
+// Enter or a click away keeps the new title; Escape keeps the old one.
+function ArtifactTitle({ a, editing, setEditing }: { a: Artifact; editing: boolean; setEditing(on: boolean): void }) {
+  // What you typed; until then (null) the field shows the artifact's title.
+  const [draft, setDraft] = useState<string | null>(null)
+  const field = useRef<HTMLInputElement>(null)
+  // Escape: the blur when the field goes away keeps the old title.
+  const cancel = useRef(false)
+  // The whole title is selected, so what you type replaces it: a frame later, after the click that
+  // opened the field has ended (it puts the caret at the end).
+  useEffect(() => {
+    if (!editing) return
+    setDraft(null)
+    cancel.current = false
+    field.current?.focus()
+    const f = requestAnimationFrame(() => field.current?.select())
+    return () => cancelAnimationFrame(f)
+  }, [editing])
+  if (!editing) return <span className="artifact-h2-text rename" onClick={() => setEditing(true)}>{a.title}</span>
+  const save = () => { if (draft != null && !cancel.current) rename(a, draft); setEditing(false) }
+  return <input ref={field} className="title-edit artifact-title-edit" aria-label="Title of the artifact" value={draft ?? a.title} maxLength={200} onChange={(e) => setDraft(e.target.value)} onBlur={save}
+    onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { cancel.current = true; setEditing(false) } }} />
+}
+
 // tip: false in a list, where the pointer goes over it all the time.
 export function ArtifactStar({ a, tip = true }: { a: Artifact; tip?: boolean }) {
   const label = a.starred ? 'Remove the star' : 'Star it: starred artifacts come first'
@@ -493,8 +525,13 @@ export function ArtifactsView() {
   const tab = a && windowUrl(a.name, v)
   // The list's width: drag its border.
   const [listW, setListW] = useWidth('artifactsList', 300)
-  // A right click on an artifact (a long press on a phone): archive it, or move it to another workspace (ArtifactMove.tsx).
-  const mover = useArtifactMove(archive)
+  // The title in the head is a field (a click on it, or Rename in the menu of a row).
+  const [naming, setNaming] = useState<string | null>(null)
+  // A right click on an artifact (a long press on a phone): rename it, archive it, or move it to another workspace (ArtifactMove.tsx).
+  const mover = useArtifactMove((x): MenuItem[] => [
+    { label: 'Rename', icon: <PencilIcon size={14} />, run: () => { choose(x.name); setNaming(x.name) } },
+    x.archived ? { label: 'Restore', icon: <ArchiveRestoreIcon size={14} />, run: () => archive(x, false) } : { label: 'Archive', icon: <ArchiveBoxIcon size={14} />, run: () => archive(x, true) },
+  ])
   return (
     <div className={`artifacts-view${picked ? ' picked' : ''}${full ? ' full' : ''}`}>
       <div className="artifacts-list" style={{ width: listW }}>
@@ -552,7 +589,7 @@ export function ArtifactsView() {
             <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
             <div className="grow">
               <h2>
-                <span className="artifact-h2-text">{a.title}</span><ArtifactStar a={a} /><ArtifactArchive a={a} />
+                <ArtifactTitle a={a} editing={naming === a.name} setEditing={(on) => setNaming(on ? a.name : null)} /><ArtifactStar a={a} /><ArtifactArchive a={a} />
                 <button className={`icon-btn artifact-info-btn${info ? ' on' : ''}`} aria-expanded={info} aria-label="About this artifact" onClick={() => setInfo(!info)}><InfoIcon size={14} /></button>
               </h2>
             </div>

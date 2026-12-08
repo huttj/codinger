@@ -12,7 +12,6 @@ import { shortPath } from './DirPicker.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { CtxMenu, type MenuAt, type MenuItem } from './Sidebar.tsx'
-import { ArchiveBoxIcon, ArchiveRestoreIcon } from './Icons.tsx'
 
 // The sessions an artifact is in the workspaces of: those that changed it, or, if none did (a
 // script wrote it), those that showed it. Only the sessions this page knows.
@@ -35,8 +34,8 @@ function startedBy(s: SessionMeta, list: SessionMeta[]): SessionMeta[] {
 const nameOf = (id: string) => workspaces().find((w) => w.id === id)?.name ?? id
 
 // The right click (or long press) on an artifact in the list: the menu, then the dialog.
-// archive: archives the artifact, or takes it out of the archive (the menu's first item).
-export function useArtifactMove(archive?: (a: Artifact, on: boolean) => void) {
+// first: the items before the moves (rename, archive), for the artifact clicked.
+export function useArtifactMove(first?: (a: Artifact) => MenuItem[]) {
   const st = useStore()
   const [menu, setMenu] = useState<MenuAt | null>(null)
   const [move, setMove] = useState<{ a: Artifact; to: Workspace } | null>(null)
@@ -46,9 +45,7 @@ export function useArtifactMove(archive?: (a: Artifact, on: boolean) => void) {
     const moves: MenuItem[] = mine.length
       ? [{ head: 'Move to workspace' }, ...to.map((w) => ({ label: w.name, icon: <WsIcon name={iconOf(w)} size={14} />, run: () => setMove({ a, to: w }) }))]
       : [{ head: 'No session to move' }]
-    setMenu({ x, y, items: archive
-      ? [a.archived ? { label: 'Restore', icon: <ArchiveRestoreIcon size={14} />, run: () => archive(a, false) } : { label: 'Archive', icon: <ArchiveBoxIcon size={14} />, run: () => archive(a, true) }, 'line', ...moves]
-      : moves })
+    setMenu({ x, y, items: first ? [...first(a), 'line', ...moves] : moves })
   }
   // A finger that holds still on a row for half a second opens the menu; the click after it does nothing.
   const press = useRef<{ timer: number; x: number; y: number } | null>(null)
