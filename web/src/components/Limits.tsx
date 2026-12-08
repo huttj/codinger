@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AgentLogo } from './AgentLogos.tsx'
 import { CheckIcon } from './Icons.tsx'
 import { useCosts } from './CostPanel.tsx'
-import { useStore } from '../store.ts'
+import { changed, state, useStore } from '../store.ts'
 import { rollUp, suggestedPrice } from '../../../shared/agentplans.ts'
 import { daysAgo, money, type CostsReply } from '../../../shared/costs.ts'
 import { kTokens } from '../util.ts'
@@ -54,6 +54,9 @@ const VIEWS: { v: View; label: string }[] = [
   { v: 'plan-week', label: 'Plan dollars, week' },
   { v: 'tokens-week', label: 'Tokens, 7 days' },
 ]
+// How costs show for each view (state.money): a share of the weekly or 5-hour limit, API dollars,
+// dollars at your effective rate (what the plan dollars are), or tokens.
+const MONEY: Record<View, typeof state.money> = { together: 'week', week: 'week', five: 'pct', 'usd-week': 'usd', 'usd-five': 'usd', 'plan-week': 'eff', 'tokens-week': 'tokens' }
 const readView = (): View => { const v = localStorage.getItem('codinger.limitsView'); return VIEWS.some((x) => x.v === v) ? v as View : 'together' }
 const readHidden = (): ProviderId[] => { try { return JSON.parse(localStorage.getItem('codinger.limitsHidden') ?? '[]') } catch { return [] } }
 
@@ -112,7 +115,13 @@ export function LimitsRollUp({ u, openSettings }: { u: Usage; openSettings(): vo
   if (!all.length) return null
   const plans = all.filter((p) => !hidden.includes(p.id))
   const shows = hasData(view, plans, u, c) ? view : 'together'
-  const pick = (v: View) => { setView(v); localStorage.setItem('codinger.limitsView', v) }
+  const pick = (v: View) => {
+    setView(v); localStorage.setItem('codinger.limitsView', v)
+    // The footer's view is how costs show everywhere too (sessions, artifacts; web/src/cache.ts).
+    const m = MONEY[v]
+    state.money = m === 'pct' && u.noFiveHour ? 'week' : m
+    localStorage.setItem('codinger.money', JSON.stringify(state.money)); changed()
+  }
   const toggle = (id: ProviderId) => {
     const next = hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id]
     setHidden(next); localStorage.setItem('codinger.limitsHidden', JSON.stringify(next))

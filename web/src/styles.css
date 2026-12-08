@@ -2195,3 +2195,5 @@ mark.pv-mark { background: var(--hl-draft); color: inherit; border-radius: 2px; 
 .version-age { margin-left: 5px; color: var(--muted); }
 .version-picker .picker-main { display: flex; align-self: stretch; }
 .version-picker .version-row { flex: 1; }
+/* The agents' logos in the sidebar footer's limits sit 1px higher, in line with the text. */
+.usage-each .agent-logo, .usage-logos .agent-logo { position: relative; top: -1px; }
