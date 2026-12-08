@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { DATA } from './store.ts'
 import { keep } from './filehistory.ts'
+import { touch } from './touched.ts'
 
 // who: a session's id, 'you', or 'unknown' (changed before Codinger looked at the file the first time).
 // claim: the session said these changes are its own (claim_changes): lines of text (from 1), or all.
@@ -127,7 +128,10 @@ async function look(cwd: string, sid: string, started: number, until = Infinity,
   for (const p of now) {
     let s: fs.Stats
     try { s = fs.statSync(p) } catch { continue }
-    if (!s.isFile() || s.size > MAX || s.mtimeMs >= until) continue
+    if (!s.isFile() || s.mtimeMs >= until) continue
+    // The session's list of the files it changed (server/touched.ts), which a commit does not clear.
+    if (sid !== 'you' && s.mtimeMs >= started - 100) touch(sid, p, 'wrote', s.mtimeMs)
+    if (s.size > MAX) continue
     const key = `${s.mtimeMs}:${s.size}`
     if (seen.get(p) === key) continue
     seen.set(p, key)

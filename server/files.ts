@@ -1,8 +1,8 @@
 // The files of a session, for the Files pane (web/src/components/FileBrowser.tsx): its folders
 // and the files in them, and which files the pane may open. On web.codinger.app anyone with
 // your login can use the pane, so it does not open any path: only files under the session's
-// directory or the artifacts folder, and files (or folders) that the agent named in a reply or
-// wrote or edited.
+// directory or the artifacts folder, files (or folders) that the agent named in a reply, and files
+// that the session read or changed (with its subagents and shell commands too: touchedBy).
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -11,6 +11,7 @@ import { execFile } from 'node:child_process'
 import type { Event, SessionMeta } from '../shared/types.ts'
 import { ARTIFACTS } from './artifacts.ts'
 import { expandHome } from './store.ts'
+import { fileOfTool, touchedOf, type Touch } from './touched.ts'
 
 export type Entry = { name: string; kind: 'dir' | 'file'; size: number; mtime: number; dim?: boolean; secret?: boolean }
 
@@ -28,7 +29,7 @@ const under = (p: string, root: string) => p === root || p.startsWith(root.endsW
 // A path as an agent writes it: absolute, ~/, or under the session's directory, maybe with :line.
 export const resolveIn = (cwd: string, p: string) => path.resolve(expandHome(cwd), expandHome(p.trim().replace(/(:\d+){1,2}$/, '')))
 
-// Paths in inline code and in links of a reply, and the files the agent wrote or edited.
+// Paths in inline code and in links of a reply.
 const CODE = /`([^`\n]{1,400})`/g
 const LINK = /\]\(([^)\s]{1,400})\)/g
 const PATHLIKE = /^(?:~|\.{0,2})\/|^[\w.@+-]+\//
@@ -49,11 +50,42 @@ function namedBy(meta: SessionMeta, events: Event[]): Set<string> {
       if (b.type === 'text') {
         for (const m of b.text.matchAll(CODE)) if (PATHLIKE.test(m[1])) add(m[1])
         for (const m of b.text.matchAll(LINK)) if (PATHLIKE.test(m[1])) add(m[1])
-      } else if (b.type === 'tool_use' && /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(b.name)) add(b.input?.file_path ?? b.input?.notebook_path)
+      }
     }
   }
   named.set(meta.id, { n: events.length, paths })
   return paths
+}
+
+// The files the session read or changed, by real path, the newest last: its own tool calls (Read,
+// Write, Edit and the like) and the list in server/touched.ts (its subagents, its shell commands).
+const touchedCache = new Map<string, { n: number; files: Map<string, Touch> }>()
+export function touchedBy(meta: SessionMeta, events: Event[]): Map<string, Touch> {
+  let own = touchedCache.get(meta.id)
+  if (!own || own.n !== events.length) {
+    const files = new Map<string, Touch>()
+    for (const e of events) {
+      if (e.t !== 'assistant') continue
+      for (const b of e.blocks) {
+        if (b.type !== 'tool_use') continue
+        const t = fileOfTool(b.name, b.input, meta.cwd)
+        if (!t) continue
+        const abs = real(t.file)
+        const had = files.get(abs)
+        files.delete(abs)
+        files.set(abs, { ...had, [t.kind]: e.ts })
+      }
+    }
+    own = { n: events.length, files }
+    touchedCache.set(meta.id, own)
+  }
+  const out = new Map(own.files)
+  for (const [p, t] of touchedOf(meta.id)) {
+    const had = out.get(p)
+    out.delete(p)
+    out.set(p, { read: Math.max(had?.read ?? 0, t.read ?? 0) || undefined, wrote: Math.max(had?.wrote ?? 0, t.wrote ?? 0) || undefined })
+  }
+  return new Map([...out].sort(([, a], [, b]) => Math.max(a.read ?? 0, a.wrote ?? 0) - Math.max(b.read ?? 0, b.wrote ?? 0)))
 }
 
 // The full path the pane may open, or null.
@@ -62,6 +94,7 @@ export function allowed(meta: SessionMeta, events: Event[], p: string): string |
   if (isSecret(abs)) return null
   if (under(abs, real(expandHome(meta.cwd))) || under(abs, real(ARTIFACTS))) return abs
   for (const n of namedBy(meta, events)) if (under(abs, n)) return abs
+  if (touchedBy(meta, events).has(abs)) return abs
   return null
 }
 
@@ -102,11 +135,27 @@ function workedIn(meta: SessionMeta, events: Event[]) {
 // A path that message seq names (in a <review> tag, a link or inline code), when it is not under the
 // session's directory: the agent wrote it relative to a repository below that directory (a worktree, say).
 // The same path can be in several of them, so this uses the folders where the agent worked up to that
-// message, newest first, and the folders above them. Without a match, the path stays as it is.
+// message, newest first, and the folders above them. Then, a file the session read or changed whose
+// path ends with it (byName). Without a match, the path stays as it is.
 export function locate(meta: SessionMeta, events: Event[], p: string, seq: number): string {
   const cwd = path.resolve(expandHome(meta.cwd))
   const abs = resolveIn(meta.cwd, p)
   if (fs.existsSync(abs) || !under(abs, cwd)) return p
+  return inWorktree(meta, events, abs, seq) ?? byName(meta, events, p) ?? p
+}
+
+// A relative path (a bare name such as FileView.tsx, or components/FileView.tsx) that is not under
+// the session's directory as it is: the newest file the session read or changed whose path ends so.
+function byName(meta: SessionMeta, events: Event[], p: string): string | null {
+  const t = p.trim()
+  if (!t || path.isAbsolute(t) || t.startsWith('~') || t.startsWith('.')) return null
+  const tail = path.sep + path.normalize(t)
+  for (const f of [...touchedBy(meta, events).keys()].reverse()) if (f.endsWith(tail) && fs.existsSync(f)) return f
+  return null
+}
+
+function inWorktree(meta: SessionMeta, events: Event[], abs: string, seq: number): string | null {
+  const cwd = path.resolve(expandHome(meta.cwd))
   const rel = path.relative(cwd, abs)
   const dirs = workedIn(meta, events)
   const tried = new Set<string>()
@@ -117,7 +166,7 @@ export function locate(meta: SessionMeta, events: Event[], p: string, seq: numbe
       if (fs.existsSync(path.join(d, rel))) return path.join(d, rel)
     }
   }
-  return p
+  return null
 }
 
 // Which of names (in dir) git ignores; none if dir is not in a git repository.

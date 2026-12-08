@@ -61,7 +61,7 @@ import { isProvider, LIVE_EFFORT, providerOf, PROVIDER_NAMES, type ProviderId } 
 import { mergeVersions } from '../shared/models.ts'
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
 import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
-import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, uncommitted } from './files.ts'
+import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, touchedBy, uncommitted } from './files.ts'
 import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
 import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, archiveArtifact, listArtifacts, renameArtifact, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
@@ -1670,6 +1670,13 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     return send(res, 200, { path: abs, kind: 'file', size: st.size, mtime: st.mtimeMs })
   }
   if (b === 'find' && method === 'GET') return send(res, 200, await findFiles(path.resolve(s.meta.cwd), url.searchParams.get('q') ?? ''))
+  if (b === 'touched' && method === 'GET') {
+    // The files the session read or changed, the newest first, for the Files pane (server/files.ts touchedBy).
+    // A commit does not take a file off. Files that are gone and secret files are not on it.
+    const out: { path: string; read?: number; wrote?: number }[] = []
+    for (const [p, t] of touchedBy(s.meta, s.getEvents())) if (!isSecret(p) && fs.existsSync(p)) out.push({ path: p, ...t })
+    return send(res, 200, out.reverse())
+  }
   if (b === 'uncommitted' && method === 'GET') return send(res, 200, { files: await uncommitted(s.meta.cwd) })
   if (b === 'diff' && method === 'GET') {
     const abs = allowed(s.meta, s.getEvents(), url.searchParams.get('path') || '')

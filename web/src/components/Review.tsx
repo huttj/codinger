@@ -231,14 +231,16 @@ export function LineCard({ sid, d: given, focus }: { sid: string; d: LineDraft; 
   useKey(draftKey(sid, given.id))
   const d = (draftsOf(sid).find((x) => x.id === given.id) as LineDraft | undefined) ?? given
   const at = d.end > d.line ? `Lines ${d.line}–${d.end}` : `Line ${d.line}`
+  // A comment on a passage of a markdown document (MdDoc.tsx) has no verdict.
+  const doc = d.quote != null
   return (
-    <div className={`rv-card ${d.verdict}`} data-pid="line-comment" onPointerDown={(e) => e.stopPropagation()}>
+    <div className={`rv-card ${doc ? 'doc' : d.verdict}`} data-pid="line-comment" onPointerDown={(e) => e.stopPropagation()}>
       <div className="rv-card-head">
         <span className="muted">{at}{d.old ? ' (removed)' : ''}</span>
         <span className="grow" />
-        <span className="rv-seg">
+        {!doc && <span className="rv-seg">
           {LINE_WORDS.map(([v, w]) => <button key={v} className={`rv-chip ${v}${d.verdict === v ? ' on' : ''}`} onClick={() => updateLine(sid, d.id, { verdict: v })}>{w}</button>)}
-        </span>
+        </span>}
         <button className="icon-btn" data-tip="Delete the comment" onClick={() => removeDraft(sid, d.id)}><TrashIcon size={12} /></button>
       </div>
       <div className="rv-text">

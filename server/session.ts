@@ -30,6 +30,7 @@ import './codex.ts'
 import { findBin } from './providers.ts'
 import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
 import { keepMediaIn } from './media.ts'
+import { fileOfTool, touch } from './touched.ts'
 import { addSpend, costOf } from '../shared/prices.ts'
 import { appendEvent, flushEvents, imageFile, keptPrompt, knownWindow, learnModel, learnWindow, promptFile, promptHash, readEvents, writeEvents } from './store.ts'
 import { countTokens, usageTokens } from './claudetokens.ts'
@@ -604,7 +605,12 @@ export class Session {
             countTokens(m, tok, this.tokSeen.get(id)); this.tokSeen.set(id, tok)
           }
         }
-        if (msg.parent_tool_use_id) return // a subagent's own turns: too noisy for the transcript, and not this context
+        if (msg.parent_tool_use_id) {
+          // A subagent's own turns: too noisy for the transcript, and not this context. The files it
+          // reads and changes go in the session's list of files (server/touched.ts).
+          for (const b of a.content ?? []) if (b.type === 'tool_use') { const t = fileOfTool(b.name, b.input, m.cwd); if (t) touch(m.id, t.file, t.kind) }
+          return
+        }
         const blocks: Block[] = []
         for (const b of a.content ?? []) {
           // Images of local files in the text point at kept copies (server/media.ts).

@@ -11,14 +11,18 @@ export type LineVerdict = Verdict | 'unsure'
 // with no verdict, it is only your note.
 export type FileVerdict = { group: string; path: string; rel: string; verdict?: Verdict; text?: string; createdAt?: number; editedAt?: number }
 // line to end: lines of the file after the change; old: lines that the change removed (their
-// numbers before it). code: the first of the lines, for context.
-export type LineComment = { group?: string; path: string; rel: string; line: number; end: number; old?: boolean; code: string; verdict: LineVerdict; text: string; createdAt?: number; editedAt?: number }
+// numbers before it). code: the first of the lines, for context. quote: the passage you selected in
+// a markdown file shown as a document (web/src/components/MdDoc.tsx); such a comment has no verdict.
+// reaction: its text is an emoji alone, from the gutter beside a paragraph or a list item there.
+export type LineComment = { group?: string; path: string; rel: string; line: number; end: number; old?: boolean; code: string; quote?: string; reaction?: boolean; verdict: LineVerdict; text: string; createdAt?: number; editedAt?: number }
 
 const WORD: Record<LineVerdict, string> = { approve: 'approve', reject: 'reject', unsure: 'unsure' }
 
 // The text the agent receives.
 export function formatReview(files: FileVerdict[], comments: LineComment[]): string {
-  const out = ['**Review of your changes:**']
+  const quoted = comments.filter((c) => c.quote != null)
+  comments = comments.filter((c) => c.quote == null)
+  const out = [files.length || comments.length ? '**Review of your changes:**' : '**Comments on files:**']
   // A note with no verdict: the review stays open, and the user decides later.
   for (const d of files.filter((f) => !f.path)) out.push(`- ${d.verdict === 'approve' ? '**Go** for' : d.verdict === 'reject' ? '**No go** for' : 'A note, with no decision yet (the review stays open), on'} the review "${d.rel}"${d.text?.trim() ? `: ${d.text.trim().replace(/\n+/g, ' ')}` : ''}`)
   files = files.filter((f) => f.path)
@@ -32,6 +36,15 @@ export function formatReview(files: FileVerdict[], comments: LineComment[]): str
       const code = c.code.trim().slice(0, 120)
       const on = [WORD[c.verdict], c.old ? (c.end > c.line ? 'removed lines' : 'removed line') : '', code ? `on \`${code.replace(/`/g, "'")}\`` : ''].filter(Boolean).join(', ')
       out.push(`  - \`${at}\` (${on}): ${c.text.trim().replace(/\n+/g, ' ')}`)
+    }
+  }
+  // Comments on passages of a markdown file: the passage (its first 200 characters), then the comment.
+  if (quoted.length) {
+    const sub = out.length > 1 || files.length || comments.length
+    if (sub) out.push('- Comments on passages of files:')
+    for (const c of quoted) {
+      const q = c.quote!.replace(/\s+/g, ' ').trim()
+      out.push(`${sub ? '  ' : ''}- \`${c.rel}:${c.line}${c.end > c.line ? `-${c.end}` : ''}\` on "${q.length > 200 ? `${q.slice(0, 200)}…` : q}": ${c.text.trim().replace(/\n+/g, ' ')}`)
     }
   }
   return out.join('\n')

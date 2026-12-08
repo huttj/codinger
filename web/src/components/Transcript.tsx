@@ -860,7 +860,15 @@ function SentReview({ p, sid }: { p: Extract<Part, { kind: 'review' }>; sid?: st
     {(['approve', 'reject'] as const).map((v) => files(v).length > 0 && (
       <div key={v} className={`sent-dismiss sent-verdict ${v}`}>{v === 'approve' ? <CheckIcon size={11} /> : <XIcon size={11} />} {files(v).map((f) => baseName(f.rel)).join(' · ')}</div>
     ))}
-    {p.comments.map((c, i) => (
+    {p.comments.map((c, i) => c.quote != null ? (
+      // A comment or a reaction on a passage of a markdown document (MdDoc.tsx): the passage, then the comment.
+      <div key={i} className="sent-line doc">
+        <button className="link mono" onClick={() => sid && openFile(sid, `${c.path}:${c.line}`)}>{baseName(c.rel)}:{c.line}{c.end > c.line ? `–${c.end}` : ''}</button>
+        {c.reaction ? <span className="sent-react">{c.text.trim()}</span> : null}
+        <SentQuote quote={c.quote} />
+        {!c.reaction && <WithPastes text={c.text} render={renderText} sid={sid} className="md sent-reply" />}
+      </div>
+    ) : (
       <div key={i} className={`sent-line ${c.verdict}`}>
         <button className="link mono" onClick={() => open(c.path, c.old ? undefined : c.line)}>{baseName(c.rel)}:{c.line}{c.end > c.line ? `–${c.end}` : ''}</button>
         <span className={`rv-word ${c.verdict}`}>{c.verdict}</span>

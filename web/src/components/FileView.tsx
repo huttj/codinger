@@ -1,4 +1,4 @@
-// The file on view in the Files tab (FileBrowser.tsx): markdown rendered or its source, code with
+// The file on view in the Files tab (FileBrowser.tsx): markdown as a document you can comment on (MdDoc.tsx) or its source, code with
 // colours and line numbers, CSV as a table, images, video, audio, PDF, and HTML in a sandbox. Changes
 // shows what changed: git's diff against the last commit, or, where git has none, the edits the
 // agent made in this session. Wrap (kept for every file) wraps long lines of code and changes.
@@ -8,11 +8,12 @@ import { mediaKind } from '../../../shared/media.ts'
 import type { Verdict } from '../../../shared/review.ts'
 import { highlight, langOfPath } from '../highlight.ts'
 import { renderMd } from '../util.ts'
-import { BackIcon, FolderIcon, OpenIcon, SideListIcon } from './Icons.tsx'
+import { BackIcon, FolderIcon, OpenIcon } from './Icons.tsx'
 import { globalId, localId, machineOf, select, state, type LineDraft } from '../store.ts'
 import { attribute, mineOf, othersOf, parseDiff, type Author, type Hunk, type Who } from '../authors.ts'
 import { addLine, linesOf } from '../review.ts'
 import { LineCard, VerdictButtons } from './Review.tsx'
+import { fixLinks, MdDoc } from './MdDoc.tsx'
 
 const TEXT_MAX = 512 * 1024       // the first part of a long text file
 const TEXT_MORE = 4 * 1024 * 1024 // and the most that "Show more" loads (through web.codinger.app an answer is one message)
@@ -36,10 +37,9 @@ type Props = {
   sid: string; path: string; size: number; line?: number; at: number; stamp: number; rel: string; changes: boolean; edits: Edit[]
   url(p: string, run?: boolean): string; tabUrl: string; diffUrl: string; review?: ReviewOf
   canBack: boolean; onBack(): void; reveal?(): void; onLink(href: string): void
-  list?: { shown: boolean; toggle(): void }   // beside the list of files: a button that hides or shows it
 }
 
-export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits, url, tabUrl, diffUrl, review, canBack, onBack, reveal, onLink, list }: Props) {
+export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits, url, tabUrl, diffUrl, review, canBack, onBack, reveal, onLink }: Props) {
   const kind = mediaKind(path)
   const ext = langOfPath(path)?.toLowerCase() ?? ''
   const isMd = ext === 'md' || ext === 'markdown'
@@ -106,7 +106,6 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
     <div className="fb-view">
       <div className="fb-bar">
         {canBack && <button className="icon-btn" data-tip="Back to the list" onClick={onBack}><BackIcon size={14} /></button>}
-        {list && <button className={`icon-btn${list.shown ? '' : ' on'}`} data-pid="file-list-toggle" data-tip={list.shown ? 'Hide the list of files' : 'Show the list of files'} onClick={list.toggle}><SideListIcon size={14} /></button>}
         <span className="fb-path mono">{ltr(rel)}</span>
         <span className="muted fb-size">{kb(size)}</span>
         {hasChanges && <button className={`fb-toggle${diffOn ? ' on' : ''}`} data-pid="file-changes" onClick={() => setShowDiff(!diffOn)}>Changes</button>}
@@ -141,7 +140,7 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
           : text === null ? <div className="fb-note muted">Loading…</div>
           : <>
             {size > limit && <div className="fb-note muted">The file is {kb(size)}. This shows the first {kb(limit)}.{!more && <> <button className="link" onClick={() => setMore(true)}>{size > TEXT_MORE ? `Show the first ${kb(TEXT_MORE)}` : 'Show all'}</button></>}</div>}
-            {isMd && !source ? <Markdown text={text} url={url} dir={dirName(path)} onLink={onLink} />
+            {isMd && !source ? <MdDoc sid={sid} path={path} rel={rel} group={review?.group} text={text} line={line} at={at} url={url} dir={dirName(path)} onLink={onLink} />
               : isCsv && !source ? <Table text={text} tab={ext === 'tsv'} />
               : <Code text={text} lang={ext} line={line} at={at} wrap={wrap} notes={notes} />}
           </>}
@@ -346,19 +345,7 @@ function MarkdownChanges({ chunks, edits, url, dir, onLink }: { chunks: Chunk[];
 // Images and links with a path relative to the file come from its folder.
 function Markdown({ text, url, dir, onLink }: { text: string; url(p: string): string; dir: string; onLink(href: string): void }) {
   const el = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const root = el.current
-    if (!root) return
-    const local = (u: string | null) => !!u && !/^([a-z][a-z0-9+.-]*:|\/\/|#|\/api\/)/i.test(u)
-    for (const img of root.querySelectorAll('img')) {
-      const src = img.getAttribute('src')
-      if (local(src)) img.src = url(dir + sepOf(dir) + decodeURI(src!))
-    }
-    for (const a of root.querySelectorAll('a')) {
-      const href = a.getAttribute('href')
-      if (local(href)) a.addEventListener('click', (e) => { e.preventDefault(); onLink(decodeURI(href!.split('#')[0])) })
-    }
-  }, [text])
+  useEffect(() => { if (el.current) fixLinks(el.current, url, dir, onLink) }, [text])
   return <div ref={el} className="md fb-md" dangerouslySetInnerHTML={{ __html: renderMd(text) }} />
 }
 

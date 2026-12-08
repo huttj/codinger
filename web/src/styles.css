@@ -492,6 +492,7 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .fb-row:disabled { cursor: default; background: none; }
 .fb-row.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .fb-row.dim { opacity: .55; }
+.fb-more { display: block; padding: 2px 4px 2px 22px; font-size: calc(12px * var(--fs, 1)); }
 .fb-row > svg { flex: none; }
 .fb-row > svg:not(.fb-icon) { opacity: .6; }
 .fb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; max-width: 100%; }
@@ -547,6 +548,47 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .fb-ln.who.fold .fb-c { font-weight: 400; font-style: italic; padding: 1px 6px; background: color-mix(in srgb, var(--muted) 8%, var(--panel)); box-shadow: inset 3px 0 var(--who); }
 .fb-md { font-size: calc(13.5px * var(--fs, 1)); }
 .fb-md img { max-width: 100%; }
+/* A markdown file as a document (MdDoc.tsx): a column that is easy to read, the gutter of reactions at
+   its left, and the outline of its headings at the right when there is room. */
+.fb-doc-wrap { display: flex; justify-content: center; gap: 28px; padding: 20px 8px 48px 44px; }
+.md.fb-doc { position: relative; flex: 0 1 46rem; min-width: 0; font-size: calc(15px * var(--fs, 1)); line-height: 1.68; color: var(--text); }
+.md.fb-doc .fb-blk > :first-child { margin-top: 0; }
+.md.fb-doc .fb-blk + .fb-blk { margin-top: .9em; }
+.md.fb-doc .fb-blk + .fb-blk:has(> h1, > h2) { margin-top: 1.9em; }
+.md.fb-doc .fb-blk + .fb-blk:has(> h3, > h4) { margin-top: 1.5em; }
+.md.fb-doc p, .md.fb-doc ul, .md.fb-doc ol { margin: 0; }
+.md.fb-doc li + li { margin-top: .3em; }
+.md.fb-doc li > ul, .md.fb-doc li > ol { margin-top: .3em; }
+.md.fb-doc h1, .md.fb-doc h2, .md.fb-doc h3, .md.fb-doc h4 { margin: 0; line-height: 1.3; font-weight: 650; letter-spacing: -.01em; border: none; padding: 0; scroll-margin-top: 16px; }
+.md.fb-doc h1 { font-size: 1.85em; letter-spacing: -.02em; }
+.md.fb-doc h2 { font-size: 1.4em; }
+.md.fb-doc h3 { font-size: 1.15em; }
+.md.fb-doc h4 { font-size: 1em; }
+.md.fb-doc a { color: var(--accent); text-decoration: none; }
+.md.fb-doc a:hover { text-decoration: underline; }
+.md.fb-doc :not(pre) > code { font-size: .88em; padding: .1em .35em; border-radius: 5px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.md.fb-doc pre { font-size: .86em; line-height: 1.55; padding: 12px 14px; border-radius: 8px; background: var(--card); }
+.md.fb-doc blockquote { margin: 0; padding: 2px 0 2px 14px; border-radius: 0; color: color-mix(in srgb, var(--text) 72%, transparent); }
+.md.fb-doc img { max-width: 100%; border-radius: 6px; }
+.md.fb-doc hr { border: none; height: 1px; background: var(--line); margin: 0; }
+.md.fb-doc table { font-size: .92em; }
+.md.fb-doc li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.35em; }
+.md.fb-doc li > input[type="checkbox"] { margin: 0 .45em 0 0; vertical-align: -.1em; accent-color: var(--accent); }
+.md.fb-doc .fb-blk.flash { animation: fb-flash 1.6s ease-out; border-radius: 6px; }
+@keyframes fb-flash { from { background: var(--hl-draft); } to { background: transparent; } }
+.md.fb-doc .rv-card { margin: 10px 0; width: 100%; }
+.md.fb-doc .rv-card.doc { background: color-mix(in srgb, var(--hl-draft) 40%, var(--card)); }
+.fb-front { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0 0 1.4em; padding: 10px 14px; border-radius: 8px; background: var(--card); font-size: .82em; line-height: 1.5; }
+.fb-front dt { color: var(--muted); }
+.fb-front dd { margin: 0; overflow-wrap: anywhere; }
+.fb-gutter { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.fb-outline { display: none; flex: none; width: 180px; align-self: flex-start; position: sticky; top: 20px; max-height: calc(100vh - 140px); overflow-y: auto; font-size: calc(12.5px * var(--fs, 1)); line-height: 1.35; }
+.fb-outline a { display: block; padding: 3px 8px; border-radius: 5px; color: var(--muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-outline a:hover { color: var(--text); background: var(--card); }
+.fb-outline a.on { color: var(--text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+@container (min-width: 940px) { .fb-outline { display: block; } }
+.fb-content:has(> .fb-doc-wrap) { padding: 0; background: var(--bg); }
+.sent-line.doc .sent-react { margin-right: 4px; }
 /* The changes of a markdown file, rendered (FileView.tsx MarkdownChanges): removed runs red, added runs green. */
 .fb-mchunk { padding: 0 8px; }
 .fb-mchunk > .fb-md > :first-child { margin-top: 0; }

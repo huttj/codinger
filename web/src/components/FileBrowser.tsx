@@ -1,5 +1,5 @@
 // The Files tab of the panel beside a session (SidePanel.tsx): a search of its files, the files the
-// agent wrote or edited, the files you attached (shared/files.ts), its folder as a tree, and the
+// session changed and the files it only read (with its subagents and shell commands), the files you attached (shared/files.ts), its folder as a tree, and the
 // file you pick (FileView.tsx), beside the list when there is room and in its place when not. A path
 // in a reply opens here too (AssistantMessage.tsx). The server decides which files the tab may open
 // (server/files.ts).
@@ -9,7 +9,7 @@ import type { SessionMeta } from '../../../shared/types.ts'
 import { filesIn } from '../../../shared/files.ts'
 import { api, changed, LOCAL, localId, machineOf, media, panelOf, setPanel, setPanelLarge, state, useStore } from '../store.ts'
 import { ChevronIcon, FolderIcon } from './Icons.tsx'
-import { Splitter, useWidth } from './Splitter.tsx'
+import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { baseName, dirName, FileView, ltr, sepOf, type Edit, type ReviewOf } from './FileView.tsx'
 import { groupOfFile, ReviewSection, useReview } from './Review.tsx'
 import { setFileVerdict, uncommittedOf } from '../review.ts'
@@ -82,9 +82,14 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
   const [err, setErr] = useState<string | null>(null)
   const [stamp, setStamp] = useState(0)                // a change makes the open file load again
   const [search, setSearch] = useState('')
+  // The files the session read or changed, the newest first (server/files.ts touchedBy); a commit does not take one off.
+  const [touched, setTouched] = useState<{ path: string; read?: number; wrote?: number }[] | null>(null)
+  const loadTouched = () => getJson<{ path: string; read?: number; wrote?: number }[]>(media(`${base}/touched`, machine)).then(setTouched).catch(() => {})
+  useEffect(() => { setTouched(null); void loadTouched() }, [m.id])
   const [found, setFound] = useState<string[] | null>(null)
   const [treeW, setTreeW] = useWidth(`filetree.${m.id}`, 240)
-  // Beside a file, the list can hide, so the file has the whole width (kept for each session).
+  // Beside a file, the list can hide, so the file has the whole width (kept for each session): a click
+  // on the splitter hides it, and a click on the strip in its place (Reveal) shows it again.
   const listOn = panelOf(m.id).list !== false
   const toggleList = () => { setPanel(m.id, { list: !listOn }); changed() }
   const want = st.fileOpen[m.id]
@@ -135,6 +140,7 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
     const t = setTimeout(() => {
       for (const d of open) if (dirs[d]) void load(d)
       setStamp((s) => s + 1)
+      void loadTouched()
     }, 1500)
     return () => clearTimeout(t)
   }, [n])
@@ -189,21 +195,30 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
 
   const edits = editsOf(m.id)
   const rv = useReview(m)
-  const flat = (title: string | null, paths: string[], changes = false, action?: React.ReactNode) => paths.length > 0 && (
+  // A group of files; with max, the first max of them and a button for the rest.
+  const [more, setMore] = useState<Set<string>>(new Set())
+  const flat = (title: string | null, paths: string[], changes = false, action?: React.ReactNode, max?: number) => paths.length > 0 && (
     <div className="fb-group">
       {title && <div className="attention-head">{title}{action && <><span className="grow" />{action}</>}</div>}
-      {paths.map((p) => (
+      {(max && !more.has(title ?? '') ? paths.slice(0, max) : paths).map((p) => (
         <button key={p} className={`fb-row${isOn(p) ? ' on' : ''}`} onClick={() => pick(p, changes)}>
           <FileTypeIcon name={p} /><span className="fb-name">{baseName(p)}</span>
           <span className="fb-dir muted">{ltr(dirName(rel(p)))}</span>
         </button>
       ))}
+      {max && paths.length > max && <button className="link fb-more" data-pid={`file-more-${title}`} onClick={() => setMore((x) => {
+        const y = new Set(x)
+        if (y.has(title ?? '')) y.delete(title ?? ''); else y.add(title ?? '')
+        return y
+      })}>{more.has(title ?? '') ? 'Show fewer' : `Show ${paths.length - max} more`}</button>}
     </div>
   )
+  const wrote = touched ? touched.filter((t) => t.wrote).map((t) => t.path) : [...edits.keys()]
+  const read = touched ? touched.filter((t) => t.read && !t.wrote).map((t) => t.path) : []
   // Commit and push: asks the agent, which knows which changes are its own and writes the message
   // as the repository does. Shown while a file changed in this session has uncommitted changes.
   const git = uncommittedOf(m.id)
-  const dirty = !!git && [...edits.keys()].some((p) => git.has(rel(p)) || git.has(p))
+  const dirty = !!git && wrote.some((p) => git.has(rel(p)) || git.has(p))
   const [asked, setAsked] = useState(false)
   const commit = dirty && <button className="link fb-commit" data-pid="commit-push" disabled={asked} onClick={() => {
     setAsked(true)
@@ -229,7 +244,8 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
         {found ? (found.length ? flat(null, found) : <div className="fb-note muted">No file has that in its name.</div>)
           : <>
             <ReviewSection m={m} rel={rel} isOn={isOn} onOpen={(p, g) => openFile(m.id, p, true, g)} />
-            {flat('Changed in this session', [...edits.keys()].slice(0, 30), true, commit)}
+            {flat('Changed in this session', wrote, true, commit, 30)}
+            {flat('Read in this session', read, false, undefined, 10)}
             {flat('Attached', filesOf(m.id))}
             {root && <div className="fb-group">
               <div className="attention-head">{baseName(root)}</div>
@@ -261,13 +277,15 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
       {err && !file && <div className="fb-note error-text">{err}</div>}
       <div className="fb-body">
         {(split ? !file || listOn : !file) && list}
-        {split && file && listOn && <Splitter width={treeW} setWidth={setTreeW} min={160} max={Math.max(200, w - 280)} initial={240} />}
+        {split && file && (listOn
+          ? <Splitter width={treeW} setWidth={setTreeW} min={160} max={Math.max(200, w - 280)} initial={240} tip="Drag to resize · click to hide" onClick={toggleList} />
+          : <Reveal side="left" label="Show the list of files" pid="file-list-reveal" onClick={toggleList} />)}
         {file && <FileView key={file.path} sid={m.id} review={review} path={file.path} size={file.size} line={file.line} at={file.at} stamp={stamp} rel={rel(file.path)}
           changes={file.changes} edits={fileEdits} url={fileUrl}
           tabUrl={media(`${base}/file/${encodeURIComponent(baseName(file.path))}?${q(file.path)}&run=1`, machine)}
           diffUrl={media(`${base}/diff?${q(file.path)}`, machine)}
           canBack={!split} onBack={close} reveal={machine === LOCAL && !st.web ? () => void api('/api/fs/reveal', 'POST', { path: file.path }) : undefined}
-          onLink={(href) => pick(dirName(file.path) + sepOf(file.path) + href)} list={split ? { shown: listOn, toggle: toggleList } : undefined} />}
+          onLink={(href) => pick(dirName(file.path) + sepOf(file.path) + href)} />}
       </div>
     </div>
   )
