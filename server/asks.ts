@@ -1,5 +1,6 @@
 // Questions and notices for the user while the user is away from Codinger. A session sends a
-// push to the user's phone now (notify_user, ask_user) or at a time each day (schedule_ask).
+// push to the user's phone now (notify_user) or a question at a time each day (schedule_ask).
+// Agents ask other questions with the <ask> tag in their messages, not by a push.
 // The push goes through the hub (web.codinger.app), and a tap on it opens the session on the
 // phone. The user answers there, in the session, as in any message.
 //
@@ -103,17 +104,6 @@ export function askTools(id: string): Tool[] {
         const why = await ctx.push({ title: String(title ?? '').trim() || (ctx.session(id)?.title ?? 'Codinger'), body: b, session: id })
         if (why) throw noPush(why)
         return 'Sent.'
-      },
-    },
-    {
-      name: 'ask_user',
-      description: "Ask the user a question by a push notification to their phone now. A tap opens this session, and the user answers there; the answer comes to you as the user's next message, with a note that names this question. Use it when the user is away and you need an answer, or when the user asked for it.",
-      inputSchema: { type: 'object', required: ['question'], properties: { question: { type: 'string', description: 'One short question, at most 180 characters, that makes sense alone. No markdown: a phone shows it as plain text.' }, then } },
-      run: async ({ question, then }) => {
-        const q = String(question ?? '').trim()
-        if (!q) throw new Error('Give a question')
-        await ask(id, q, String(then ?? '').trim() || undefined)
-        return 'Asked. The answer comes as the user\'s next message in this session.'
       },
     },
     {
