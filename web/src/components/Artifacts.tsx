@@ -9,7 +9,7 @@ import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { api, artifactIn, artifactsBase, changed, here, hubLabel, setPanel, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { timeAgo } from '../util.ts'
-import { BackIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
+import { AloneIcon, BackIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
@@ -540,7 +540,7 @@ export function ArtifactsView() {
               <VersionPicker a={a} v={v} onPick={setV} />
               <PublishControl key={a.name} a={a} v={v} />
               {/* The page with only the artifact and its chat, in this tab; Cmd+click opens a new tab, as on any link. */}
-              {tab && <a className="icon-btn" aria-label="Open the artifact alone" href={tab}><OpenIcon size={14} /></a>}
+              {tab && <a className="icon-btn artifact-alone" aria-label="Open the artifact alone" href={tab}><AloneIcon size={15} /></a>}
             </span>
           </div>
           {info && (

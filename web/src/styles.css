@@ -1694,6 +1694,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-detail-actions { gap: 4px; }
 /* Larger boxes than the head gives them: the negative margins let them overlap their neighbours. */
 .artifact-detail-actions .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 7px; margin: -2px; }
+/* The last button: farther from Publish, and as near the edge as the list's button that hides it (15px). */
+.artifact-detail-actions .artifact-alone { margin: -2px -8px -2px 3px; }
 .artifact-detail-actions .icon-btn.on { color: var(--text); }
 .artifact-detail-actions .artifact-sep + * { margin-left: 4px; }
 .artifacts-view.full .artifacts-list { display: none; }
