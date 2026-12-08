@@ -26,6 +26,7 @@ import type { Artifact, ArtifactPublished, ArtifactPublishing, ArtifactTouch, Vi
 import { onCircle } from '../shared/circle.ts'
 import { chatBridge } from '../shared/chat.ts'
 import { readSafe, writeSafeQuiet } from './safefile.ts'
+import { artifactCosts, artifactCostsChanged, startArtifactCosts } from './artifactcost.ts'
 
 export const ARTIFACTS = path.join(DATA, 'artifacts')
 const RECORD = path.join(DATA, 'artifacts.json')
@@ -183,8 +184,15 @@ export function listArtifacts(): Artifact[] {
     if (publishing[e.name]) a.publishing = publishing[e.name]
     out.push(a)
   }
+  const costs = artifactCosts(out.map(wantOf))
+  for (const a of out) { const c = costs.get(a.name); if (c) a.cost = c }
   return out.sort((a, b) => b.mtime - a.mtime)
 }
+
+// What artifactcost.ts needs to know of an artifact: the sessions that changed or showed it, and its versions.
+const wantOf = (a: Artifact) => ({ name: a.name, sids: [...new Set([...(a.created ? [a.created] : []), ...a.edits].map((t) => t.sid))], versions: a.versions ?? [] })
+artifactCostsChanged(() => artifactsChanged())
+startArtifactCosts(() => listArtifacts().map(wantOf))
 
 // Star an artifact, or take its star away.
 export function starArtifact(name: string, on: boolean) {

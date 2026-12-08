@@ -20,7 +20,7 @@ import { BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, 
 import { renderInline } from '../util.ts'
 import { isReaction } from '../emoji.ts'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
-import { cacheOf, limitLeft, minutes, money, moneyLong, ofFresh, pct, shareOf, spendOf, toggleMoney, useNow, usd } from '../cache.ts'
+import { cacheOf, isShare, limitLeft, minutes, money, moneyLong, ofFresh, pct, shareOf, spendOf, toggleMoney, useNow, usd } from '../cache.ts'
 import { ttlLabel } from '../../../shared/cache.ts'
 import { NotesPill } from './NotesDialog.tsx'
 import { StateMark, TasksDialog } from './TasksDialog.tsx'
@@ -66,7 +66,8 @@ export function CachePill({ m }: { m: SessionMeta }) {
   const title = `${here}\n\n${fresh} Neither counts what each reply adds.${costWarm == null ? '\n\nCodinger does not know the 5-hour limit in dollars yet.' : ''}`
   return (
     <button className={`cache-pill${c.cold ? ' cold' : soon ? ' soon' : ' warm'}${c.blocked ? ' blocked' : ''}`} data-tip={title} onClick={toggleMoney}>
-      {busy ? 'Cache warm' : c.cold ? `Cache expired · ${money(c.dollars.cold)}` : `Cache warm · ${minutes(c.left)} · ${money(c.dollars.warm)}`}
+      {/* In tokens: a send writes (cold) or reads (warm) the whole context. */}
+      {busy ? 'Cache warm' : `${c.cold ? 'Cache expired' : `Cache warm · ${minutes(c.left)}`} · ${state.money === 'tokens' ? tokens : money(c.cold ? c.dollars.cold : c.dollars.warm)}`}
     </button>
   )
 }
@@ -478,7 +479,7 @@ function PromptNotice({ m }: { m: SessionMeta }) {
     <div className="cache-guard prompt-notice">
       <span>
         <b>The system prompt changed elsewhere.</b> Update it in this session?{' '}
-        It will cause a full cache rewrite of {kTokens(m.context.used)} tokens at about <button className="link" title="Show as dollars or % of 5-hour or weekly limit" onClick={toggleMoney}><b>{moneyLong(cache.dollars.cold)}</b></button>.
+        It will cause a full cache rewrite of {kTokens(m.context.used)} tokens at about <button className="link" title="Show as dollars, tokens, or % of 5-hour or weekly limit" onClick={toggleMoney}><b>{moneyLong(cache.dollars.cold)}</b></button>.
         {' '}If you ignore it, the session gets it after its cache expires, for free.
       </span>
       <button className="link" disabled={busy} onClick={() => void choose(true)}>Ignore</button>
@@ -552,9 +553,9 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
         <div key={nudge} className={`cache-guard${nudge ? ' nudge' : ''}`}>
           <span>
             <b>The prompt cache expired {minutes(-(cache.left ?? 0))} ago.</b> This message writes {kTokens(m.context.used)} tokens to the cache again.{' '}
-            That costs about <button className="link" title="Show as dollars or % of 5-hour or weekly limit" onClick={toggleMoney}><b>{moneyLong(cache.dollars.cold)}</b></button>
-            {state.money !== 'usd' && shareOf(cache.dollars.cold) != null && limitLeft() != null && <> ({pct(limitLeft()!)} left)</>}, about {cache.times}× a message sent while the cache is warm ({moneyLong(cache.dollars.warm)}).
-            {state.money !== 'usd' && shareOf(cache.dollars.cold) == null && <> Codinger is still measuring how much of your usage limit that is.</>}
+            That costs about <button className="link" title="Show as dollars, tokens, or % of 5-hour or weekly limit" onClick={toggleMoney}><b>{moneyLong(cache.dollars.cold)}</b></button>
+            {isShare() && shareOf(cache.dollars.cold) != null && limitLeft() != null && <> ({pct(limitLeft()!)} left)</>}, about {cache.times}× a message sent while the cache is warm ({moneyLong(cache.dollars.warm)}).
+            {isShare() && shareOf(cache.dollars.cold) == null && <> Codinger is still measuring how much of your usage limit that is.</>}
           </span>
           <button className="primary" disabled={sending} onClick={() => void send(true)}>Send anyway</button>
         </div>

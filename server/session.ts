@@ -32,6 +32,7 @@ import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
 import { keepMediaIn } from './media.ts'
 import { addSpend, costOf } from '../shared/prices.ts'
 import { appendEvent, flushEvents, imageFile, keptPrompt, knownWindow, learnModel, learnWindow, promptFile, promptHash, readEvents, writeEvents } from './store.ts'
+import { countTokens, usageTokens } from './claudetokens.ts'
 
 export type Hooks = {
   meta(s: Session): void
@@ -83,6 +84,7 @@ export class Session {
   private callStart = 0
   private costSeen = new Map<string, number>()  // message id → dollars counted, as its lines come in
   private seqFrom = 1  // the first number for an empty transcript
+  private tokSeen = new Map<string, AgentTokens>()  // message id → tokens counted (server/claudetokens.ts)
   private hooks: Hooks
   private launch: () => Launch
   // The last server stopped mid-turn without handing the process on (a crash, a forced stop).
@@ -596,7 +598,11 @@ export class Session {
           // A message's blocks come as separate lines with the usage so far: count only what grew.
           // Subagents' calls count too: they are this session's spend.
           const id = a.id ?? msg.uuid, usd = costOf(a.usage, a.model ?? m.model), prev = this.costSeen.get(id) ?? 0
-          if (usd > prev) { this.costSeen.set(id, usd); addSpend(m, usd - prev) }
+          if (usd > prev) {
+            this.costSeen.set(id, usd); addSpend(m, usd - prev)
+            const tok = usageTokens(a.usage)
+            countTokens(m, tok, this.tokSeen.get(id)); this.tokSeen.set(id, tok)
+          }
         }
         if (msg.parent_tool_use_id) return // a subagent's own turns: too noisy for the transcript, and not this context
         const blocks: Block[] = []

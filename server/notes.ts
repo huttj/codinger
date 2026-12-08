@@ -26,6 +26,7 @@ import { KEEP_WARM, notesFile } from '../shared/notes.ts'
 import { spend } from './meter.ts'
 import { offTranscript } from './usage.ts'
 import { addSpend, coldCost, costOf, priceOf, warmCost } from '../shared/prices.ts'
+import { countTokens, usageTokens } from './claudetokens.ts'
 import { DATA } from './store.ts'
 import { NOTES_SECTIONS } from './prompts.ts'
 import type { Session } from './session.ts'
@@ -266,6 +267,7 @@ async function call(s: Session, kind: 'notes' | 'ping') {
     const model = Object.keys(r.modelUsage ?? {})[0] ?? m.model ?? 'unknown'
     n.spent = (n.spent ?? 0) + costOf(u, model)
     addSpend(m, costOf(u, model), true)
+    countTokens(m, usageTokens(u))
     spend(u, model)
     offTranscript(m.claudeSessionId, m.cwd, u, model)
     n.calls = (n.calls ?? 0) + 1

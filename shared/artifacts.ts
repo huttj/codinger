@@ -5,9 +5,11 @@
 // tool: the tool call's id; v: the version of the artifact it left; show: a show_artifact call;
 // ws: the workspace the session was in then (shared/workspaces.ts); turn: the seq of the message
 // that started the turn the call is in (the changes of one turn make one version).
-// usd: the session's spend at API prices at the touch, which gives what a version cost (Artifacts.tsx:
-// costOf). Touches from before 2026-12-08 have none.
-export type ArtifactTouch = { sid: string; seq: number; ts: number; tool?: string; v?: number; show?: boolean; ws?: string; turn?: number; usd?: number }
+export type ArtifactTouch = { sid: string; seq: number; ts: number; tool?: string; v?: number; show?: boolean; ws?: string; turn?: number }
+
+// What the work on an artifact cost, from its sessions' transcripts (server/artifactcost.ts): in
+// dollars at API prices and in tokens, in total and for each version (version number → cost).
+export type ArtifactCost = { usd: number; tokens: number; versions: Record<number, { usd: number; tokens: number }> }
 
 export type Artifact = {
   name: string            // its folder under ~/.codinger/artifacts
@@ -24,6 +26,7 @@ export type Artifact = {
   versions?: { n: number; at: number }[]   // every version kept, oldest first
   error?: string          // its artifact.json could not be read
   isle?: string           // the isle it is ("isle" in artifact.json), while it is not published from here yet
+  cost?: ArtifactCost      // what the work on it cost, once Codinger has read its sessions' transcripts
   publishing?: ArtifactPublishing
 }
 

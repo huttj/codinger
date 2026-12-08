@@ -269,8 +269,24 @@ export async function pass() {
   } finally {
     scanning = false
     at = Date.now()
+    scanned()
   }
 }
+
+// The Claude Code sessions of a Codinger session, as their transcripts name it (custom-title codinger-<id>).
+export const claudeIdsOf = (codingerId: string) => Object.entries(saved.convs).filter(([, c]) => c.codinger === codingerId).map(([id]) => id)
+
+// The tokens and spend of some Claude Code sessions, with the time of their first call (null: none counted).
+export function tokOf(claudeIds: string[]): { tok: Tok; first: number } | null {
+  const cs = claudeIds.map((id) => saved.convs[id]).filter(Boolean)
+  if (!cs.length) return null
+  const tok = noTok()
+  for (const c of cs) addTok(tok, c.tok)
+  return { tok, first: Math.min(...cs.map((c) => c.first)) }
+}
+// When the first pass over the copy ends (at once if one ended already).
+let scanned: () => void = () => {}
+export const firstPass = new Promise<void>((r) => { scanned = r })
 
 // A call that leaves no transcript (server/notes.ts): it counts for the conversation's own folder.
 export function offTranscript(claudeId: string, cwd: string, u: any, model: string) {

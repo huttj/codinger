@@ -85,7 +85,7 @@ type State = {
   lightbox: string | null     // an image shown full size
   showSteps: boolean          // keep Claude's in-between messages out of the activity rows
   touchPick: boolean          // on a touch screen with the keyboard up, a held finger picks message text (Transcript.tsx)
-  money: 'usd' | 'pct' | 'week'   // costs in dollars, or as a share of the 5-hour or weekly limit (web/src/cache.ts)
+  money: 'usd' | 'eff' | 'tokens' | 'pct' | 'week'   // how costs show: dollars at API prices, at your effective rate, tokens, or a share of the 5-hour or weekly limit (web/src/cache.ts)
   runs: Record<string, Run>
   tasks: Task[]   // long-running commands agents started (server/tasks.ts)
   fileTick: Record<string, number>   // bumped when a tracked file gets a new version
@@ -154,7 +154,7 @@ export const state = {
   showSteps: saved('codinger.showSteps', false),
   touchPick: saved('codinger.touchPick', true),
   // 'both' was a choice until October 2026.
-  money: (['usd', 'pct', 'week'] as const).find((x) => x === saved('codinger.money', 'pct')) ?? 'pct',
+  money: (['usd', 'eff', 'tokens', 'pct', 'week'] as const).find((x) => x === saved('codinger.money', 'pct')) ?? 'pct',
   runs: {},
   fileTick: {},
   restarting: null,

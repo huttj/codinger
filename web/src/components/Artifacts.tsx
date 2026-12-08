@@ -4,16 +4,16 @@
 // a server on another port, so their scripts never share Codinger's origin.
 
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
+import type { Artifact, ArtifactCost, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { api, artifactIn, artifactsBase, changed, here, hubLabel, setPanel, setPanelLarge, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
-import { timeAgo } from '../util.ts'
+import { kTokens, timeAgo } from '../util.ts'
 import { AloneIcon, BackIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
-import { usd } from '../cache.ts'
+import { effRate, isShare, pct, shareOf, usd } from '../cache.ts'
 import { useArtifactMove } from './ArtifactMove.tsx'
 import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
 // The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
@@ -339,30 +339,18 @@ function VersionBar({ a, v, onLatest }: { a: Artifact; v: number; onLatest(): vo
   return <div className="artifact-version">Version {v} of {a.latest}<button className="link" onClick={onLatest}>Show the latest</button></div>
 }
 
-// What an artifact cost at API prices. total: all the spend of every session that changed or showed
-// it. latest: what its newest version cost: for each session that made that version, its spend from
-// its touch before that version to its last touch of it (from the session's start, if it had no
-// touch before). null where a touch has no spend (from before Codinger noted it). Sessions that
-// this machine does not know (gone, or of another machine) do not count.
-function costOf(a: Artifact, sessions: SessionMeta[]): { total: number; latest: number | null } | null {
-  const byId = new Map(sessions.map((s) => [s.id, s]))
-  const known = [...new Set(a.edits.map((e) => here(e.sid)))].map((id) => byId.get(id)).filter((s) => s?.spend)
-  if (!known.length) return null
-  const total = known.reduce((x, s) => x + s!.spend!.usd, 0)
-  if (a.latest == null) return { total, latest: null }
-  // No touch in the record has that version: what it cost is not known.
-  const makers = new Set(a.edits.filter((e) => e.v === a.latest).map((e) => here(e.sid)))
-  if (!makers.size) return { total, latest: null }
-  let latest = 0
-  for (const sid of makers) {
-    const mine = a.edits.filter((e) => here(e.sid) === sid)
-    const first = mine.findIndex((e) => e.v === a.latest)
-    const ends = mine.filter((e) => e.v === a.latest).map((e) => e.usd)
-    const start = first > 0 ? mine[first - 1].usd : 0
-    if (start == null || ends.some((u) => u == null)) return { total, latest: null }
-    latest += Math.max(0, Math.max(...(ends as number[])) - start)
-  }
-  return { total, latest }
+// What the work on an artifact cost (server/artifactcost.ts reads it from the transcripts): its
+// newest version, then the total, as the sidebar shows costs (Settings > Costs). Dollars at API
+// prices or at your effective rate, tokens, or a share of the weekly limit (for the 5-hour choice
+// too: an artifact's work is usually older than 5 hours). A dash: no turn counted for that version.
+function costText(c: ArtifactCost, latest: number | undefined, mode: typeof state.money): string {
+  const v = latest != null ? c.versions[latest] : undefined
+  const pair = (f: (x: { usd: number; tokens: number }) => string, after = '') => `${v ? f(v) : '—'} / ${f(c)}${after}`
+  if (mode === 'tokens') return pair((x) => kTokens(x.tokens), ' tokens')
+  const r = effRate()
+  if (mode === 'eff' && r != null) return pair((x) => usd(x.usd * r), ' to you')
+  if (!isShare(mode)) return pair((x) => usd(x.usd))
+  return pair((x) => { const s = shareOf(x.usd, 'week'); return s == null ? '…%' : pct(s) }, ' of 7d')
 }
 
 // Starred artifacts first; else the order stays (the newest change first).
@@ -504,7 +492,6 @@ export function ArtifactsView() {
         {!list.length && <div className="muted artifacts-empty">{st.artifacts.length ? 'No artifacts in this workspace yet.' : 'No artifacts yet.'} Ask an agent to make one, for example a chart of some data.</div>}
         {list.map((x) => {
           const sids = new Set(x.edits.map((e) => e.sid))
-          const cost = costOf(x, st.sessions)
           const Vis = x.published && VIS_ICON[x.published.visibility]
           return (
             <div key={x.name} className={`artifact-row${x === a ? ' active' : ''}${x.starred ? ' starred' : ''}`} {...mover.rowProps(x)}>
@@ -514,7 +501,7 @@ export function ArtifactsView() {
                 <span className="muted small artifact-row-sub">
                   {timeAgo(x.mtime)}{sids.size > 0 && ` · ${sids.size} ${sids.size === 1 ? 'session' : 'sessions'}`}
                   {Vis && <> · <span className="artifact-row-pub" aria-label={`Published, ${x.published!.visibility}, version ${x.published!.version}`}><Vis size={11} />v{x.published!.version}</span></>}
-                  {cost && ` · ${cost.latest != null ? usd(cost.latest) : '—'} / ${usd(cost.total)}`}
+                  {x.cost && ` · ${costText(x.cost, x.latest, st.money)}`}
                 </span>
                 {x.error && <span className="small err">{x.error}</span>}
               </button>

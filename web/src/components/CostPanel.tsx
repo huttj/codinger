@@ -41,6 +41,12 @@ export function useCosts(force = false) {
   return costsOf === m ? costs : null
 }
 
+// The costs as read last, for code outside a component (web/src/cache.ts): starts a read if none came yet.
+export function peekCosts() {
+  if (costsOf !== currentMachine() || !readAt) void load()
+  return costsOf === currentMachine() ? costs : null
+}
+
 // The price Codinger works with, a month: the one you confirmed, else the list price of your plan.
 function priceOf(c: CostsReply | null) {
   const p = state.settings.plan
@@ -192,6 +198,8 @@ export function CostPanel() {
         Show session costs as
         <select value={st.money} onChange={(e) => { state.money = e.target.value as typeof st.money; localStorage.setItem('codinger.money', JSON.stringify(state.money)); changed() }}>
           <option value="usd">dollars at API prices</option>
+          <option value="eff">dollars at your effective rate</option>
+          <option value="tokens">tokens</option>
           {!st.usage.noFiveHour && <option value="pct">a share of the 5-hour limit</option>}
           <option value="week">a share of the weekly limit</option>
         </select>

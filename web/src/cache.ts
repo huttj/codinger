@@ -8,6 +8,7 @@ import { changed, state } from './store.ts'
 import { WEEK, coldCost, freshCost, recentSpend, warmCost } from '../../shared/prices.ts'
 import { PROVIDER_NAMES } from '../../shared/providers.ts'
 import { kTokens } from './util.ts'
+import { effectiveRate, peekCosts } from './components/CostPanel.tsx'
 
 export function useNow(every = 15_000) {
   const [now, setNow] = useState(Date.now)
@@ -58,13 +59,26 @@ export const ofFresh = (dollars: number, fresh: number) => {
   return x >= 1.5 ? `${+x.toFixed(1)}× a fresh send` : `${pct(x * 100)} of a fresh send`
 }
 
+// Your effective rate (CostPanel.tsx): null until Codinger has read your costs, or without a price.
+export const effRate = () => effectiveRate(peekCosts())
+
 export const usd = (x: number) => x < 0.01 ? '<$0.01' : x < 100 ? `$${x.toFixed(2)}` : `$${Math.round(x)}`
 
-// A cost as you chose to see it: dollars at API prices, or a share of your 5-hour
-// or weekly limit, once the meter (server/meter.ts) has an estimate for that limit.
+// A cost as you chose to see it (Settings > Costs, state.money):
+// - usd: dollars at API prices;
+// - eff: what it cost you: the dollars at API prices times your effective rate (CostPanel.tsx:
+//   effectiveRate, your plan's price over the API work of the last 7 days); dollars at API
+//   prices until Codinger knows the rate;
+// - tokens: the tokens of the calls (SessionMeta.tokens: new input, cache reads, cache writes and
+//   output); where only a cost in dollars is known (a cache rewrite), dollars at API prices;
+// - pct, week: a share of your 5-hour or weekly limit, once the meter (server/meter.ts) has an
+//   estimate for that limit.
+export type MoneyMode = 'usd' | 'eff' | 'tokens' | 'pct' | 'week'
+export const isShare = (mode = state.money) => mode === 'pct' || mode === 'week'
 const LIMITS = { pct: { key: 'fiveHour', name: '5-hour limit', short: '5h' }, week: { key: 'sevenDay', name: 'weekly limit', short: '7d' } } as const
 export const limitOf = (mode = state.money) => LIMITS[mode === 'week' ? 'week' : 'pct']
 export function shareOf(dollars: number, mode = state.money): number | null {
+  if (!isShare(mode)) return null
   const r = state.usage.rate?.[limitOf(mode).key]
   return r == null ? null : dollars * r * 100
 }
@@ -74,16 +88,20 @@ export function limitLeft(mode = state.money): number | null {
   return u == null ? null : Math.max(0, 100 - u * 100)
 }
 
-// "$0.12", "0.4% of 5h", "0.1% of 7d"; without an estimate yet, the share shows as "…%".
+// "$0.12", "$0.03 to you", "0.4% of 5h", "0.1% of 7d"; without an estimate yet, the share shows as "…%".
 export function money(dollars: number, mode = state.money): string {
-  if (mode === 'usd') return usd(dollars)
+  const r = effRate()
+  if (mode === 'eff' && r != null) return `${usd(dollars * r)} to you`
+  if (!isShare(mode)) return usd(dollars)
   const s = shareOf(dollars, mode)
   return `${s == null ? '…%' : pct(s)} of ${limitOf(mode).short}`
 }
 
-// The same in a sentence: "0.7% of your 5-hour limit", or "$1.60 at API prices".
+// The same in a sentence: "0.7% of your 5-hour limit", "$0.40 to you at your effective rate", or "$1.60 at API prices".
 export function moneyLong(dollars: number, mode = state.money): string {
-  const s = mode === 'usd' ? null : shareOf(dollars, mode)
+  const r = effRate()
+  if (mode === 'eff' && r != null) return `${usd(dollars * r)} to you at your effective rate`
+  const s = shareOf(dollars, mode)
   return s == null ? `${usd(dollars)} at API prices` : `${pct(s)} of your ${limitOf(mode).name}`
 }
 
@@ -97,11 +115,16 @@ export function spendOf(m: SessionMeta) {
   const recent = recentSpend(m, 5 * 3_600_000), week = recentSpend(m, WEEK)
   const share = r?.fiveHour == null ? null : recent * r.fiveHour * 100
   const weekShare = r?.sevenDay == null ? null : week * r.sevenDay * 100
-  const label = state.money === 'usd' ? usd(m.spend.usd)
+  const rate = effRate(), t = m.tokens, all = t ? t.input + t.read + t.write + t.output : 0
+  const label = state.money === 'eff' && rate != null ? `${usd(m.spend.usd * rate)} to you`
+    : state.money === 'tokens' && all ? `${kTokens(all)} tokens`
     : state.money === 'week' ? `${weekShare == null ? '…%' : pct(weekShare)} in 7d`
-    : `${share == null ? '…%' : pct(share)} in 5h`
+    : state.money === 'pct' ? `${share == null ? '…%' : pct(share)} in 5h`
+    : usd(m.spend.usd)
   const keep = m.spend.keep ? ` Notes and keep-warm calls: ${usd(m.spend.keep)}.` : ''
   const tip = `This session cost ${usd(m.spend.usd)} at API prices since ${new Date(m.spend.since).toLocaleDateString()}, each call at the price of that time.${keep}`
+    + (rate != null ? ` At your effective rate of the last 7 days, that cost you ${usd(m.spend.usd * rate)}.` : '')
+    + (t && all ? `\n\nTokens since ${new Date(t.since).toLocaleDateString()}: ${kTokens(all)}. ${kTokens(t.read)} read from the cache, ${kTokens(t.write)} written to it, ${kTokens(t.input)} other input, ${kTokens(t.output)} output.` : '')
     + `\n\nLast 5 hours: ${usd(recent)}${share != null ? `, about ${pct(share)} of your 5-hour limit` : '. Codinger does not know the 5-hour limit in dollars yet'}.`
     + `\n\nLast 7 days: ${usd(week)}${weekShare != null ? `, about ${pct(weekShare)} of your weekly limit` : '. Codinger does not know the weekly limit in dollars yet'}.`
   return { label, tip }
@@ -123,10 +146,11 @@ function tokensOf(m: SessionMeta) {
   return { label: usdNow ? usd(usdNow) : `${kTokens(all)} tokens`, tip }
 }
 
-const NEXT = { usd: 'pct', pct: 'week', week: 'usd' } as const
+// A click on a cost shows the next choice that can show now.
+const ORDER: MoneyMode[] = ['usd', 'eff', 'tokens', 'pct', 'week']
 export function toggleMoney() {
-  state.money = NEXT[state.money]
-  if (state.money === 'pct' && state.usage.noFiveHour) state.money = NEXT.pct
+  const ok = ORDER.filter((x) => !(x === 'pct' && state.usage.noFiveHour) && !(x === 'eff' && effRate() == null))
+  state.money = ok[(ok.indexOf(state.money) + 1) % ok.length]
   localStorage.setItem('codinger.money', JSON.stringify(state.money))
   changed()
 }

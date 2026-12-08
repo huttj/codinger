@@ -38,6 +38,7 @@ import { spendSince, spendText } from './spend.ts'
 import { agentLimits, agentSpendText, forgetTokens, pollCopilot, tokensSince, watchLimits } from './agentusage.ts'
 import { pricesStatus, refreshPrices, startPrices } from './agentprices.ts'
 import { backfillSubagentSpend } from './subspend.ts'
+import { backfillClaudeTokens } from './claudetokens.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { answered, askTools, asksReply, cancelAsk, forgetAsks, startAsks } from './asks.ts'
 import { forgetIcon, setIcon } from './icons.ts'
@@ -279,7 +280,7 @@ const hooks: Hooks = {
         if (b?.type === 'tool_use') {
           noteEdit(b.name, b.input, { kind: 'session', sid: s.meta.id, title: s.meta.title, seq: a.seq })
           toolEnded(s.meta.cwd, b.id, b.name, b.input, s.meta.id, a.ts)
-          if (!event.isError && noteTool(b.name, b.input, { sid: s.meta.id, seq: a.seq, ts: event.ts, tool: b.id, ws: wsOf(s.meta), turn: turnOf(ev, a.seq), usd: s.meta.spend?.usd })) artifactsChanged()
+          if (!event.isError && noteTool(b.name, b.input, { sid: s.meta.id, seq: a.seq, ts: event.ts, tool: b.id, ws: wsOf(s.meta), turn: turnOf(ev, a.seq) })) artifactsChanged()
           break
         }
       }
@@ -389,6 +390,7 @@ checkPrompts()
 setInterval(checkPrompts, 60_000).unref()
 // Costs saved before October 22, 2026 left out the subagents' calls: add them, once.
 backfillSubagentSpend([...sessions.values()].map((s) => s.meta), metaChanged).catch((e) => console.error('subagent spend:', e))
+backfillClaudeTokens(() => [...sessions.values()].map((s) => s.meta), metaChanged).catch((e) => console.error('claude tokens:', e))
 // Auto mode became the default: move sessions still on the old defaults over, once.
 if (!settings.autoModeMigrated) {
   for (const s of sessions.values()) if (s.meta.permissionMode === 'default') s.meta.permissionMode = 'auto'
@@ -989,7 +991,7 @@ function artifactTool(id: string): Tool {
       // This call's place in the conversation, for its line there and the artifact's history.
       const ev = s.getEvents().findLast((e) => e.t === 'assistant' && e.blocks.some((b) => b.type === 'tool_use' && b.name.endsWith('show_artifact')))
       const call = ev?.t === 'assistant' ? ev.blocks.findLast((b) => b.type === 'tool_use' && b.name.endsWith('show_artifact')) : undefined
-      const v = showArtifact(name, { sid: id, seq: ev?.seq ?? 0, ts: Date.now(), show: true, ws: wsOf(sessions.get(id)?.meta), tool: call?.type === 'tool_use' ? call.id : undefined, turn: ev ? turnOf(s.getEvents(), ev.seq) : undefined, usd: sessions.get(id)?.meta.spend?.usd })
+      const v = showArtifact(name, { sid: id, seq: ev?.seq ?? 0, ts: Date.now(), show: true, ws: wsOf(sessions.get(id)?.meta), tool: call?.type === 'tool_use' ? call.id : undefined, turn: ev ? turnOf(s.getEvents(), ev.seq) : undefined })
       artifactsChanged()
       broadcast({ type: 'preview', sessionId: id, target: { artifact: name }, at: Date.now() })
       return `Shown in the preview pane (http://127.0.0.1:${artifactsPort}/${name}/), version ${v}. To show this version in a message, write ![caption](artifact:${name}@${v}) on a line of its own. ${await reportOf(name)}`
