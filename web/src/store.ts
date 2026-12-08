@@ -59,10 +59,12 @@ export type Machine = {
 export type PanelTab = 'preview' | 'files' | 'items'
 // The panel of one session: its tab (null: closed), the tab it opens on again, whether it
 // takes the conversation's place too, whether it swapped places with the conversation (swap: the
-// panel in the large space, the conversation in the narrow column at the side), and whether Files
+// panel in the large space, the conversation in the narrow column at the side), whether the panel
+// is at the left of the conversation (left; unset: at the left when swapped), and whether Files
 // shows its list beside a file (false: hidden).
 // (Its width and the list's are in SessionView.tsx and FileBrowser.tsx.)
-export type Panel = { tab: PanelTab | null; last?: PanelTab; wide: boolean; swap?: boolean; list?: boolean }
+export type Panel = { tab: PanelTab | null; last?: PanelTab; wide: boolean; swap?: boolean; left?: boolean; list?: boolean }
+export const panelLeft = (p: Panel) => p.left ?? !!p.swap
 
 type State = {
   // These belong to a machine: the current one (the selected session's), or for
@@ -303,10 +305,12 @@ export function setPanel(sid: string, p: Partial<Panel>) {
   state.panels = { ...state.panels, [sid]: next }
 }
 // Opens a tab of the panel in the large space (swapped, SessionView.tsx): for an artifact or a
-// document that you open. A panel that takes the full width stays so.
+// document that you open. A panel that takes the full width stays so. The narrow column stays on
+// its side: the conversation goes where the panel was.
 export function setPanelLarge(sid: string, tab: PanelTab) {
   const p = panelOf(sid)
-  setPanel(sid, { tab, swap: p.wide && p.tab ? p.swap : true, wide: p.wide && !!p.tab })
+  if (p.tab && (p.wide || p.swap)) return setPanel(sid, { tab })
+  setPanel(sid, { tab, wide: false, swap: true, left: !panelLeft(p) })
 }
 
 // Drafts and composers: all of this page's tabs share one copy in localStorage. A tab that wrote its

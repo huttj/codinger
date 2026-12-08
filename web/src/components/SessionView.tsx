@@ -5,7 +5,7 @@ import { useProviders } from '../providers.ts'
 import type { Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
-import { api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, globalId, machineOf, labelOf, localId, quietly, panelOf, setPanel, setPanelLarge, typing, type PanelTab } from '../store.ts'
+import { api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, globalId, machineOf, labelOf, localId, quietly, panelOf, panelLeft, setPanel, setPanelLarge, typing, type PanelTab } from '../store.ts'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { dragToGroup } from './Sidebar.tsx'
@@ -685,6 +685,7 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
   // side, at the same width. The column at the side gets narrower as the session does, down to its
   // least width; past that the panel takes the full width.
   const swap = !!tab && !!panel.swap
+  const left = panelLeft(panel)   // the panel is at the left of the conversation
   const fit = bodyW > 0 ? Math.min(panelW, bodyW - (swap ? PANEL_MIN : CONVERSATION_MIN)) : panelW
   const auto = fit < (swap ? CHAT_SIDE_MIN : PANEL_MIN)
   const wide = !!tab && (panel.wide || auto)
@@ -697,7 +698,10 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
     } else setTab(null)
   }
   const toggleWide = () => { setPanel(id, { wide: !panel.wide }); changed() }
-  const toggleSwap = () => { setPanel(id, { swap: !panel.swap, wide: false }); changed() }
+  // Swap sizes, and the narrow column stays on its side. A drop at the far end (across) moves the
+  // panel to the other side at its own size.
+  const toggleSwap = () => { setPanel(id, { swap: !swap, left: !left, wide: false }); changed() }
+  const moveAcross = () => { setPanel(id, { left: !left, wide: false }); changed() }
   // A click on the splitter hides the column at the side, as on the sidebar's: the panel, or (swapped)
   // the conversation. The strip in its place shows it again.
   const hideSide = () => { if (swap) setPanel(id, { wide: true }); else setPanel(id, { tab: null }); changed() }
@@ -718,7 +722,7 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
       </>} end={
         <button className={`panel-toggle icon-tall${tab ? ' on' : ''}`} data-tip={tab ? 'Hide the panel' : 'Show the panel: issues, artifacts, files'} onClick={togglePanel}><PanelIcon size={15} />{open.length > 0 && <ItemCount items={open} />}</button>
       } />
-      <div ref={body} className={`session-body${wide ? ' panel-wide' : swap ? ' panel-swap' : ''}`}>
+      <div ref={body} className={`session-body${wide ? ' panel-wide' : swap ? ' panel-swap' : ''}${tab && left ? ' panel-left' : ''}`}>
         <DropZone m={m} width={swap && !wide ? fit : undefined}>
           {(attachRef) => <>
             <Transcript sid={id} />
@@ -727,12 +731,12 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
           </>}
         </DropZone>
         {tab && <>
-          {!wide && <Splitter width={fit} setWidth={setPanelW} min={swap ? CHAT_SIDE_MIN : PANEL_MIN} max={Math.max(PANEL_MIN, bodyW - (swap ? PANEL_MIN : CONVERSATION_MIN))} initial={440} reverse
+          {!wide && <Splitter width={fit} setWidth={setPanelW} min={swap ? CHAT_SIDE_MIN : PANEL_MIN} max={Math.max(PANEL_MIN, bodyW - (swap ? PANEL_MIN : CONVERSATION_MIN))} initial={440} reverse={swap === left}
             tip="Drag to resize · click to hide" onClick={hideSide} />}
-          <SidePanel m={m} tab={tab} tabs={tabs} width={fit} full={bodyW} wide={wide} auto={auto} swap={swap} onTab={(t) => t === tab ? again(t) : setTab(t)} onWide={toggleWide} onSwap={toggleSwap} onHide={() => setTab(null)} />
-          {wide && !auto && <Reveal side={swap ? 'right' : 'left'} label="Show the conversation" pid="chat-reveal" onClick={() => { setPanel(id, { wide: false }); changed() }} />}
+          <SidePanel m={m} tab={tab} tabs={tabs} width={fit} full={bodyW} wide={wide} auto={auto} swap={swap} onTab={(t) => t === tab ? again(t) : setTab(t)} onWide={toggleWide} onSwap={toggleSwap} onAcross={moveAcross} onHide={() => setTab(null)} />
+          {wide && !auto && <Reveal side={left ? 'right' : 'left'} label="Show the conversation" pid="chat-reveal" onClick={() => { setPanel(id, { wide: false }); changed() }} />}
         </>}
-        {!tab && <Reveal side="right" label="Show the panel: issues, artifacts, files" pid="panel-reveal" onClick={togglePanel} />}
+        {!tab && <Reveal side={left ? 'left' : 'right'} label="Show the panel: issues, artifacts, files" pid="panel-reveal" onClick={togglePanel} />}
       </div>
     </div>
   )

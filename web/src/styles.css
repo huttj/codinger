@@ -433,8 +433,16 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .panel-tabs .grow { flex: 1; }
 .panel-tabs { cursor: grab; touch-action: none; }
 .side-panel.wide .panel-tabs { cursor: auto; }
-.side-panel.moving { position: relative; z-index: 8; box-shadow: 0 6px 24px rgba(0, 0, 0, .22); }
+.side-panel.moving { opacity: .6; }
 .side-panel.moving .panel-tabs { cursor: grabbing; }
+/* A drag of the panel's tabs (panelDrag.ts): the drop area over the conversation, lit while the
+   pointer is over it, and the phantom under the pointer (a small copy of the panel). Fixed to the window: the page does not move. */
+.panel-drop { position: fixed; z-index: 60; pointer-events: none; box-sizing: border-box; opacity: 1; border: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 4%, transparent); transition: background .12s, border-color .12s, opacity .12s; }
+.panel-drop.on { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* The far end: a narrow area; while lit, it shows the panel's place on that side, over the drop area. */
+.panel-drop.far { z-index: 61; transition: left .12s, width .12s, background .12s, border-color .12s, opacity .12s; }
+.panel-drop.gone { opacity: 0; }
+.side-panel.panel-ghost { position: fixed; z-index: 61; pointer-events: none; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, .28); opacity: .95; }
 .panel-tabs .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 3px; }
 .panel-tab { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; color: var(--muted); padding: 4px 12px; border-radius: 6px; cursor: pointer; font-size: calc(12.5px * var(--fs, 1)); }
 .panel-tab:hover { color: var(--text); background: rgba(127, 127, 127, .1); }
@@ -445,10 +453,14 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .panel-body > .artifact-pane { flex: 1; border-left: none; }
 .session-body.panel-wide > .session-main { display: none; }
 /* Swapped (SessionView.tsx): the panel in the large space at the left, the conversation in the column at the right. */
-.session-body.panel-swap > .side-panel { order: -2; flex: 1; border-left: none; }
-.session-body.panel-swap > .splitter { order: -1; }
-.session-body.panel-swap > .session-main { flex: none; border-left: 1px solid var(--line); }
-.session-body.panel-wide > .pane-reveal.left { order: -3; }
+/* panel-swap: the panel takes the large space. panel-left: the panel is at the left of the conversation.
+   The line between them is the panel's border on the side of the conversation. */
+.session-body.panel-swap > .side-panel { flex: 1; }
+.session-body.panel-swap > .session-main { flex: none; }
+.session-body.panel-left > .side-panel { order: -2; border-left: none; border-right: 1px solid var(--line); }
+.session-body.panel-left > .splitter { order: -1; }
+.session-body.panel-wide > .side-panel { border-left: none; border-right: none; }
+.session-body > .pane-reveal.left { order: -3; }
 
 /* The Files tab (FileBrowser.tsx): the list, and the file on view beside it (or in its place when narrow). */
 /* The padding is inside each part that scrolls, so its scroll bar is at the edge of the panel. */
