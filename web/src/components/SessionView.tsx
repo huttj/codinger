@@ -16,7 +16,7 @@ import { hasPreview } from './Artifacts.tsx'
 import { SidePanel } from './SidePanel.tsx'
 import { revealItem, useItems } from '../items.ts'
 import { confirmDialog } from './ConfirmDialog.tsx'
-import { ArchiveBoxIcon, ArchiveRestoreIcon, BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, MailIcon, MoreIcon, PanelIcon, SendIcon, StarIcon, StopIcon, TimerIcon, UndoIcon, XIcon } from './Icons.tsx'
+import { ArchiveBoxIcon, ArchiveRestoreIcon, BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, MailIcon, MoreVIcon, PanelIcon, SendIcon, StarIcon, StopIcon, TimerIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { renderInline } from '../util.ts'
 import { isReaction } from '../emoji.ts'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
@@ -285,7 +285,8 @@ function ChildrenButton({ m }: { m: SessionMeta }) {
 // The menu, or its autopilot panel, or closed.
 type Menu = null | 'list' | 'autopilot'
 
-// Stop, the permission mode, autopilot, Close and the rest, out of the way behind one button.
+// The permission mode, autopilot, Close and the rest, out of the way behind one button. Stop is
+// in the composer.
 function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta; open: Menu; setOpen(v: Menu): void; onPublish(): void; onDialog(d: 'notes' | 'mcp' | 'compact'): void }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -294,7 +295,6 @@ function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta
     document.addEventListener('mousedown', down)
     return () => document.removeEventListener('mousedown', down)
   }, [open])
-  const busy = m.status === 'working' || m.status === 'permission'
   const act = (f: () => unknown) => () => { setOpen(null); void f() }
   const worker = m.kind === 'worker'
   // Permission mode and Workspace: each a submenu at the menu's left, while the pointer is on the
@@ -311,7 +311,6 @@ function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta
   const ap = m.autopilot
   const notes = notesItem(m, useStore().settings.keepWarmMax)
   const items = [
-    busy && <button key="stop" className="danger" onClick={act(() => api(`/api/sessions/${m.id}/interrupt`))}>Stop</button>,
     // The mode that is on names the item; the submenu has them all.
     worker && subMenu('mode', MODES.find((x) => x.v === m.permissionMode)?.label ?? 'Permission mode', <>
       <div className="menu-label">Permission mode</div>
@@ -347,7 +346,7 @@ function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta
   if (!items.length) return null
   return (
     <div className="menu-wrap" ref={box}>
-      <button className={`icon-tall${busy ? ' busy' : ''}`} title="More" onPointerDown={press} onClick={toggle}><MoreIcon size={15} /></button>
+      <button className={`icon-tall${open ? ' on' : ''}`} aria-label="More" onPointerDown={press} onClick={toggle}><MoreVIcon size={15} /></button>
       {open === 'list' && <div className="menu">{items}</div>}
       {open === 'autopilot' && <AutopilotPanel m={m} onClose={() => setOpen(null)} />}
     </div>

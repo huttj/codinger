@@ -699,8 +699,11 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .session-head:not(.narrow) .head-sub > .link { padding-top: 0; padding-bottom: 0; }
 .head-actions select, .head-actions button { font-size: calc(12.5px * var(--fs, 1)); padding: 3px 8px; height: 28px; }
 .head-actions .icon-tall { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 34px; padding: 0 9px; }
-/* While a turn runs, the menu button says Stop is inside. */
-.head-actions .icon-tall.busy { color: var(--bad); }
+/* The head's icon buttons have no border and no fill, as in the head of an artifact's chat: a
+   gray fill on hover, and a stronger one while on (the panel shows, the menu is open). */
+.head-actions .icon-tall { border-color: transparent; background: none; }
+.head-actions .icon-tall:hover:not(:disabled) { border-color: transparent; background: rgba(127, 127, 127, .14); }
+.head-actions .icon-tall.on, .head-actions .icon-tall.on:hover, .head-actions .icon-tall.pinned { background: rgba(127, 127, 127, .2); }
 .menu-wrap { position: relative; }
 .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 140px; display: flex; flex-direction: column; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
 .head-actions .menu button, .ctx-menu button { border: none; background: none; text-align: left; height: auto; padding: 6px 10px; border-radius: 5px; font-size: calc(13px * var(--fs, 1)); }
