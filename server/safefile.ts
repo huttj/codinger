@@ -53,7 +53,8 @@ export function writeSafeQuiet(file: string, data: string, opts: { mode?: number
   try { writeSafe(file, data, opts) } catch (e) { console.warn('writeSafe', file, (e as Error).message) }
 }
 
-function snapshots(file: string): { at: number; path: string }[] {
+// Newest first.
+export function snapshots(file: string): { at: number; path: string }[] {
   const dir = backupDir(file)
   let names: string[] = []
   try { names = fs.readdirSync(dir) } catch { return [] }
@@ -62,13 +63,20 @@ function snapshots(file: string): { at: number; path: string }[] {
 }
 
 function snapshot(file: string, data: string, mode?: number) {
+  snapshotBy(file, (to) => fs.writeFileSync(to, data, { mode: mode ?? 0o644 }))
+}
+
+// A snapshot that the caller writes to the path it gets: a database copies itself (VACUUM INTO,
+// server/store.ts). Same times and same old versions kept as for a file.
+export function snapshotBy(file: string, write: (to: string) => void) {
   const now = Date.now()
   const all = snapshots(file)
   if (all[0] && now - all[0].at < EVERY) return
   const dir = backupDir(file)
   fs.mkdirSync(dir, { recursive: true })
   const to = path.join(dir, `${now}${path.extname(file)}`)
-  fs.writeFileSync(to + '.tmp', data, { mode: mode ?? 0o644 })
+  fs.rmSync(to + '.tmp', { force: true })
+  write(to + '.tmp')
   fs.renameSync(to + '.tmp', to)
   all.unshift({ at: now, path: to })
   const keep = new Set<string>()

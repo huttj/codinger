@@ -1,5 +1,5 @@
 // On-disk state, all under ~/.codinger:
-//   sessions.json        every session's metadata
+//   sessions.db          every session's metadata (SQLite, one row for each session)
 //   events/<id>.jsonl    each session's event log, append-only
 //   images/<sha>.<ext>   images pasted into replies (content-addressed)
 
@@ -7,9 +7,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
 import type { Event, ImageRef, SessionMeta, Settings } from '../shared/types.ts'
 import { MODEL_ID } from '../shared/models.ts'
-import { flushFile, readSafe, writeSafe, writeSafeQuiet } from './safefile.ts'
+import { flushFile, readSafe, snapshotBy, snapshots, writeSafe, writeSafeQuiet } from './safefile.ts'
 
 const OLD_DATA = path.join(os.homedir(), '.codiner')
 export const DATA = process.env.CODINGER_HOME ?? process.env.CODINER_HOME ?? homeData()
@@ -34,23 +35,101 @@ for (const d of [DATA, EVENTS, IMAGES, MEDIA, PROMPTS]) fs.mkdirSync(d, { recurs
 const SESSIONS = path.join(DATA, 'sessions.json')
 const SETTINGS = path.join(DATA, 'settings.json')
 
+// Session metadata is in SQLite: a save writes only the rows of the sessions that changed. Before,
+// each change of any session wrote all of sessions.json again (1 MB for 500 sessions). The first
+// start imports sessions.json and renames it to sessions.json.imported. Snapshots of the database
+// go to backups/sessions.db/ (server/safefile.ts, snapshotBy). If no database can open, sessions.json
+// is the store again, as before.
+const SESSIONS_DB = path.join(DATA, 'sessions.db')
+let db: DatabaseSync | null = null
+let inDb = new Map<string, { json: string; pos: number }>()   // each session's row, as the database has it
+
+function openDb(): DatabaseSync | null {
+  const open = () => {
+    const d = new DatabaseSync(SESSIONS_DB)
+    d.exec(`PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
+      CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, pos INTEGER NOT NULL, json TEXT NOT NULL);`)
+    d.prepare('SELECT count(*) FROM sessions').get()
+    return d
+  }
+  try { return open() } catch (e) { console.warn('sessions.db:', (e as Error).message) }
+  // A damaged database moves aside, so that no write erases it; the newest snapshot that opens takes its place.
+  const at = Date.now()
+  for (const x of ['', '-wal', '-shm']) try { fs.renameSync(SESSIONS_DB + x, `${SESSIONS_DB}.corrupt-${at}${x}`) } catch { /* none */ }
+  for (const old of snapshots(SESSIONS_DB)) {
+    try {
+      fs.copyFileSync(old.path, SESSIONS_DB)
+      const d = open()
+      console.warn(`sessions.db: read the old version ${old.path}`)
+      return d
+    } catch { fs.rmSync(SESSIONS_DB, { force: true }) }
+  }
+  try { return open() } catch (e) { console.warn('sessions.db:', (e as Error).message); return null }
+}
+
+const readJsonList = (file: string) => readSafe<SessionMeta[]>(file, (raw) => { const v = JSON.parse(raw); if (!Array.isArray(v)) throw new Error('not a list'); return v })
+
 export function loadSessions(): SessionMeta[] {
+  db = openDb()
+  let all: SessionMeta[] | undefined
+  if (db) try {
+    const rows = db.prepare('SELECT id, pos, json FROM sessions ORDER BY pos').all() as { id: string; pos: number; json: string }[]
+    inDb = new Map(rows.map((r) => [r.id, { json: r.json, pos: r.pos }]))
+    if (rows.length) all = rows.map((r) => JSON.parse(r.json))
+  } catch (e) { console.warn('sessions.db:', (e as Error).message) }
+  // No sessions in the database: the first start with it (or no database at all) reads sessions.json.
   // A damaged sessions.json gives way to its last good version (server/safefile.ts), never to an empty list.
-  const all = readSafe<SessionMeta[]>(SESSIONS, (raw) => { const v = JSON.parse(raw); if (!Array.isArray(v)) throw new Error('not a list'); return v })
+  const fromJson = !all
+  all ??= readJsonList(fs.existsSync(SESSIONS) || !db ? SESSIONS : `${SESSIONS}.imported`)
   if (!all) return []
   // The lead agent (and the master before it) is gone: its session is left out, and the next
   // save drops it. Its folder (~/.codinger/lead) and its event log stay on disk. The drafts
   // it left in workers (inbox) and the flag that held them (drafting) are left out too.
-  return all.filter((m) => (m.kind as string) === 'worker' || m.kind == null)
+  const out = all.filter((m) => (m.kind as string) === 'worker' || m.kind == null)
     .map(({ inbox: _i, drafting: _d, ...m }: SessionMeta & { inbox?: unknown; drafting?: unknown }) => m)
     .map((m) => m.cwd.startsWith(OLD_DATA + path.sep) ? { ...m, cwd: DATA + m.cwd.slice(OLD_DATA.length) } : m)
+  // The import: sessions.json goes in the database now, and gets a name that says it is not read any more.
+  if (db && fromJson && writeRows(out) && fs.existsSync(SESSIONS)) {
+    try { fs.renameSync(SESSIONS, `${SESSIONS}.imported`); console.log(`sessions.json: ${out.length} sessions are in sessions.db now`) } catch { /* it stays */ }
+  }
+  return out
+}
+
+// Writes the rows that changed, and deletes the rows of sessions that are gone, in one transaction.
+// Returns false when the write failed.
+function writeRows(list: SessionMeta[]): boolean {
+  if (!db) return false
+  const next = new Map(list.map((m, pos) => [m.id, { json: JSON.stringify(m), pos }]))
+  const changed = [...next].filter(([id, r]) => { const o = inDb.get(id); return !o || o.json !== r.json || o.pos !== r.pos })
+  const gone = [...inDb.keys()].filter((id) => !next.has(id))
+  if (!changed.length && !gone.length) return true
+  try {
+    db.exec('BEGIN')
+    const up = db.prepare('INSERT INTO sessions (id, pos, json) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET pos = excluded.pos, json = excluded.json')
+    for (const [id, r] of changed) up.run(id, r.pos, r.json)
+    const del = db.prepare('DELETE FROM sessions WHERE id = ?')
+    for (const id of gone) del.run(id)
+    db.exec('COMMIT')
+    inDb = next
+  } catch (e) {
+    try { db.exec('ROLLBACK') } catch { /* not in a transaction */ }
+    console.warn('saveSessions:', (e as Error).message)
+    return false
+  }
+  // At most one snapshot each 5 minutes (snapshotBy checks the time of the newest).
+  try { snapshotBy(SESSIONS_DB, (to) => db!.prepare('VACUUM INTO ?').run(to)) } catch (e) { console.warn('sessions.db snapshot:', (e as Error).message) }
+  return true
 }
 
 let saveTimer: NodeJS.Timeout | null = null
+let lastAll: (() => SessionMeta[]) | null = null
 export function saveSessions(all: () => SessionMeta[]) {
+  lastAll = all
   if (saveTimer) return
   saveTimer = setTimeout(() => {
     saveTimer = null
+    if (db) { if (!writeRows(all())) saveSessions(all); return }
+    // No database: sessions.json, as before.
     try {
       writeSafe(SESSIONS, JSON.stringify(all(), null, 1), { keep: true })
     } catch (e) {
@@ -61,6 +140,13 @@ export function saveSessions(all: () => SessionMeta[]) {
     }
   }, 200)
 }
+// A save that waits on its timer when the server stops goes now. The close moves the write-ahead
+// log into sessions.db, so that a copy of that one file (a backup) has all of it.
+process.on('exit', () => {
+  if (!db) return
+  if (saveTimer && lastAll) writeRows(lastAll())
+  try { db.close() } catch { /* closed */ }
+})
 
 export function loadSettings(): Settings {
   try {
