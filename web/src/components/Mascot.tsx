@@ -20,12 +20,25 @@ const LAYERS = ['face', 'hair', 'neck', 'eyewear', 'hat', 'held'] as const
 
 const SHOE = '#ff2a2a'
 
+// All critters move on one clock: each repeating animation of a critter starts at the start of the page's
+// timeline. So the steps of all critters come in the same frames (the times in styles.css share one grid), and the
+// browser draws few frames. A critter needs it again each time it starts to move, or moves again after a pause.
+const align = (list: Animation[]) => {
+  for (const a of list) if (a.playState === 'running' && a.effect?.getTiming().iterations === Infinity) a.startTime = 0
+}
+const alignAll = () => { for (const m of document.querySelectorAll('svg.mascot:not(.off)')) align(m.getAnimations({ subtree: true })) }
+
 // A critter's animations run only while it is in view: each one that runs makes the browser draw the
 // page again at each frame, and a long sidebar has many critters out of view (off: paused, styles.css).
 let seen: IntersectionObserver | null = null
 const watch = (el: SVGSVGElement | null) => {
   if (!el || typeof IntersectionObserver === 'undefined') return
-  seen ??= new IntersectionObserver((list) => { for (const x of list) x.target.classList.toggle('off', !x.isIntersecting) })
+  seen ??= new IntersectionObserver((list) => {
+    for (const x of list) {
+      x.target.classList.toggle('off', !x.isIntersecting)
+      if (x.isIntersecting) align(x.target.getAnimations({ subtree: true }))
+    }
+  })
   seen.observe(el)
   return () => seen?.unobserve(el)
 }
@@ -33,9 +46,17 @@ const watch = (el: SVGSVGElement | null) => {
 // All critters keep still while the window is not in focus (unfocused, styles.css). A focus in an
 // artifact's frame blurs the window too, but the document still has the focus: so check after the blur.
 if (typeof window !== 'undefined') {
-  const sync = () => document.documentElement.classList.toggle('unfocused', !document.hasFocus())
+  const sync = () => {
+    const away = !document.hasFocus()
+    document.documentElement.classList.toggle('unfocused', away)
+    if (!away) alignAll()
+  }
   window.addEventListener('focus', sync)
   window.addEventListener('blur', () => setTimeout(sync))
+  document.addEventListener('animationstart', (e) => {
+    const t = e.target as Element
+    if (t.closest?.('.mascot')) align(t.getAnimations())
+  }, true)
   sync()
 }
 
