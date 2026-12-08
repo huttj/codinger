@@ -377,13 +377,13 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 /* ---- mascot ---- */
 .mascot { flex: none; overflow: visible; }
 /* The critters move in steps, as pixel art does: Chrome draws an SVG again only when a step changes it, not at each
-   frame. All of them stop while the window is not in focus (unfocused, Mascot.tsx) and while they are out of view (data-off).
+   frame. All of them stop while the window is not in focus (unfocused, Mascot.tsx) and while they are out of view (off).
    All critters move on one clock (Mascot.tsx), and each step falls on a grid of 0.3 s (0.075 s while working): so the
    steps of all critters come in the same frames, and Chrome draws few frames. Keep new times on that grid. */
 .mascot .m-aura { transform-box: fill-box; transform-origin: center; animation: aura 2.4s steps(4) infinite; }
 @keyframes aura { 0%, 100% { opacity: .75; transform: scale(1); } 50% { opacity: 1; transform: scale(1.08); } }
 .calm .mascot, .calm .mascot * { animation: none !important; }
-.mascot[data-off], .mascot[data-off] *, .unfocused .mascot, .unfocused .mascot * { animation-play-state: paused !important; }
+.mascot.off, .mascot.off *, .unfocused .mascot, .unfocused .mascot * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) { .mascot, .mascot * { animation: none !important; } }
 .mascot.st-working .m-body { animation: bob .6s steps(2, jump-none) infinite alternate; }
 .mascot.st-working .m-leg.a { animation: step .3s steps(1) infinite; }
@@ -428,6 +428,8 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .attention { flex: none; overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel); padding: 6px 12px 20px; font-size: calc(13px * var(--fs, 1)); }
 .attention-top { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -6px; background: var(--panel); z-index: 1; padding-top: 4px; }
 .attention-head { font-size: calc(11.5px * var(--fs, 1)); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 8px 0 6px; display: flex; gap: 6px; align-items: center; }
+/* The count beside "Open" sits 1px higher, in the middle of the capitals. */
+.attention-head > .count { position: relative; top: -1px; }
 /* Commit and push, at the right of the head of the files changed in a session (FileBrowser.tsx). */
 .fb-group .attention-head .grow { flex: 1; }
 .fb-commit { text-transform: none; letter-spacing: 0; font-size: inherit; padding: 0 2px; }
@@ -710,6 +712,8 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .head-title .title-edit { flex: 1 1 auto; }
 .head-title .star-toggle, .head-title .archive-toggle { flex: none; display: inline-flex; padding: 6px; margin: -4px -2px; color: var(--muted); }
 .head-title .star-toggle.on { color: #e0a800; }
+/* 2px more room between the title and the star. */
+.head-title .star-toggle { margin-left: 0; }
 .head-title .star-toggle:hover, .head-title .archive-toggle:hover { color: var(--text); }
 .head-title .archive-toggle.on, .head-title .archive-toggle.on:hover { color: var(--accent); }
 /* A wide head: the critter, then the title over the line under it as one tight block, then the
@@ -717,6 +721,8 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .session-head:not(.narrow) { gap: 10px; padding: 4px 12px; }
 .session-head:not(.narrow) .head-main { display: flex; flex-direction: column; min-width: 0; }
 .session-head:not(.narrow) .head-title h1 { line-height: 1.2; }
+/* The title and its two buttons sit 1px higher than the line under them, which keeps its place. */
+.session-head:not(.narrow) .head-title { position: relative; top: -1px; }
 /* The critter's box has room for its badges at the bottom, so its body sits low: lift it a little. */
 .session-head:not(.narrow) > .head-critter { position: relative; top: -4px; }
 .session-head:not(.narrow) .head-sub > .link { padding-top: 0; padding-bottom: 0; }
@@ -1618,6 +1624,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .running-task.waiting .rt-title { color: var(--text); }
 .task-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
 .task-dot.running { background: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 25%, transparent); }
+.task-dot.running { animation: task-pulse 1.6s ease-in-out infinite; }
+@keyframes task-pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--blue) 10%, transparent); } }
 .task-mark { display: inline-flex; flex: none; color: var(--muted); vertical-align: -2px; }
 .task-mark.ok { color: var(--ok); } .task-mark.failed { color: var(--bad); }
 .tasks-group-head { font-size: calc(11px * var(--fs, 1)); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 2px 0 4px; }
