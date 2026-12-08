@@ -171,7 +171,8 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
             : <h1 className="rename" onClick={() => setEditing(true)}>{m.title}</h1>}
           {!editing && worker && <>
             <button className={`icon-btn star-toggle${m.starred ? ' on' : ''}`} aria-pressed={!!m.starred} aria-label={m.starred ? 'Remove the star' : 'Star'} data-tip={m.starred ? 'Remove the star' : 'Star this session: it goes to the top of its group'} onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { starred: !m.starred })}><StarIcon size={14} /></button>
-            <button className="icon-btn archive-toggle" aria-label={m.archived ? 'Restore from the archive' : 'Archive'} onClick={() => void (m.archived ? api(`/api/sessions/${m.id}`, 'PATCH', { archived: false }) : closeSession(m.id))}>
+            {/* Archived, the icon has the accent colour. You stay in the chat, from here and from Close. */}
+            <button className={`icon-btn archive-toggle${m.archived ? ' on' : ''}`} aria-pressed={!!m.archived} aria-label={m.archived ? 'Restore from the archive' : 'Archive'} onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { archived: !m.archived })}>
               {m.archived ? <ArchiveRestoreIcon size={14} /> : <ArchiveBoxIcon size={14} />}
             </button>
           </>}
@@ -329,7 +330,7 @@ function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta
     worker && !m.provider && m.mcp && <button key="mcp" className={m.mcp.missing ? 'warn' : ''} onClick={act(() => onDialog('mcp'))}>{m.mcp.missing ? 'MCPs · Refresh?' : `MCPs · ${m.mcp.on.length || 'none'}`}</button>,
     <button key="compact" disabled={m.status === 'working' || !m.started} onClick={act(() => onDialog('compact'))}>Compact…</button>,
     worker && <button key="publish" onClick={act(onPublish)}>{m.share ? 'Published transcript' : 'Publish transcript'}</button>,
-    worker && !m.archived && <button key="close" title="Archive session" onClick={act(() => closeSession(m.id))}>Close</button>,
+    worker && !m.archived && <button key="close" title="Archive session" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: true }))}>Close</button>,
     worker && m.archived && <button key="reopen" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: false }))}>Reopen</button>,
     worker && m.archived && <button key="delete" className="danger" title={m.provider ? 'Remove from Codinger' : 'Remove from Codinger (it stays in Resume)'} onClick={act(async () => { if (await confirmDialog({ title: `Delete “${m.title}” from Codinger?`, body: m.provider ? `${PROVIDER_NAMES[m.provider].cli} keeps its own transcript, but Codinger cannot open it again yet.` : 'Claude Code keeps its own transcript, so you can still find it under Resume.', action: 'Delete', danger: true })) return api(`/api/sessions/${m.id}`, 'DELETE').then(deselect) })}>Delete</button>,
   ].filter(Boolean)

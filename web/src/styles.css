@@ -688,11 +688,14 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .head-title .star-toggle, .head-title .archive-toggle { flex: none; display: inline-flex; padding: 6px; margin: -4px -2px; color: var(--muted); }
 .head-title .star-toggle.on { color: #e0a800; }
 .head-title .star-toggle:hover, .head-title .archive-toggle:hover { color: var(--text); }
+.head-title .archive-toggle.on, .head-title .archive-toggle.on:hover { color: var(--accent); }
 /* A wide head: the critter, then the title over the line under it as one tight block, then the
    controls; all three in the middle of the head's height. Little padding, so the head is low. */
 .session-head:not(.narrow) { gap: 10px; padding: 4px 12px; }
 .session-head:not(.narrow) .head-main { display: flex; flex-direction: column; min-width: 0; }
 .session-head:not(.narrow) .head-title h1 { line-height: 1.2; }
+/* The critter's box has room for its badges at the bottom, so its body sits low: lift it a little. */
+.session-head:not(.narrow) > .head-critter { position: relative; top: -4px; }
 .session-head:not(.narrow) .head-sub > .link { padding-top: 0; padding-bottom: 0; }
 .head-actions select, .head-actions button { font-size: calc(12.5px * var(--fs, 1)); padding: 3px 8px; height: 28px; }
 .head-actions .icon-tall { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 34px; padding: 0 9px; }
