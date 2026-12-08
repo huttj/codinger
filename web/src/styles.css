@@ -1692,7 +1692,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .picker-menu.end { left: auto; right: 0; }
 .artifact-detail-actions .picker-menu { left: auto; right: 0; }
 .artifact-detail-actions { gap: 4px; }
-.artifact-detail-actions .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 5px; }
+/* Larger boxes than the head gives them: the negative margins let them overlap their neighbours. */
+.artifact-detail-actions .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 7px; margin: -2px; }
 .artifact-detail-actions .icon-btn.on { color: var(--text); }
 .artifact-detail-actions .artifact-sep + * { margin-left: 4px; }
 .artifacts-view.full .artifacts-list { display: none; }
@@ -1746,6 +1747,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifacts-list { flex: none; width: 300px; min-width: 0; overflow-y: auto; border-right: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 4px; }
 .artifacts-head { display: flex; justify-content: space-between; align-items: center; }
 .artifacts-head h1 { font-size: calc(18px * var(--fs, 1)); margin: 0; }
+.artifacts-head .icon-btn { padding: 7px; margin: -4px; }
 .artifacts-conn { margin: 4px 0 10px; }
 .artifacts-empty { padding: 8px 2px; }
 .artifact-row { display: flex; align-items: stretch; border-radius: 6px; }
@@ -1776,16 +1778,17 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .artifact-detail-head h2 { margin: 0; font-size: calc(16px * var(--fs, 1)); }
 .artifact-detail-head p { margin: 0; font-size: calc(13px * var(--fs, 1)); }
-.artifact-detail-head h2 .artifact-info-btn { flex: none; padding: 2px; color: var(--muted); }
+.artifact-detail-head h2 .artifact-info-btn { flex: none; padding: 6px; margin: -4px; color: var(--muted); }
 .artifact-detail-head h2 .artifact-info-btn.on { color: var(--text); }
-.artifact-detail-head > .artifact-comment { flex: none; display: inline-flex; padding: 6px; color: var(--muted); }
+/* The head's gap is for the title; the comment button sits as near the actions as they sit to each other. */
+.artifact-detail-head > .artifact-comment { flex: none; display: inline-flex; padding: 7px; margin: -2px -14px -2px -2px; color: var(--muted); }
 .artifact-detail-head > .artifact-comment.on { color: var(--text); background: rgba(127, 127, 127, .15); }
 /* The description and the folder, after a click on the info button beside the title. */
 .artifact-info { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 16px 12px; border-bottom: 1px solid var(--line); font-size: calc(13px * var(--fs, 1)); }
 .artifact-info p { margin: 0; color: var(--muted); max-width: 80ch; }
 .artifact-info code { overflow-wrap: anywhere; }
 .artifact-detail-head > .grow h2 { display: flex; align-items: center; gap: 4px; }
-.artifact-detail-head h2 .star-toggle { flex: none; padding: 2px; }
+.artifact-detail-head h2 .star-toggle { flex: none; padding: 6px; margin: -4px; }
 .artifact-h2-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Stars (Artifacts.tsx: ArtifactStar). In the list, a star shows on a starred row, and on the row under the pointer. */
 .artifact-row .star-toggle { flex: none; align-self: flex-start; padding: 6px; margin: 2px 2px 0 0; color: var(--muted); }
@@ -1951,6 +1954,7 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   /* One line, 48px high, so its middle lines up with the button that shows the sidebar: back, the title, the menu. */
   .artifact-detail-head { flex: none; flex-wrap: wrap; align-items: center; gap: 0 4px; min-height: 48px; padding: 4px 8px 4px 42px; }
   .artifact-back, .artifact-more { display: inline-flex; padding: 6px; }
+  .artifact-detail-head > .artifact-comment { margin: -2px; }
   .artifact-detail-head > .grow { min-height: 40px; display: flex; flex-direction: column; justify-content: center; }
   .artifact-detail-head h2 { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .artifact-detail-head .artifact-info-btn, .artifact-info { display: none; }

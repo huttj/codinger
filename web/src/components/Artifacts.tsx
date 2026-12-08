@@ -9,7 +9,7 @@ import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { api, artifactIn, artifactsBase, changed, here, hubLabel, setPanel, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { timeAgo } from '../util.ts'
-import { BackIcon, ChevronIcon, CommentIcon, GlobeIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
+import { BackIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
@@ -484,7 +484,7 @@ export function ArtifactsView() {
         <div className="artifacts-head">
           <h1>Artifacts</h1>
           {/* Hides the list (the strip in its place shows it again). On a phone the list is the whole page: back to the session. */}
-          <button className="icon-btn" data-tip="Hide the list" onClick={() => { if (matchMedia('(max-width: 720px)').matches) { state.page = null; changed() } else setFull(true) }}><XIcon size={14} /></button>
+          <button className="icon-btn" aria-label="Hide the list" onClick={() => { if (matchMedia('(max-width: 720px)').matches) { state.page = null; changed() } else setFull(true) }}><HideLeftIcon size={15} /></button>
         </div>
         {st.prolifica && (
           <div className="artifacts-conn muted small">
@@ -539,7 +539,8 @@ export function ArtifactsView() {
             <span className="artifact-detail-actions">
               <VersionPicker a={a} v={v} onPick={setV} />
               <PublishControl key={a.name} a={a} v={v} />
-              {tab && <a className="icon-btn" data-tip="Open in a new tab" href={tab} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>}
+              {/* The page with only the artifact and its chat, in this tab; Cmd+click opens a new tab, as on any link. */}
+              {tab && <a className="icon-btn" aria-label="Open the artifact alone" href={tab}><OpenIcon size={14} /></a>}
             </span>
           </div>
           {info && (
