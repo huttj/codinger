@@ -1,5 +1,5 @@
 // The MCP servers of a session that started with them off (server/mcpservers.ts):
-// a chip in the header, and a dialog to turn each on for this session, or keep it
+// an item in the session's menu, and a dialog to turn each on for this session, or keep it
 // on for every new session.
 
 import { useEffect, useRef, useState } from 'react'
@@ -21,22 +21,7 @@ const WHERE: Record<string, string> = { local: 'this folder', project: "this pro
 const CONNECTORS = 'https://claude.ai/new#customize/connectors'
 const SIZE_TIP = 'The size of all its tools in tokens, as Claude Code estimates it. Claude Code sends the full text of a tool only when Claude looks it up.'
 
-export function McpPill({ m }: { m: SessionMeta }) {
-  const [open, setOpen] = useState(false)
-  if (m.kind !== 'worker' || !m.mcp) return null
-  const on = m.mcp.on, missing = m.mcp.missing
-  const tip = missing
-    ? `Claude asked for ${missing === 'a list of servers' ? 'your MCP servers' : `"${missing}"`}, which Codinger does not know. Click, then Refresh to look for servers.`
-    : on.length
-    ? `MCP servers on: ${on.join(', ')}. Others are off to keep the context small.\n\nClaude turns one on when it needs it. Click to change.`
-    : 'MCP servers are off here to keep the context small. Claude turns one on when it needs it.\n\nClick to change.'
-  return <>
-    <button className={`cache-pill mcp-pill${missing ? ' ask' : ''}`} data-tip={tip} onClick={() => setOpen(true)}>{missing ? 'MCP · Refresh?' : `MCP ${on.length}`}</button>
-    {open && <McpDialog m={m} onClose={() => setOpen(false)} />}
-  </>
-}
-
-function McpDialog({ m, onClose }: { m: SessionMeta; onClose: () => void }) {
+export function McpDialog({ m, onClose }: { m: SessionMeta; onClose: () => void }) {
   useEscape(onClose)
   const st = useStore()
   const [servers, setServers] = useState<Server[] | null>(null)

@@ -1,4 +1,4 @@
-// A session's rolling notes (server/notes.ts): a chip by the cache chip, and a
+// A session's rolling notes (server/notes.ts): an item in the session's menu, and a
 // dialog with the notes, how keep-warm stands, and a new session from the notes.
 
 import { useEffect, useState } from 'react'
@@ -29,20 +29,15 @@ function keepWarm(m: SessionMeta): string {
 const big = (m: SessionMeta, max: number) => m.context.used >= max
   ? `The context is over ${kTokens(max)} tokens: slow and costly, even with a warm cache. A new session from the notes may be better.` : null
 
-export function NotesPill({ m }: { m: SessionMeta }) {
-  const [open, setOpen] = useState(false)
-  const st = useStore()
-  if (m.kind !== 'worker' || !m.started) return null
+// The Notes item of the session's menu (SessionView.tsx): its label, whether it warns, and its tooltip.
+export function notesItem(m: SessionMeta, max = KEEP_WARM.max) {
   const n = m.notes ?? {}
-  const warn = big(m, st.settings.keepWarmMax ?? KEEP_WARM.max)
-  const label = n.running === 'notes' ? 'Writing notes…' : n.at ? `Notes ${clock(n.at)}` : 'Notes'
-  return <>
-    <button className={`notes-pill${n.off ? ' off' : warn ? ' big' : ''}${n.running ? ' busy' : ''}`} data-tip={[warn, keepWarm(m)].filter(Boolean).join(' ')} onClick={() => setOpen(true)}>{label}</button>
-    {open && <NotesDialog m={m} onClose={() => setOpen(false)} />}
-  </>
+  const warn = big(m, max)
+  const label = n.running === 'notes' ? 'Writing notes…' : n.at ? `Notes · ${clock(n.at)}` : 'Notes'
+  return { label, warn: !!(n.off || warn), busy: !!n.running, tip: [warn, m.provider ? '' : keepWarm(m)].filter(Boolean).join(' ') }
 }
 
-function NotesDialog({ m, onClose }: { m: SessionMeta; onClose: () => void }) {
+export function NotesDialog({ m, onClose }: { m: SessionMeta; onClose: () => void }) {
   useEscape(onClose)
   const st = useStore()
   const [notes, setNotes] = useState<{ path: string; text: string | null } | null>(null)

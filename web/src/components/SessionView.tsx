@@ -16,37 +16,53 @@ import { hasPreview } from './Artifacts.tsx'
 import { SidePanel } from './SidePanel.tsx'
 import { revealItem, useItems } from '../items.ts'
 import { confirmDialog } from './ConfirmDialog.tsx'
-import { BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, MailIcon, MoreIcon, PanelIcon, SendIcon, StarIcon, StopIcon, UndoIcon, XIcon } from './Icons.tsx'
+import { ArchiveBoxIcon, ArchiveRestoreIcon, BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, MailIcon, MoreIcon, PanelIcon, SendIcon, StarIcon, StopIcon, TimerIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { renderInline } from '../util.ts'
 import { isReaction } from '../emoji.ts'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
-import { cacheOf, isShare, limitLeft, minutes, money, moneyLong, ofFresh, pct, shareOf, spendOf, toggleMoney, useNow, usd } from '../cache.ts'
+import { cacheOf, isShare, limitLeft, minutes, moneyLong, ofFresh, pct, shareOf, toggleMoney, useNow, usd } from '../cache.ts'
 import { ttlLabel } from '../../../shared/cache.ts'
-import { NotesPill } from './NotesDialog.tsx'
+import { effectiveRate, useCosts } from './CostPanel.tsx'
+import { NotesDialog, notesItem } from './NotesDialog.tsx'
 import { StateMark, TasksDialog } from './TasksDialog.tsx'
-import { McpPill } from './McpDialog.tsx'
+import { McpDialog } from './McpDialog.tsx'
 import { shortPath } from './DirPicker.tsx'
 import { AutopilotPanel, autopilotOn, budgetLabel } from './Autopilot.tsx'
 import { PublishDialog } from './PublishDialog.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
 
-export function ContextGauge({ m, onCompact }: { m: SessionMeta; onCompact?: () => void }) {
+// How full the context is: a bar with a number after it. A click shows the next number: the tokens
+// in context, what the session cost (at API prices, and to you at your effective rate of the last
+// 7 days), or the percent of the context. No tooltip, as in the head of an artifact's chat
+// (ArtifactChat.tsx: ChatContext). The choice is kept for the session heads.
+type CtxShow = 'tokens' | 'usd' | 'pct'
+const CTX_NEXT: Record<CtxShow, CtxShow> = { tokens: 'usd', usd: 'pct', pct: 'tokens' }
+const CTX_KEY = 'codinger.headContextShows'
+export function HeadContext({ m }: { m: SessionMeta }) {
+  const [show, setShow] = useState<CtxShow>(() => { const v = localStorage.getItem(CTX_KEY); return v === 'usd' || v === 'pct' ? v : 'tokens' })
+  const next = () => { const v = CTX_NEXT[show]; localStorage.setItem(CTX_KEY, v); setShow(v) }
+  // The effective rate is for a Claude plan: another agent's plan has no price here.
+  const rate = effectiveRate(useCosts())
   const used = m.context.used
   const window = Math.max(m.context.window, used)
   const pct = Math.min(100, (used / (window || 1)) * 100)
   const f = fatigue(used, window)
   const color = f < 0.35 ? 'var(--ok)' : f < 0.6 ? 'var(--warn)' : f < 0.85 ? 'var(--hot)' : 'var(--bad)'
+  const cost = m.spend?.usd ?? 0
+  const yours = rate != null && !m.provider ? cost * rate : null
+  const text = show === 'tokens' ? `${kTokens(used)} / ${kTokens(window)}` : show === 'usd' ? (yours != null ? `${usd(cost)} · ${usd(yours)}` : usd(cost)) : `${Math.round(pct)}%`
   return (
-    <div className="gauge" title={`${used.toLocaleString()} of ${window.toLocaleString()} tokens in context`}>
-      <div className="gauge-bar"><div style={{ width: `${Math.max(pct, used ? 1 : 0)}%`, background: color }} /></div>
-      <span className="gauge-label">{kTokens(used)} / {kTokens(window)}</span>
-      {onCompact && <button className="link" disabled={m.status === 'working' || !m.started} onClick={onCompact} title="Summarise the conversation to free context (/compact)">Compact</button>}
-    </div>
+    <button className="head-ctx" data-pid="head-context" onClick={next}>
+      <span className="gauge-bar"><span style={{ width: `${Math.max(pct, used ? 1 : 0)}%`, background: color }} /></span>
+      <span>{text}</span>
+    </button>
   )
 }
 
 // How long the prompt cache keeps this conversation; past that, the next send pays to write it again.
 // The tooltip answers "chat on here, or start a new session from the notes?" with the numbers.
+// A tiny pill: a timer icon, and the minutes left while the cache is warm and the agent is quiet.
+// The prices are only in its tooltip.
 export function CachePill({ m }: { m: SessionMeta }) {
   const now = useNow()
   useStore()   // the dollars-or-percent choice
@@ -65,20 +81,11 @@ export function CachePill({ m }: { m: SessionMeta }) {
     + (f.after == null ? ' It does not cost less.' : f.after <= 1 ? ' It costs less from the first message.' : ` It costs less after about ${f.after} messages.`)
   const title = `${here}\n\n${fresh} Neither counts what each reply adds.${costWarm == null ? '\n\nCodinger does not know the 5-hour limit in dollars yet.' : ''}`
   return (
-    <button className={`cache-pill${c.cold ? ' cold' : soon ? ' soon' : ' warm'}${c.blocked ? ' blocked' : ''}`} data-tip={title} onClick={toggleMoney}>
-      {/* In tokens: a send writes (cold) or reads (warm) the whole context. */}
-      {busy ? 'Cache warm' : `${c.cold ? 'Cache expired' : `Cache warm · ${minutes(c.left)}`} · ${state.money === 'tokens' ? tokens : money(c.cold ? c.dollars.cold : c.dollars.warm)}`}
-    </button>
+    <span className={`cache-pill cache-timer${c.cold ? ' cold' : soon ? ' soon' : ' warm'}${c.blocked ? ' blocked' : ''}${busy || c.cold ? ' bare' : ''}`} aria-label="Prompt cache" data-tip={title}>
+      <TimerIcon size={12} />
+      {!busy && !c.cold && <span>{minutes(c.left)}</span>}
+    </span>
   )
-}
-
-// What this conversation has cost so far, each call priced when it was made (shared/prices.ts).
-export function SpendPill({ m }: { m: SessionMeta }) {
-  useStore()
-  useNow(60_000)
-  const s = spendOf(m)
-  if (!s) return null
-  return <button className="cache-pill spend-pill" data-tip={s.tip} onClick={toggleMoney}>{s.label}</button>
 }
 
 const MODES: { v: PermissionMode; label: string }[] = [
@@ -138,6 +145,9 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
   // Under 680px (and always on a phone) the head takes the phone's one-line layout.
   const head = useRef<HTMLElement>(null)
   const [narrow, setNarrow] = useState(false)
+  // Notes and MCP servers: rarely used, so they are in the menu and open their dialogs from there.
+  const [dialog, setDialog] = useState<null | 'notes' | 'mcp'>(null)
+  const worker = m.kind === 'worker'
   useEffect(() => {
     const el = head.current, phone = matchMedia('(max-width: 720px)')
     if (!el) return
@@ -154,9 +164,18 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
         <Mascot status={m.status} look={m.look} fatigue={fatigue(m.context.used, m.context.window)} size={44} title={STATUS_LABEL[m.status]} child={!!m.parentId} review={!!m.pendingReviews} starred={m.starred} />
       </span>
       <div className="head-main">
-        {editing
-          ? <input className="title-edit" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { setTitle(m.title); setEditing(false) } }} />
-          : <h1 className="rename" onClick={() => setEditing(true)}>{m.title}</h1>}
+        {/* The star and the archive button come right after the title, as in the head of an artifact. */}
+        <div className="head-title">
+          {editing
+            ? <input className="title-edit" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { setTitle(m.title); setEditing(false) } }} />
+            : <h1 className="rename" onClick={() => setEditing(true)}>{m.title}</h1>}
+          {!editing && worker && <>
+            <button className={`icon-btn star-toggle${m.starred ? ' on' : ''}`} aria-pressed={!!m.starred} aria-label={m.starred ? 'Remove the star' : 'Star'} data-tip={m.starred ? 'Remove the star' : 'Star this session: it goes to the top of its group'} onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { starred: !m.starred })}><StarIcon size={14} /></button>
+            <button className="icon-btn archive-toggle" aria-label={m.archived ? 'Restore from the archive' : 'Archive'} onClick={() => void (m.archived ? api(`/api/sessions/${m.id}`, 'PATCH', { archived: false }) : closeSession(m.id))}>
+              {m.archived ? <ArchiveRestoreIcon size={14} /> : <ArchiveBoxIcon size={14} />}
+            </button>
+          </>}
+        </div>
         {/* Claude renamed a session you had named: your name stays one click away. */}
         {!editing && m.titleBefore != null && (
           <span className="title-before muted">was “{m.titleBefore}” <button className="link" onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { title: m.titleBefore, undo: true })}>Undo</button></span>
@@ -176,12 +195,9 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
       </div>
       <div className="head-side">
         <div className="head-gauges">
-          {/* The prompt cache, the plan meter and your MCP servers are Claude Code's; other agents have none of them here yet. */}
+          {/* The prompt cache is Claude Code's; other agents have none here yet. */}
           {!m.provider && <CachePill m={m} />}
-          <SpendPill m={m} />
-          <NotesPill m={m} />
-          {!m.provider && <McpPill m={m} />}
-          <ContextGauge m={m} onCompact={() => setCompacting(true)} />
+          <HeadContext m={m} />
         </div>
         <div className="head-actions">
           <span className="head-mode">
@@ -191,12 +207,14 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
           </span>
           {extra}
           <button className="icon-tall head-more" aria-label={more ? 'Fewer details' : 'More details'} onClick={() => setMore(!more)}><ChevronIcon size={15} /></button>
-          <SessionMenu m={m} open={menu} setOpen={setMenu} onPublish={() => setPublishing(true)} />
+          <SessionMenu m={m} open={menu} setOpen={setMenu} onPublish={() => setPublishing(true)} onDialog={(d) => d === 'compact' ? setCompacting(true) : setDialog(d)} />
           {end}
         </div>
       </div>
       {publishing && <PublishDialog m={m} onClose={() => setPublishing(false)} />}
       {compacting && <CompactDialog m={m} onClose={() => setCompacting(false)} />}
+      {dialog === 'notes' && <NotesDialog m={m} onClose={() => setDialog(null)} />}
+      {dialog === 'mcp' && <McpDialog m={m} onClose={() => setDialog(null)} />}
     </header>
   )
 }
@@ -267,7 +285,7 @@ function ChildrenButton({ m }: { m: SessionMeta }) {
 type Menu = null | 'list' | 'autopilot'
 
 // Stop, the permission mode, autopilot, Close and the rest, out of the way behind one button.
-function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Menu; setOpen(v: Menu): void; onPublish(): void }) {
+function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta; open: Menu; setOpen(v: Menu): void; onPublish(): void; onDialog(d: 'notes' | 'mcp' | 'compact'): void }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -278,28 +296,38 @@ function SessionMenu({ m, open, setOpen, onPublish }: { m: SessionMeta; open: Me
   const busy = m.status === 'working' || m.status === 'permission'
   const act = (f: () => unknown) => () => { setOpen(null); void f() }
   const worker = m.kind === 'worker'
-  // Workspace: the other workspaces in a submenu at the menu's left, while the pointer is on
-  // the item or the submenu (a tap opens it too).
-  const [sub, setSub] = useState(false)
-  useEffect(() => setSub(false), [open])
+  // Permission mode and Workspace: each a submenu at the menu's left, while the pointer is on the
+  // item or the submenu (a tap opens it too).
+  const [sub, setSub] = useState<null | 'mode' | 'ws'>(null)
+  useEffect(() => setSub(null), [open])
+  const subMenu = (key: 'mode' | 'ws', label: React.ReactNode, list: React.ReactNode) => (
+    <div key={key} className="menu-sub-wrap" onMouseEnter={() => setSub(key)} onMouseLeave={() => setSub(null)}>
+      <button className={`menu-sub${sub === key ? ' on' : ''}`} onClick={() => setSub(sub === key ? null : key)}><span>{label}</span><ChevronIcon size={11} /></button>
+      {sub === key && <div className="menu menu-side">{list}</div>}
+    </div>
+  )
   const send = worker ? sendItems(m) : []
   const ap = m.autopilot
+  const notes = notesItem(m, useStore().settings.keepWarmMax)
   const items = [
     busy && <button key="stop" className="danger" onClick={act(() => api(`/api/sessions/${m.id}/interrupt`))}>Stop</button>,
-    worker && <div key="modes" className="menu-label">Permission mode</div>,
-    ...(worker ? MODES.map((x) => (
-      <button key={x.v} className="menu-check" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { permissionMode: x.v }))}>
-        <span>{m.permissionMode === x.v && <CheckIcon size={13} />}</span>{x.label}
-      </button>
-    )) : []),
-    worker && <hr key="sep" />,
+    // The mode that is on names the item; the submenu has them all.
+    worker && subMenu('mode', MODES.find((x) => x.v === m.permissionMode)?.label ?? 'Permission mode', <>
+      <div className="menu-label">Permission mode</div>
+      {MODES.map((x) => (
+        <button key={x.v} className="menu-check" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { permissionMode: x.v }))}>
+          <span>{m.permissionMode === x.v && <CheckIcon size={13} />}</span>{x.label}
+        </button>
+      ))}
+    </>),
     worker && <button key="autopilot" className={autopilotOn(m) ? 'autopilot-on' : ''} onClick={() => setOpen('autopilot')}>
       {autopilotOn(m) ? `Autopilot · ${budgetLabel(ap!.unit, Math.max(0, ap!.budget - ap!.used))} left` : 'Autopilot'}
     </button>,
-    send.length > 0 && <div key="ws" className="menu-sub-wrap" onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>
-      <button className={`menu-sub${sub ? ' on' : ''}`} onClick={() => setSub(!sub)}><span>Workspace</span><ChevronIcon size={11} /></button>
-      {sub && <div className="menu menu-side">{send.map((x) => <button key={x.label} className="menu-icon-item" onClick={act(x.run)}>{x.icon}{x.label}</button>)}</div>}
-    </div>,
+    send.length > 0 && subMenu('ws', 'Workspace', send.map((x) => <button key={x.label} className="menu-icon-item" onClick={act(x.run)}>{x.icon}{x.label}</button>)),
+    worker && <hr key="sep2" />,
+    worker && m.started && <button key="notes" className={`menu-notes${notes.warn ? ' warn' : notes.busy ? ' busy' : ''}`} data-tip={notes.tip || undefined} onClick={act(() => onDialog('notes'))}>{notes.label}</button>,
+    worker && !m.provider && m.mcp && <button key="mcp" className={m.mcp.missing ? 'warn' : ''} onClick={act(() => onDialog('mcp'))}>{m.mcp.missing ? 'MCPs · Refresh?' : `MCPs · ${m.mcp.on.length || 'none'}`}</button>,
+    <button key="compact" disabled={m.status === 'working' || !m.started} onClick={act(() => onDialog('compact'))}>Compact…</button>,
     worker && <button key="publish" onClick={act(onPublish)}>{m.share ? 'Published transcript' : 'Publish transcript'}</button>,
     worker && !m.archived && <button key="close" title="Archive session" onClick={act(() => closeSession(m.id))}>Close</button>,
     worker && m.archived && <button key="reopen" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: false }))}>Reopen</button>,
@@ -686,7 +714,6 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
     <div className="session">
       <SessionHeader m={m} extra={<>
         {extra}
-        {m.kind === 'worker' && <button className={`star-toggle icon-tall${m.starred ? ' on' : ''}`} aria-pressed={!!m.starred} data-tip={m.starred ? 'Remove the star' : 'Star this session: it goes to the top of its group'} onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { starred: !m.starred })}><StarIcon size={15} /></button>}
       </>} end={
         <button className={`panel-toggle icon-tall${tab ? ' on' : ''}`} data-tip={tab ? 'Hide the panel' : 'Show the panel: issues, artifacts, files'} onClick={togglePanel}><PanelIcon size={15} />{open.length > 0 && <ItemCount items={open} />}</button>
       } />

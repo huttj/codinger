@@ -679,8 +679,21 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .head-sub > .status-pill, .head-sub > .head-model, .head-sub > .head-effort { flex: none; }
 /* In a narrow head the items after the status shrink with an ellipsis instead of going under the gauges. */
 .head-sub > :not(.mono):not(.status-pill):not(.head-model):not(.head-effort) { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.head-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 0; }
+.head-side { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .head-actions { display: flex; gap: 6px; align-items: center; }
+/* The title, then its star and archive buttons (SessionView.tsx), as in the head of an artifact. */
+.head-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.head-title h1 { flex: 0 1 auto; min-width: 0; }
+.head-title .title-edit { flex: 1 1 auto; }
+.head-title .star-toggle, .head-title .archive-toggle { flex: none; display: inline-flex; padding: 6px; margin: -4px -2px; color: var(--muted); }
+.head-title .star-toggle.on { color: #e0a800; }
+.head-title .star-toggle:hover, .head-title .archive-toggle:hover { color: var(--text); }
+/* A wide head: the critter, then the title over the line under it as one tight block, then the
+   controls; all three in the middle of the head's height. Little padding, so the head is low. */
+.session-head:not(.narrow) { gap: 10px; padding: 4px 12px; }
+.session-head:not(.narrow) .head-main { display: flex; flex-direction: column; min-width: 0; }
+.session-head:not(.narrow) .head-title h1 { line-height: 1.2; }
+.session-head:not(.narrow) .head-sub > .link { padding-top: 0; padding-bottom: 0; }
 .head-actions select, .head-actions button { font-size: calc(12.5px * var(--fs, 1)); padding: 3px 8px; height: 28px; }
 .head-actions .icon-tall { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 34px; padding: 0 9px; }
 /* While a turn runs, the menu button says Stop is inside. */
@@ -1413,6 +1426,18 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 /* ---- prompt cache ---- */
 .head-gauges { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 10px; }
 .cache-pill { font-size: calc(11.5px * var(--fs, 1)); padding: 1px 8px; border-radius: 9px; white-space: nowrap; cursor: pointer; border: 1px solid var(--line); color: var(--muted); background: none; font-family: inherit; }
+/* Tiny: the timer, and the minutes left while the cache is warm (SessionView.tsx: CachePill). */
+.cache-pill.cache-timer { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 5px; cursor: default; font-variant-numeric: tabular-nums; }
+.cache-pill.cache-timer.bare { padding: 2px 5px; }
+.cache-pill.cache-timer .icon { display: block; }
+/* The context bar: a click shows the next number (tokens, cost, percent). No tooltip. */
+.head-ctx { display: inline-flex; align-items: center; gap: 6px; height: auto; padding: 3px 6px; margin: -3px -6px; border: none; border-radius: 5px; background: none; font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer; }
+.head-ctx:hover { background: rgba(127, 127, 127, .15); color: var(--text); }
+.head-ctx .gauge-bar { display: block; width: 72px; }
+.head-ctx .gauge-bar > span { display: block; height: 100%; border-radius: 3px; transition: width .4s; }
+/* The menu's Notes item says when the notes or keep-warm need a look. */
+.head-actions .menu button.warn { color: var(--warn); }
+.head-actions .menu button.menu-notes.busy { color: var(--accent); }
 .cache-pill.warm { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .cache-pill.soon { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
 .cache-pill.blocked { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
