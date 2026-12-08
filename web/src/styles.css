@@ -1689,6 +1689,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .picker-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .picker-caret { flex: none; transform: rotate(90deg); color: var(--muted); }
 .picker-menu { left: 0; right: auto; min-width: 200px; max-width: 340px; max-height: 60vh; overflow-y: auto; }
+.picker-menu.end { left: auto; right: 0; }
 .artifact-detail-actions .picker-menu { left: auto; right: 0; }
 .artifact-detail-actions { gap: 4px; }
 .artifact-detail-actions .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 5px; }
@@ -1815,11 +1816,12 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-chat.moving .artifact-chat-head { cursor: grabbing; }
 /* The context of the session, in the middle of the room between the two ends of the head (ArtifactChat.tsx: ChatContext). */
 .chat-ctx-slot { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; overflow: hidden; }
-.chat-ctx { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: calc(10px * var(--fs, 1)); line-height: 1; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chat-ctx { position: relative; top: 3px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: calc(10px * var(--fs, 1)); line-height: 1; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chat-ctx-bar { width: 56px; height: 4px; background: rgba(127, 127, 127, .18); border-radius: 2px; overflow: hidden; }
 .chat-ctx.pct .chat-ctx-bar { width: 28px; }
 .chat-ctx-bar > div { height: 100%; border-radius: 2px; }
-.artifact-chat-head .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 5px; }
+/* As tall as the menus' buttons; the side margins let the boxes overlap, so the head is no wider. */
+.artifact-chat-head .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 7px; margin: 0 -2px; }
 .artifact-chat-picker { flex: 0 1 auto; min-width: 0; }
 .artifact-chat-picker .picker-btn { border-color: transparent; background: none; font-weight: 600; padding-left: 4px; }
 .artifact-chat-picker .picker-btn:hover, .artifact-chat-picker .picker-btn.on { background: rgba(127, 127, 127, .15); }

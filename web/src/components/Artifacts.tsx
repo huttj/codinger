@@ -3,7 +3,7 @@
 // all with the sessions that made them, and publishing to Prolifica. Artifacts run from
 // a server on another port, so their scripts never share Codinger's origin.
 
-import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event } from '../../../shared/types.ts'
 import { api, artifactIn, artifactsBase, changed, here, hubLabel, setPanel, state, useStore, workspaces } from '../store.ts'
@@ -281,6 +281,14 @@ export function Picker<T>({ value, choices, onPick, label, className }: { value:
     return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
   }, [open])
   const cur = choices.find((c) => c.value === value)
+  // A menu that would go past the right edge of the window opens to the left of the button's end.
+  const menu = useRef<HTMLDivElement>(null)
+  const [end, setEnd] = useState(false)
+  useLayoutEffect(() => {
+    if (!open) { setEnd(false); return }
+    const r = menu.current?.getBoundingClientRect()
+    if (r && r.right > window.innerWidth - 4) setEnd(true)
+  }, [open])
   const pressed = useRef(false)
   const press = (e: React.PointerEvent) => {
     if (open) return
@@ -292,7 +300,7 @@ export function Picker<T>({ value, choices, onPick, label, className }: { value:
         <span className="picker-label">{cur?.short ?? cur?.label ?? label}</span><ChevronIcon size={11} className="picker-caret" />
       </button>
       {open && (
-        <div className="menu picker-menu" role="listbox">
+        <div ref={menu} className={`menu picker-menu${end ? ' end' : ''}`} role="listbox">
           {choices.map((c, i) => (
             <Fragment key={i}>
               <button role="option" aria-selected={c.value === value} className={c.value === value ? 'on' : ''} onClick={() => { setOpen(false); onPick(c.value) }}>

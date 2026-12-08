@@ -71,7 +71,8 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   const [w, setW] = useWidth('artifactChat', 380)
   const left = chatLeft()
   // A drag on the head moves the chat; a release past the middle puts it on the other side.
-  // drag: how far the chat has moved, while it moves.
+  // drag: how far the chat has moved, while it moves. Past the middle, the page slides to its
+  // place for the other side, so the chat has a place to land.
   const aside = useRef<HTMLElement>(null)
   const [drag, setDrag] = useState<number | null>(null)
   const grab = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -86,21 +87,35 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
     const head = e.currentTarget
     head.setPointerCapture(e.pointerId)
     const lo = left ? 0 : -room, hi = left ? room : 0
-    let dx = 0, moved = false
+    // The page and the splitter (Artifacts.tsx: ChatBody). React sets no style on them, so the drag can.
+    const stage = body.querySelector<HTMLElement>(':scope > .artifact-stage')
+    const split = body.querySelector<HTMLElement>(':scope > .splitter')
+    // How far the page goes to the other side: the width of the chat and the splitter.
+    const shift = stage ? body.clientWidth - stage.offsetWidth : 0
+    let dx = 0, moved = false, land = false
     const move = (p: PointerEvent) => {
       if (p.pointerId !== e.pointerId) return
       dx = Math.min(hi, Math.max(lo, p.clientX - e.clientX))
       if (!moved && Math.abs(dx) < 4) return
+      if (!moved && split) split.style.visibility = 'hidden'
       moved = true
       setDrag(dx)
+      const over = Math.abs(dx) > room / 2
+      if (over === land || !stage) return
+      land = over
+      stage.style.transition = 'transform .18s ease'
+      stage.style.transform = over ? `translateX(${left ? -shift : shift}px)` : ''
     }
     const end = (p: PointerEvent) => {
       if (p.pointerId !== e.pointerId) return
       head.removeEventListener('pointermove', move)
       head.removeEventListener('pointerup', end)
       head.removeEventListener('pointercancel', end)
+      // The new layout puts the page where it slid to, in the same frame.
+      if (stage) { stage.style.transition = ''; stage.style.transform = '' }
+      if (split) split.style.visibility = ''
       setDrag(null)
-      if (moved && p.type === 'pointerup' && Math.abs(dx) > room / 2) setChatLeft(!left)
+      if (moved && p.type === 'pointerup' && land) setChatLeft(!left)
     }
     head.addEventListener('pointermove', move)
     head.addEventListener('pointerup', end)
