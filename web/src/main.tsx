@@ -13,7 +13,7 @@ import { ChevronIcon, MenuIcon } from './components/Icons.tsx'
 import { initTooltips } from './tooltip.ts'
 import { initPeek } from './peek.ts'
 import { startAttention } from './attention.ts'
-import { artifactWindow, closeLinkedNew, initUrl, linkedNew, openSession } from './url.ts'
+import { artifactWindow, closeLinkedNew, initUrl, linkedNew, newTab, openSession } from './url.ts'
 import { NewSession } from './components/NewSession.tsx'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
 import { Lightbox } from './components/Lightbox.tsx'
@@ -251,6 +251,9 @@ document.addEventListener('click', (e) => {
 document.addEventListener('click', (e) => {
   const a = (e.target as Element | null)?.closest?.<HTMLElement>('a.session-link')
   if (!a) return
+  // Cmd+click and Ctrl+click: the browser opens the link's address (the session's, util.ts) in a new
+  // tab. A link to a session this machine did not know when it drew the link has only "#".
+  if (newTab(e) && a.getAttribute('href') !== '#') return
   e.preventDefault()
   const id = a.dataset.session!, from = a.closest<HTMLElement>('[data-sid]')?.dataset.sid
   const machine = from ? machineOf(from) : currentMachine()

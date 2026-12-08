@@ -7,6 +7,7 @@ import { MEDIA_URL, embedOf, mediaKind } from '../../shared/media.ts'
 import { api, localId, media, state } from './store.ts'
 import { mentioned } from './mdlive.ts'
 import { critterUrl } from './critterIcon.tsx'
+import { sessionUrl } from './url.ts'
 
 export const marked = new Marked(
   markedHighlight({ emptyLangClass: 'hljs', langPrefix: 'hljs language-', highlight: (code, lang) => linkUrls(highlight(code, lang)) }),
@@ -34,10 +35,10 @@ function mention(): TokenizerAndRendererExtension {
       const m = /^@([0-9a-f]{8})(?![\w-])/.exec(src)
       const s = m && mentioned(m[1])
       if (!m || !s) return
-      return { type: 'mention', raw: m[0], id: m[1], title: s.title, icon: critterUrl(s.look) }
+      return { type: 'mention', raw: m[0], id: m[1], title: s.title, icon: critterUrl(s.look), href: sessionUrl(s.id, s) }
     },
     renderer(token) {
-      return `<a class="session-link has-critter" href="#" data-session="${token.id}">${critterSpan(token.icon)}${escapeHtml(token.title)}</a>`
+      return `<a class="session-link has-critter" href="${escapeHtml(token.href)}" data-session="${token.id}">${critterSpan(token.icon)}${escapeHtml(token.title)}</a>`
     },
   }
 }
@@ -80,7 +81,8 @@ function sessionLink(href: string, html: string): string | false {
   const s = state.sessions.find((x) => localId(x.id) === id) ?? (id.length >= 6 ? state.sessions.find((x) => localId(x.id).startsWith(id)) : undefined)
   const said = html.replace(/<[^>]*>/g, '').trim()
   const tip = s && said && said !== s.title ? ` data-tip="${escapeHtml(s.title).replace(/"/g, '&quot;')}"` : ''
-  return `<a class="session-link${s ? ' has-critter' : ''}" href="#" data-session="${id}"${tip}>${s ? critterSpan(critterUrl(s.look)) : ''}${said ? html : escapeHtml(s?.title ?? id)}</a>`
+  // The session's own address, so that Cmd+click and a middle click open it in a new tab, as on any link.
+  return `<a class="session-link${s ? ' has-critter' : ''}" href="${s ? escapeHtml(sessionUrl(s.id, s)) : '#'}" data-session="${id}"${tip}>${s ? critterSpan(critterUrl(s.look)) : ''}${said ? html : escapeHtml(s?.title ?? id)}</a>`
 }
 
 // So is a web URL in a code block: in the text between the highlighter's tags, up to a

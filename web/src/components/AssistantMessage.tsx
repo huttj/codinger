@@ -627,7 +627,8 @@ function useReveal(root: React.RefObject<HTMLDivElement | null>, sid: string, ms
     const seq = parseInt(msg)
     for (const a of el.querySelectorAll<HTMLAnchorElement>('a[href]')) {
       const href = a.getAttribute('href')!
-      if (!LOCAL_HREF.test(href) || a.dataset.file) continue
+      // A session link has the session's address (util.ts), not a file's.
+      if (!LOCAL_HREF.test(href) || a.dataset.file || a.classList.contains('session-link')) continue
       a.dataset.file = '1'
       a.addEventListener('click', (e) => {
         e.preventDefault()
