@@ -292,6 +292,29 @@ function table(lines: string[]): HTMLElement {
   return t
 }
 
+// A fenced code block: a line of ``` or ~~~ (with a language after it, or not), the code, and a closing
+// fence of the same character, at least as long. With no closing fence, it goes to the end of the text, so
+// it shows as code while you type it. Away from the caret, the fence lines are hidden (.md-mark, with their
+// newlines) and the code shows in a box (styles.css: .md-fence); with the caret in it, the fences show too.
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
+// The number of lines of the code block that starts at lines[i] and if it is closed, or null.
+function fenceAt(lines: string[], i: number): { rows: number; closed: boolean } | null {
+  const m = FENCE.exec(lines[i])
+  if (!m || (m[1][0] === '`' && m[2].includes('`'))) return null
+  for (let j = i + 1; j < lines.length; j++) {
+    const c = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(lines[j])
+    if (c && c[1][0] === m[1][0] && c[1].length >= m[1].length) return { rows: j - i + 1, closed: true }
+  }
+  return { rows: lines.length - i, closed: false }
+}
+function fence(lines: string[], closed: boolean): HTMLElement {
+  const code = lines.slice(1, closed ? -1 : undefined)
+  const b = span('md-x md-fence', mark(lines[0] + (code.length || closed ? '\n' : '')))
+  if (code.length) b.append(code.join('\n'))
+  if (closed) b.append(mark((code.length ? '\n' : '') + lines.at(-1)))
+  return b
+}
+
 export function render(el: HTMLElement, value: string) {
   const nodes: Node[] = []
   // A list line (.md-hang) is a block as wide as the box. Until its line ends, what follows
@@ -316,6 +339,8 @@ export function render(el: HTMLElement, value: string) {
           if (i) { open = null; nodes.push(document.createTextNode('\n')) }
           // The rest of an open list line is not the start of a line.
           if (open) { push(...inline(l)); continue }
+          const code = fenceAt(lines, i)
+          if (code) { nodes.push(fence(lines.slice(i, i + code.rows), code.closed)); i += code.rows - 1; list = false; continue }
           const rows = list ? 0 : tableAt(lines, i)
           if (rows) { nodes.push(table(lines.slice(i, i + rows))); i += rows - 1; continue }
           const out = line(l, list)
@@ -515,7 +540,7 @@ export function activate(el: HTMLElement) {
     }
     // A caret just before or after a span counts as in it, and in the spans that end or start with it
     // (**b** at the end of a list item). Not a mention: it stays a pill until the caret goes into it.
-    const near = (p: Element) => p.classList.contains('md-x') && !p.classList.contains('md-mention')
+    const near = (p: Element) => p.classList.contains('md-x') && !p.classList.contains('md-mention') && !p.classList.contains('md-fence')
     if (r.collapsed && r.startContainer.nodeType === Node.TEXT_NODE) {
       const t = r.startContainer
       if (r.startOffset === 0) for (let p = t.previousSibling; p instanceof Element; p = p.lastChild) if (near(p)) on.add(p)

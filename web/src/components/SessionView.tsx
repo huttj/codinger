@@ -689,13 +689,13 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
   const fit = bodyW > 0 ? Math.min(panelW, bodyW - (swap ? PANEL_MIN : CONVERSATION_MIN)) : panelW
   const auto = fit < (swap ? CHAT_SIDE_MIN : PANEL_MIN)
   const wide = !!tab && (panel.wide || auto)
-  // A tap on the tab that shows: in Files, closes the file on view; else hides the panel.
+  // A tap on the tab that shows: in Files, closes the file on view. It does not hide the panel.
   const again = (t: PanelTab) => {
     if (t === 'files' && state.fileOpen[id]) {
       const { [id]: _, ...rest } = state.fileOpen
       state.fileOpen = rest
       changed()
-    } else setTab(null)
+    }
   }
   const toggleWide = () => { setPanel(id, { wide: !panel.wide }); changed() }
   // Swap sizes, and the narrow column stays on its side. A drop at the far end (across) moves the

@@ -420,6 +420,9 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .drop-card .icon { color: var(--blue); }
 .panel-toggle { display: inline-flex; align-items: center; gap: 5px; }
 .panel-toggle.on { background: var(--accent-soft); }
+/* The number of open items is a badge on the corner of the button, with a ring in the color of the head. */
+.panel-toggle { position: relative; }
+.panel-toggle > .count { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; box-sizing: border-box; padding: 0 4px; border-radius: 8px; font-size: calc(10px * var(--fs, 1)); line-height: 16px; font-weight: 600; text-align: center; box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
 .star-toggle.on { color: #e0a800; }
 .star-toggle.on .icon path { fill: #ffc83d; }
 .attention { flex: none; overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel); padding: 6px 12px 20px; font-size: calc(13px * var(--fs, 1)); }
@@ -1137,6 +1140,8 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
    spaced off from the text. While they show, they give the box its room, so it has no padding. */
 .ri-edit .md-code > .md-mark { font-family: var(--font); }
 .ri-edit .md-code.md-active { padding: 0; }
+/* A fenced code block (mdlive.ts): a box as wide as the field. Its fence lines show only while the caret is in it. */
+.ri-edit .md-fence { display: inline-block; width: 100%; box-sizing: border-box; vertical-align: top; margin: 2px 0; padding: 2px 8px; font-family: var(--mono); font-size: .92em; background: var(--panel); border-radius: 6px; white-space: pre-wrap; }
 .ri-edit .md-link { color: var(--blue); }
 /* Pills (an icon, then a short text, in a rounded box: the @ mentions here and in messages, the
    file and paste pills): the space after the text is no more than the space before the icon (5px,
