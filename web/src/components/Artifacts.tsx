@@ -409,12 +409,14 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
         <span className="grow" />
         {/* The title at the left; the view's buttons, then the version and Publish together, at the right. */}
         {a && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click (tap Option)'} onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
-        {tab && <a className="icon-btn" data-tip="Open in a new tab" href={tab} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>}
         {a && <>
-          <span className="artifact-sep" />
           <VersionPicker a={a} v={v} onPick={(n) => showIn(sid, { artifact: a.name, v: n })} />
           <PublishControl a={a} v={v} />
         </>}
+        {/* As on the Artifacts page: the artifact alone in this tab. A page of a dev server opens in a new tab. */}
+        {tab && (a
+          ? <a className="icon-btn artifact-alone" aria-label="Open the artifact alone" href={tab}><AloneIcon size={15} /></a>
+          : <a className="icon-btn artifact-alone" aria-label="Open in a new tab" href={tab} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>)}
       </div>
       {a && v != null && <VersionBar a={a} v={v} onLatest={() => showIn(sid, { artifact: a.name })} />}
       {target

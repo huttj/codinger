@@ -23,6 +23,7 @@ import { Splitter, useWidth } from './Splitter.tsx'
 import { chatLeft, folderOf, newChatKey, setChatLeft } from './ChatButton.tsx'
 import { artifactWindow, newTab, sessionUrl } from '../url.ts'
 import { isReaction } from '../emoji.ts'
+import { dragToSide } from '../sideDrag.ts'
 
 // The sessions that changed the artifact or ran in its folder (or a folder in it), newest first.
 // why: what each one did to it.
@@ -73,56 +74,11 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   useEffect(() => { if (m) void loadEvents(m.id) }, [m?.id])
   const [w, setW] = useWidth('artifactChat', 380)
   const left = chatLeft()
-  // A drag on the head moves the chat; a release past the middle puts it on the other side.
-  // drag: how far the chat has moved, while it moves. Past the middle, the page slides to its
-  // place for the other side, so the chat has a place to land.
+  // A drag on the head moves the chat to the other side (sideDrag.ts).
   const aside = useRef<HTMLElement>(null)
-  const [drag, setDrag] = useState<number | null>(null)
   const grab = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as Element).closest('button, a, .menu')) return
-    const el = aside.current, body = el?.parentElement
-    if (!el || !body) return
-    // Where the chat covers the page (a phone), there is no other side.
-    const room = body.clientWidth - el.offsetWidth
-    if (room < 40) return
-    e.preventDefault()
-    // The page is a frame: without the capture, it takes the pointer's events.
-    const head = e.currentTarget
-    head.setPointerCapture(e.pointerId)
-    const lo = left ? 0 : -room, hi = left ? room : 0
-    // The page and the splitter (Artifacts.tsx: ChatBody). React sets no style on them, so the drag can.
-    const stage = body.querySelector<HTMLElement>(':scope > .artifact-stage')
-    const split = body.querySelector<HTMLElement>(':scope > .splitter')
-    // How far the page goes to the other side: the width of the chat and the splitter.
-    const shift = stage ? body.clientWidth - stage.offsetWidth : 0
-    let dx = 0, moved = false, land = false
-    const move = (p: PointerEvent) => {
-      if (p.pointerId !== e.pointerId) return
-      dx = Math.min(hi, Math.max(lo, p.clientX - e.clientX))
-      if (!moved && Math.abs(dx) < 4) return
-      if (!moved && split) split.style.visibility = 'hidden'
-      moved = true
-      setDrag(dx)
-      const over = Math.abs(dx) > room / 2
-      if (over === land || !stage) return
-      land = over
-      stage.style.transition = 'transform .18s ease'
-      stage.style.transform = over ? `translateX(${left ? -shift : shift}px)` : ''
-    }
-    const end = (p: PointerEvent) => {
-      if (p.pointerId !== e.pointerId) return
-      head.removeEventListener('pointermove', move)
-      head.removeEventListener('pointerup', end)
-      head.removeEventListener('pointercancel', end)
-      // The new layout puts the page where it slid to, in the same frame.
-      if (stage) { stage.style.transition = ''; stage.style.transform = '' }
-      if (split) split.style.visibility = ''
-      setDrag(null)
-      if (moved && p.type === 'pointerup' && land) setChatLeft(!left)
-    }
-    head.addEventListener('pointermove', move)
-    head.addEventListener('pointerup', end)
-    head.addEventListener('pointercancel', end)
+    const body = aside.current?.parentElement
+    dragToSide(e, { col: aside.current, other: body?.querySelector<HTMLElement>(':scope > .artifact-stage') ?? null, split: body?.querySelector<HTMLElement>(':scope > .splitter'), right: !left, swap: () => setChatLeft(!left) })
   }
   // The link (the session's critter, as on a session link in a message) shows the session in this
   // tab: here without a load, in the tab with only the artifact as a new page. Cmd+click, Ctrl+click
@@ -173,7 +129,7 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   ]
   return <>
     <Splitter width={w} setWidth={setW} min={300} max={900} initial={380} reverse={!left} />
-    <aside ref={aside} className={`artifact-chat${left ? ' left' : ''}${drag != null ? ' moving' : ''}`} style={{ width: w, transform: drag != null ? `translateX(${drag}px)` : undefined }} data-pid="artifact-chat">
+    <aside ref={aside} className={`artifact-chat${left ? ' left' : ''}`} style={{ width: w }} data-pid="artifact-chat">
       <div className="artifact-chat-head" onPointerDown={grab}>
         <Picker label={m ? 'Session' : 'New session'} className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />
         {m && <a className="icon-btn" href={sessionUrl(m.id, m)} data-pid="chat-open-session" data-tip="Show the session in this tab" aria-label="Show the session in this tab" onClick={go}><img className="chat-go-critter" src={critterUrl(m.look)} width={18} height={18} alt="" /></a>}

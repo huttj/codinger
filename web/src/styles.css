@@ -271,7 +271,7 @@ a.row, .dock a.face, a.pal-row { color: inherit; text-decoration: none; cursor: 
 .side-foot button.link .icon { width: 16px; height: 16px; }
 /* The archived view: a strip across the top of the list, and the toggle shows it is on. */
 .tree.archived { padding-top: 4px; }
-.archive-filter { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: calc(12px * var(--fs, 1)); }
+.archive-filter { display: flex; align-items: center; gap: 8px; padding: 3px 10px 6px 6px; border-bottom: 1px solid var(--line); font-size: calc(12px * var(--fs, 1)); }
 .archive-search { position: relative; flex: 1; min-width: 0; }
 .archive-search input[type=search] { width: 100%; box-sizing: border-box; padding: 4px 8px; font-size: inherit; }
 /* The folders the box suggests: a list under it, over the sessions. */
@@ -1510,6 +1510,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 
 /* Tasks (TasksDialog.tsx): the list on the left, the chosen task's log on the right. */
 .side-tasks span { font-variant-numeric: tabular-nums; }
+/* Optical alignment in the sidebar's foot: Tasks 1px lower, the gear 1px higher. */
+.side-tasks { position: relative; top: 1px; }
+.side-foot > button.link:first-child .icon { position: relative; top: -1px; }
 .tasks-modal { width: min(1040px, 96vw); height: min(720px, 84vh); }
 .tasks-head { display: flex; justify-content: space-between; align-items: center; }
 .tasks-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px 1fr; gap: 14px; }
@@ -1668,8 +1671,13 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 
 /* ---- artifacts (components/Artifacts.tsx) ---- */
 .artifact-pane { flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
-.artifact-top { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-.artifact-top .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 5px; }
+.artifact-top { display: flex; align-items: center; gap: 4px; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+/* As the head of an artifact's chat: larger boxes, with negative margins so the head is no larger. */
+.artifact-top .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 7px; margin: -2px; }
+.artifact-top .artifact-alone { margin-left: 3px; }
+.artifact-top .picker-btn { padding-top: 2px; padding-bottom: 2px; }
+/* .artifact-top too: else the hover border of all buttons wins. */
+.artifact-top .artifact-picker .picker-btn, .artifact-top .artifact-picker .picker-btn:hover { border-color: transparent; }
 .artifact-top .publish button { padding: 3px 10px; }
 .artifact-pane.wide { flex: 1; min-width: 0; }
 .artifact-detail-actions { display: flex; align-items: center; gap: 8px; flex: none; }
@@ -1752,8 +1760,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifacts-head .icon-btn { padding: 7px; margin: -4px; }
 .artifacts-conn { margin: 4px 0 10px; }
 .artifacts-empty { padding: 8px 2px; }
-.artifact-row { display: flex; align-items: stretch; border-radius: 6px; }
-.artifact-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: none; background: none; padding: 8px; border-radius: 6px; }
+/* Rows across the whole list, as the sessions in the sidebar: their text lines up with the list's title. */
+.artifact-row { display: flex; align-items: stretch; margin: 0 -12px -4px; }
+.artifact-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: none; background: none; padding: 5px 12px; border-radius: 0; }
 .artifact-row:hover { background: rgba(127, 127, 127, .1); }
 .artifact-row.active { background: var(--accent-soft); }
 .artifact-title { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
@@ -1793,7 +1802,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-detail-head h2 .star-toggle { flex: none; padding: 6px; margin: -4px; }
 .artifact-h2-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Stars (Artifacts.tsx: ArtifactStar). In the list, a star shows on a starred row, and on the row under the pointer. */
-.artifact-row .star-toggle { flex: none; align-self: flex-start; padding: 6px; margin: 2px 2px 0 0; color: var(--muted); }
+/* In the middle of the title's line. */
+.artifact-row .star-toggle { flex: none; align-self: flex-start; padding: 6px; margin: 1px 6px 0 0; color: var(--muted); }
 .artifact-row:not(.starred):not(:hover) .star-toggle:not(:focus-visible) { opacity: 0; }
 @media (hover: none) { .artifact-row:not(.starred):not(:hover) .star-toggle:not(:focus-visible) { opacity: .45; } }
 .artifact-row .star-toggle .icon, .artifact-top .star-toggle .icon { display: block; }
