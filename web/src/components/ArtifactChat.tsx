@@ -11,6 +11,8 @@ import { api, changed, composerOf, currentWorkspace, draftsOf, hasContent, here,
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { fatigue, kTokens, timeAgo } from '../util.ts'
+import { usd } from '../cache.ts'
+import { effectiveRate, useCosts } from './CostPanel.tsx'
 import { CommentIcon, PlusIcon, SendIcon, XIcon } from './Icons.tsx'
 import { critterUrl } from '../critterIcon.tsx'
 import { Composer } from './SessionView.tsx'
@@ -224,13 +226,21 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   </>
 }
 
-// How full the context of the chat's session is: a small bar with the tokens under it, in the middle
-// of the head. The slot takes the room between the two ends of the head; with less room, the bar
-// shows the percent, and with too little, nothing. The colours are those of ContextGauge (SessionView.tsx).
-const CTX_FULL = 72, CTX_PCT = 36
+// How full the context of the chat's session is: a small bar in the middle of the head, with a
+// number under it. A click on it shows the next number: the tokens in context, what the session
+// cost (at API prices, and to you at your effective rate of the last 7 days), or the percent of
+// the context. No tooltip: the user asked for none. The choice is for this view only. The slot takes the room between the two ends of
+// the head; where the number does not fit, the percent shows, and with too little room, nothing.
+// The colours are those of ContextGauge (SessionView.tsx).
+type CtxShow = 'tokens' | 'usd' | 'pct'
+const CTX_NEXT: Record<CtxShow, CtxShow> = { tokens: 'usd', usd: 'pct', pct: 'tokens' }
+const CTX_KEY = 'codinger.chatContextShows'
+const CTX_PCT = 36
 function ChatContext({ m }: { m: SessionMeta }) {
   const slot = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState(0)
+  const [show, setShow] = useState<CtxShow>(() => { const v = localStorage.getItem(CTX_KEY); return v === 'usd' || v === 'pct' ? v : 'tokens' })
+  const next = () => { const v = CTX_NEXT[show]; localStorage.setItem(CTX_KEY, v); setShow(v) }
   useEffect(() => {
     const el = slot.current
     if (!el) return
@@ -238,19 +248,26 @@ function ChatContext({ m }: { m: SessionMeta }) {
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+  // The effective rate is for a Claude plan: another agent's plan has no price here.
+  const rate = effectiveRate(useCosts())
   const used = m.context.used
   const window = Math.max(m.context.window, used)
   const pct = Math.min(100, (used / (window || 1)) * 100)
   const f = fatigue(used, window)
   const color = f < 0.35 ? 'var(--ok)' : f < 0.6 ? 'var(--warn)' : f < 0.85 ? 'var(--hot)' : 'var(--bad)'
-  const mode = !used ? null : room >= CTX_FULL ? 'full' : room >= CTX_PCT ? 'pct' : null
+  const api = m.spend?.usd ?? 0
+  const yours = rate != null && !m.provider ? api * rate : null
+  const long = show === 'tokens' ? `${kTokens(used)} / ${kTokens(window)}` : show === 'usd' ? (yours != null ? `${usd(api)} · ${usd(yours)}` : usd(api)) : null
+  const short = `${Math.round(pct)}%`
+  // About 6px a character at this size, and a margin.
+  const text = long && room >= long.length * 6 + 8 ? long : room >= CTX_PCT ? short : null
   return (
     <div ref={slot} className="chat-ctx-slot">
-      {mode && (
-        <div className={`chat-ctx ${mode}`} data-pid="chat-context" data-tip={`${used.toLocaleString()} of ${window.toLocaleString()} tokens in context`}>
-          <div className="chat-ctx-bar"><div style={{ width: `${Math.max(pct, 2)}%`, background: color }} /></div>
-          <span>{mode === 'full' ? `${kTokens(used)} / ${kTokens(window)}` : `${Math.round(pct)}%`}</span>
-        </div>
+      {used > 0 && text && (
+        <button className={`chat-ctx${text === short ? ' pct' : ''}`} data-pid="chat-context" onClick={next}>
+          <span className="chat-ctx-bar"><span style={{ width: `${Math.max(pct, 2)}%`, background: color }} /></span>
+          <span>{text}</span>
+        </button>
       )}
     </div>
   )

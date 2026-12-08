@@ -46,6 +46,14 @@ function priceOf(c: CostsReply | null) {
   const p = state.settings.plan
   return p ? p.usd : c?.plan?.usd ?? null
 }
+// What each API dollar cost you over the last 7 days: your price over those days, shared out over
+// the API work in them (UsageAudit.tsx: ETC). null without a price or without work.
+export function effectiveRate(c: CostsReply | null): number | null {
+  const price = priceOf(c)
+  if (!c || price == null) return null
+  const t = totals(c, daysAgo(6), today())
+  return t.usd > 0 ? price * 12 / 365 * t.days / t.usd : null
+}
 const tierOf = (c: CostsReply | null) => c?.plan?.tier ?? state.settings.plan?.tier
 const setPlan = (tier: string, usd: number, yearly = false) => void api('/api/settings', 'PUT', { plan: { tier, usd, yearly } })
 const seen = (kind: 'week' | 'month', key: string) => void api('/api/settings', 'PUT', { reviewSeen: { [kind]: key } })
