@@ -279,7 +279,7 @@ const hooks: Hooks = {
         if (b?.type === 'tool_use') {
           noteEdit(b.name, b.input, { kind: 'session', sid: s.meta.id, title: s.meta.title, seq: a.seq })
           toolEnded(s.meta.cwd, b.id, b.name, b.input, s.meta.id, a.ts)
-          if (!event.isError && noteTool(b.name, b.input, { sid: s.meta.id, seq: a.seq, ts: event.ts, tool: b.id, ws: wsOf(s.meta), turn: turnOf(ev, a.seq) })) artifactsChanged()
+          if (!event.isError && noteTool(b.name, b.input, { sid: s.meta.id, seq: a.seq, ts: event.ts, tool: b.id, ws: wsOf(s.meta), turn: turnOf(ev, a.seq), usd: s.meta.spend?.usd })) artifactsChanged()
           break
         }
       }
@@ -989,7 +989,7 @@ function artifactTool(id: string): Tool {
       // This call's place in the conversation, for its line there and the artifact's history.
       const ev = s.getEvents().findLast((e) => e.t === 'assistant' && e.blocks.some((b) => b.type === 'tool_use' && b.name.endsWith('show_artifact')))
       const call = ev?.t === 'assistant' ? ev.blocks.findLast((b) => b.type === 'tool_use' && b.name.endsWith('show_artifact')) : undefined
-      const v = showArtifact(name, { sid: id, seq: ev?.seq ?? 0, ts: Date.now(), show: true, ws: wsOf(sessions.get(id)?.meta), tool: call?.type === 'tool_use' ? call.id : undefined, turn: ev ? turnOf(s.getEvents(), ev.seq) : undefined })
+      const v = showArtifact(name, { sid: id, seq: ev?.seq ?? 0, ts: Date.now(), show: true, ws: wsOf(sessions.get(id)?.meta), tool: call?.type === 'tool_use' ? call.id : undefined, turn: ev ? turnOf(s.getEvents(), ev.seq) : undefined, usd: sessions.get(id)?.meta.spend?.usd })
       artifactsChanged()
       broadcast({ type: 'preview', sessionId: id, target: { artifact: name }, at: Date.now() })
       return `Shown in the preview pane (http://127.0.0.1:${artifactsPort}/${name}/), version ${v}. To show this version in a message, write ![caption](artifact:${name}@${v}) on a line of its own. ${await reportOf(name)}`
