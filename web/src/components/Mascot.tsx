@@ -26,16 +26,17 @@ const SHOE = '#ff2a2a'
 const align = (list: Animation[]) => {
   for (const a of list) if (a.playState === 'running' && a.effect?.getTiming().iterations === Infinity) a.startTime = 0
 }
-const alignAll = () => { for (const m of document.querySelectorAll('svg.mascot:not(.off)')) align(m.getAnimations({ subtree: true })) }
+const alignAll = () => { for (const m of document.querySelectorAll('svg.mascot:not([data-off])')) align(m.getAnimations({ subtree: true })) }
 
 // A critter's animations run only while it is in view: each one that runs makes the browser draw the
-// page again at each frame, and a long sidebar has many critters out of view (off: paused, styles.css).
+// page again at each frame, and a long sidebar has many critters out of view (data-off: paused, styles.css).
+// It is an attribute, not a class: React writes the whole class list again when the status changes.
 let seen: IntersectionObserver | null = null
 const watch = (el: SVGSVGElement | null) => {
   if (!el || typeof IntersectionObserver === 'undefined') return
   seen ??= new IntersectionObserver((list) => {
     for (const x of list) {
-      x.target.classList.toggle('off', !x.isIntersecting)
+      x.target.toggleAttribute('data-off', !x.isIntersecting)
       if (x.isIntersecting) align(x.target.getAnimations({ subtree: true }))
     }
   })
