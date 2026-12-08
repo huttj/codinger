@@ -787,6 +787,10 @@ details > summary::before { content: ''; width: 6px; height: 6px; border: solid 
 details[open] > summary::before { transform: rotate(45deg); }
 .more > summary:hover { color: var(--text); }
 .more-body { padding: 0 12px 6px; border-top: 1px solid var(--line); }
+/* A closed fold with your comments or reactions in it has the yellow of a commented passage. */
+.more.noted:not([open]) { background: linear-gradient(var(--hl-sent), var(--hl-sent)), var(--card); border-color: var(--hl-focus); }
+.more.noted.draft:not([open]) { background: linear-gradient(var(--hl-draft), var(--hl-draft)), var(--card); }
+.more.noted:not([open]) > summary { color: var(--text); }
 /* Each kind of content has its own colour and shape: the direct answer (accent),
    items to consider (amber), questions (blue), supporting detail (grey, folded). */
 .answer-block { margin: .4em 0 1.1em; padding: 6px 14px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent-soft) 55%, transparent); border-radius: 0 10px 10px 0; font-size: calc(15px * var(--fs, 1)); }

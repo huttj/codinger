@@ -128,7 +128,8 @@ const trimPartialTag = (text: string) => text.replace(/\n\s*<\/?[a-z]*(\s[^>\n]*
 export type Reaction = { anchor: Anchor; emoji: string; whole: boolean; quote: string }
 type Props = { sid: string; msg: string; text: string; items?: Map<string, TrackedItem>; sent?: Anchor[]; reacts?: Reaction[]; live?: boolean }
 // within: the item to consider that the content sits in.
-type Ctx = { sid: string; msg: string; items: Map<string, TrackedItem>; live: boolean; within?: { key: string; label: string; status: string } }
+// noted: the blocks with your comments or reactions, 'draft' while any of them is not sent yet.
+type Ctx = { sid: string; msg: string; items: Map<string, TrackedItem>; live: boolean; noted?: Map<number, 'draft' | 'sent'>; within?: { key: string; label: string; status: string } }
 const NO_ITEMS = new Map<string, TrackedItem>()
 
 const NO_REACTS: Reaction[] = []
@@ -142,6 +143,9 @@ export const AssistantMessage = memo(function AssistantMessage({ sid, msg, text,
   const noteKey = notes.map((n) => n.id + JSON.stringify(n.anchor.pieces)).join('|')
   const sentAll = [...sent, ...reacts.filter((r) => !r.whole).map((r) => r.anchor)]
   const sentKey = JSON.stringify(sentAll)
+  const noted = new Map<number, 'draft' | 'sent'>()
+  for (const a of [...sent, ...reacts.map((r) => r.anchor)]) for (const p of a.pieces) noted.set(p.block, 'sent')
+  for (const n of [...notes, ...drafted]) for (const p of n.anchor.pieces) noted.set(p.block, 'draft')
 
   useLayoutEffect(() => {
     const el = root.current
@@ -156,7 +160,7 @@ export const AssistantMessage = memo(function AssistantMessage({ sid, msg, text,
 
   return (
     <div className={`assistant-text md${live ? ' streaming' : ''}`} ref={root} {...(live ? {} : { 'data-msg': msg, 'data-sid': sid })}>
-      <Pieces c={{ sid, msg, items, live }} pieces={pieces} />
+      <Pieces c={{ sid, msg, items, live, noted }} pieces={pieces} />
       {!live && !state.share && <LeftRail sid={sid} root={root} reacts={reacts} drafted={drafted} />}
     </div>
   )
@@ -671,8 +675,11 @@ function useReveal(root: React.RefObject<HTMLDivElement | null>, sid: string, ms
   }, [root, sid, msg, pieces, live])
 }
 
-// The <details> you opened, so that one stays open when its message renders anew.
-const opened = new Set<string>()
+// The <details> you opened or closed, so that one stays so when its message renders anew.
+// One with your comments or reactions in it opens by default; one that opened so stays
+// open when you take them off.
+const opened = new Set<string>(), closedByYou = new Set<string>()
+const blocksIn = (pieces: Piece[]): number[] => pieces.flatMap((p) => 'pieces' in p ? [p.block, ...blocksIn(p.pieces)] : [p.block])
 
 function Pieces({ c, pieces }: { c: Ctx; pieces: Piece[] }) {
   return <>{pieces.map((p) => {
@@ -681,13 +688,18 @@ function Pieces({ c, pieces }: { c: Ctx; pieces: Piece[] }) {
       case 'ask': return <AskCard key={p.block} c={c} ask={p.ask} block={p.block} />
       case 'artifact': return <div key={p.block} data-block={p.block} className="md-block"><ArtifactCard sid={c.sid} name={p.name} v={p.v} caption={p.caption} /></div>
       case 'answer': return <div key={p.block} className="answer-block"><Pieces c={c} pieces={p.pieces} /></div>
-      case 'details': return (
-        <details key={p.block} className="more" open={opened.has(`${c.sid}:${c.msg}:${p.block}`)}
-          onToggle={(e) => { const k = `${c.sid}:${c.msg}:${p.block}`; if (e.currentTarget.open) opened.add(k); else opened.delete(k) }}>
+      case 'details': {
+        const k = `${c.sid}:${c.msg}:${p.block}`
+        const marks = c.noted?.size ? blocksIn(p.pieces).map((b) => c.noted!.get(b)).filter(Boolean) : []
+        if (marks.length && !closedByYou.has(k)) opened.add(k)
+        return (
+        <details key={p.block} className={`more${marks.length ? ' noted' : ''}${marks.includes('draft') ? ' draft' : ''}`} open={opened.has(k)}
+          onToggle={(e) => { if (e.currentTarget.open) { opened.add(k); closedByYou.delete(k) } else { opened.delete(k); closedByYou.add(k) } }}>
           <summary dangerouslySetInnerHTML={{ __html: renderInline(p.title || 'More details') }} />
           <div className="more-body"><Pieces c={c} pieces={p.pieces} /></div>
         </details>
-      )
+        )
+      }
       case 'consider': return <ConsiderCard key={p.block} c={c} p={p} />
       case 'review': return <ReviewCard key={p.block} sid={c.sid} group={`${c.msg}:r${p.n}`} title={p.title} block={p.block} files={p.files} live={c.live}><Pieces c={c} pieces={p.pieces} /></ReviewCard>
       case 'run': return <RunCard key={p.block} c={c} card={`${c.msg}:${p.block}`} block={p.block} title={p.title} command={p.command} ready={p.closed && !c.live} />
