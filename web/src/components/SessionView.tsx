@@ -5,7 +5,7 @@ import { useProviders } from '../providers.ts'
 import type { Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
-import { api, changed, closeSession, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useStore, deselect, globalId, machineOf, labelOf, localId, quietly, panelOf, setPanel, setPanelLarge, typing, type PanelTab } from '../store.ts'
+import { api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, globalId, machineOf, labelOf, localId, quietly, panelOf, setPanel, setPanelLarge, typing, type PanelTab } from '../store.ts'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { dragToGroup } from './Sidebar.tsx'
@@ -521,6 +521,7 @@ const resolve = (n: number) => <>Resolve {n}<span className="not-phone not-narro
 
 export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.RefObject<((files: File[]) => void) | null> }) {
   useStore()
+  useKey(composerKey(m.id))
   const c = composerOf(m.id)
   const drafts = draftsOf(m.id).filter(hasContent)
   const reactions = drafts.filter((d) => (d.kind === 'note' || d.kind === 'artifact') && isReaction(d.text) && !d.images.length).length

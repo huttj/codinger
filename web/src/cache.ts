@@ -46,9 +46,18 @@ export function cacheOf(m: SessionMeta, now: number) {
 // A new session from this one's notes: its first message writes Claude Code's system
 // prompt and tools (less what other sessions have cached already) and the notes to the
 // cache; each later message reads that much. Sizes from the sessions seen so far.
-function newChat(m: SessionMeta, model: string | null | undefined, ttl: number) {
+// The median base of all sessions. Each row of the sidebar asks for it at each render, and a sort
+// of 500 sessions for each row took most of a render, so it is kept for 2 seconds.
+let median: { of: SessionMeta[]; at: number; base: { total: number; read: number } } | null = null
+function medianBase() {
+  const now = Date.now()
+  if (median && median.of === state.sessions && now - median.at < 2000) return median.base
   const bases = state.sessions.flatMap((s) => s.base ? [s.base] : []).sort((a, b) => a.total - b.total)
-  const base = bases[Math.floor(bases.length / 2)] ?? { total: 32_000, read: 16_000 }
+  median = { of: state.sessions, at: now, base: bases[Math.floor(bases.length / 2)] ?? { total: 32_000, read: 16_000 } }
+  return median.base
+}
+function newChat(m: SessionMeta, model: string | null | undefined, ttl: number) {
+  const base = medianBase()
   const tokens = base.total + (m.notes?.size ?? 0)
   return { tokens, first: warmCost(base.read, model) + coldCost(tokens - base.read, model, ttl), next: warmCost(tokens, model) }
 }

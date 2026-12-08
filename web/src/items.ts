@@ -65,16 +65,26 @@ export function draftStatus(sid: string, key: string, critical = false): ItemSta
   return null
 }
 
+// Items the agent raised again later (<raise>, shared/blocks.ts raiseItems).
+// Each one maps to the copy that raised it; a copy can be raised again in its turn.
+// It depends only on the events, so it is kept for each list of events (a list is new when it changes).
+const raisedOf = new WeakMap<Event[], Map<string, string>>()
+function raisedIn(events: Event[]): Map<string, string> {
+  let raised = raisedOf.get(events)
+  if (raised) return raised
+  raised = new Map<string, string>()
+  for (const e of events) {
+    if (e.t !== 'assistant' || e.synthetic) continue
+    e.blocks.forEach((b, i) => { if (b.type === 'text' && b.text.includes('again=')) for (const it of itemsOf(b.text)) if (it.again) raised!.set(it.again, `${e.seq}.${i}:${it.id}`) })
+  }
+  raisedOf.set(events, raised)
+  return raised
+}
+
 export function trackItems(sid: string, events: Event[], fold: ItemFold): TrackedItem[] {
   const lastUser = events.findLastIndex(fromUser)
   const out: TrackedItem[] = []
-  // Items the agent raised again later (<raise>, shared/blocks.ts raiseItems).
-  // Each one maps to the copy that raised it; a copy can be raised again in its turn.
-  const raised = new Map<string, string>()
-  events.forEach((e) => {
-    if (e.t !== 'assistant' || e.synthetic) return
-    e.blocks.forEach((b, i) => { if (b.type === 'text' && b.text.includes('again=')) for (const it of itemsOf(b.text)) if (it.again) raised.set(it.again, `${e.seq}.${i}:${it.id}`) })
-  })
+  const raised = raisedIn(events)
   const newest = (key: string) => { const seen = new Set<string>(); while (raised.has(key) && !seen.has(key)) { seen.add(key); key = raised.get(key)! } return key }
   events.forEach((e, idx) => {
     if (e.t !== 'assistant' || e.synthetic) return

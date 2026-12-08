@@ -174,7 +174,19 @@ export const isTask = (sec: Section): boolean => 'done' in sec.attrs || sec.body
 export const itemsOf = (text: string): Item[] => walkItems(text).map((x) => x.item)
 
 // Each item with its section (none for an ask in the older ```ask form).
+// The page asks for the items of every message of a transcript at each render (web/src/items.ts),
+// so the result for each text is kept: a parse of a long transcript took about 3 ms each time.
+// Callers must not change the result. The cache keeps the last 4000 texts.
+const walked = new Map<string, { item: Item; sec?: Section }[]>()
 function walkItems(text: string): { item: Item; sec?: Section }[] {
+  const hit = walked.get(text)
+  if (hit) return hit
+  const out = parseItems(text)
+  if (walked.size >= 4000) walked.delete(walked.keys().next().value!)
+  walked.set(text, out)
+  return out
+}
+function parseItems(text: string): { item: Item; sec?: Section }[] {
   const out: { item: Item; sec?: Section }[] = []
   let asks = 0, considers = 0, drafts = 0, reviews = 0
   const walk = (segs: Segment[], parent?: string) => {

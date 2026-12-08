@@ -254,9 +254,18 @@ function noFiveHour() {
 export const media = (url: string, machine = currentMachine()) =>
   state.share && /^\/api\/(images|media)\//.test(url) ? state.share.file(url) : url.startsWith('/api/') ? urlOf(url, machine) : url
 
+// All machines' sessions in one list. Components read it many times in each render (a find for
+// each link and each row), and a new list of 500 sessions each time took a large part of a
+// render. So the list is kept while each machine has the same list. Do not change it in place.
+let allSessions: { from: SessionMeta[][]; list: SessionMeta[] } = { from: [], list: [] }
+function sessionsNow() {
+  const from = machineList().map((m) => m.sessions)
+  if (from.length !== allSessions.from.length || from.some((l, i) => l !== allSessions.from[i])) allSessions = { from, list: from.flat() }
+  return allSessions.list
+}
 Object.defineProperties(state, {
   sessions: {
-    get: () => machineList().flatMap((m) => m.sessions),
+    get: sessionsNow,
     set: (list: SessionMeta[]) => { for (const m of Object.values(state.machines)) m.sessions = list.filter((s) => machineOf(s.id) === m.name) },
   },
   connected: { get: () => cur().connected },
@@ -335,15 +344,19 @@ function mergeDrafts(base: string | undefined, mine: string | undefined, theirs:
 function reconcile(k: Shared, theirs: Record<string, unknown>) {
   const mine = state[k] as Record<string, unknown>, base = lastSync[k]
   let mineChanged = false, theirsChanged = false
+  const mineSids: string[] = []
   for (const sid of new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(base)])) {
     const b = base[sid], m = enc(mine[sid]), t = enc(theirs[sid])
     const r = m === b ? t : t === b ? m : k === 'drafts' ? mergeDrafts(b, m, t) : m
-    if (r !== m) { mineChanged = true; if (r) mine[sid] = JSON.parse(r); else delete mine[sid] }
+    if (r !== m) { mineChanged = true; mineSids.push(sid); if (r) mine[sid] = JSON.parse(r); else delete mine[sid] }
     if (r !== t) { theirsChanged = true; if (r) theirs[sid] = JSON.parse(r); else delete theirs[sid] }
     if (r) base[sid] = r; else delete base[sid]
   }
-  return { mineChanged, theirsChanged }
+  return { mineChanged, mineSids, theirsChanged }
 }
+// What another tab changed renders again here: a composer renders only itself, as a keystroke
+// does (setComposer), so text that you type in one tab does not render all of the other tabs.
+const changedShared = (k: Shared, sids: string[]) => { if (k === 'composer') for (const sid of sids) changedKey(composerKey(sid)); else changed() }
 function persistShared(k: Shared) {
   const mine = state[k] as Record<string, unknown>
   if (Object.keys(mine).every((sid) => enc(mine[sid]) === lastSync[k][sid]) && Object.keys(lastSync[k]).every((sid) => sid in mine)) return
@@ -353,7 +366,7 @@ function persistShared(k: Shared) {
   // A write that fails (the storage is full) must not count as written: else the next write of
   // another tab, which does not have this change, looks newer and deletes it here.
   if (r.theirsChanged) try { localStorage.setItem(sharedKey[k], JSON.stringify(theirs)) } catch { lastSync[k] = before }
-  if (r.mineChanged) queueMicrotask(changed)
+  if (r.mineChanged) queueMicrotask(() => changedShared(k, r.mineSids))
 }
 // Another tab wrote: take its changes now, so a draft it sent or a rewind cut does not come back.
 addEventListener('storage', (e) => {
@@ -364,7 +377,7 @@ addEventListener('storage', (e) => {
   const before = { ...lastSync[k] }
   const r = reconcile(k, theirs)
   if (r.theirsChanged) try { localStorage.setItem(sharedKey[k], JSON.stringify(theirs)) } catch { lastSync[k] = before }
-  if (r.mineChanged) changed()
+  if (r.mineChanged) changedShared(k, r.mineSids)
 })
 
 let version = 0
@@ -384,6 +397,25 @@ export const onChanged = (l: () => void) => { listeners.add(l) }
 export function changed() {
   version++
   for (const l of listeners) l()
+  persistSoon()
+}
+// A change that only a few components read, for example the text of a message box at each
+// keystroke. changed() renders every component that uses useStore again: with a long transcript
+// that took about 30 ms for each key. This renders only the components that called useKey(key).
+const keyed = new Map<string, { v: number; ls: Set<() => void> }>()
+const keyOf = (key: string) => { let k = keyed.get(key); if (!k) keyed.set(key, k = { v: 0, ls: new Set() }); return k }
+export function changedKey(key: string) {
+  const k = keyOf(key)
+  k.v++
+  for (const l of k.ls) l()
+  persistSoon()
+}
+export function useKey(key: string) {
+  useSyncExternalStore((l) => { const k = keyOf(key); k.ls.add(l); return () => { k.ls.delete(l) } }, () => keyOf(key).v)
+}
+export const composerKey = (sid: string) => `composer:${sid}`
+export const streamKey = (sid: string) => `stream:${sid}`
+function persistSoon() {
   clearTimeout(persistTimer)
   persistTimer = window.setTimeout(() => {
     persistShared('drafts')
@@ -598,7 +630,9 @@ function onServer(m: ServerMsg, machine: string) {
     case 'delta': {
       const sid = g(m.sessionId)
       state.streaming[sid] = m.reset ? '' : (state.streaming[sid] ?? '') + m.text
-      break
+      // Only the end of that session's transcript shows it (Transcript.tsx, Live).
+      changedKey(streamKey(sid))
+      return
     }
     case 'truncate': {
       const sid = g(m.sessionId)
@@ -612,7 +646,18 @@ function onServer(m: ServerMsg, machine: string) {
       break
     }
   }
-  changed()
+  serverChanged()
+}
+
+// What the servers sent renders once for each frame, not once for each message: a working agent
+// sends many messages a second, and each render of a long session took tens of ms. A tab that
+// you do not see gets no frames; the timer renders it about once a second (its title and its icon).
+let serverPending = false
+function serverChanged() {
+  if (serverPending) return
+  serverPending = true
+  const flush = () => { if (!serverPending) return; serverPending = false; cancelAnimationFrame(frame); clearTimeout(timer); quietly(changed) }
+  const frame = requestAnimationFrame(flush), timer = setTimeout(flush, 250)
 }
 
 // This machine's own remote access changed: who it is there, and whom it can reach.
@@ -726,7 +771,8 @@ export function setComposer(sid: string, c: Partial<Composer>) {
     else { next.startedAt = was.text ? was.startedAt ?? now : now; next.editedAt = now }
   }
   state.composer[sid] = next
-  changed()
+  // Only the components that read this composer render again (useKey(composerKey(sid))).
+  changedKey(composerKey(sid))
 }
 
 const order = (msg: string) => msg.split(/[.:]/).map(Number)

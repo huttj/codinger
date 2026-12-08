@@ -8,7 +8,7 @@
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import type { Token, Tokens } from 'marked'
+import type { Links, Token, Tokens } from 'marked'
 import DOMPurify from 'dompurify'
 import { parseAskBody, type Ask } from '../../../shared/asks.ts'
 import { askOf, commandOf, draftOf, isCritical, isTask, reviewFilesOf, reviewTextOf, segmentsOf, type Segment } from '../../../shared/blocks.ts'
@@ -95,7 +95,7 @@ function piecesOf(text: string): Piece[] {
         out.push({ kind: 'ask', block: base + i, ask: parseAskBody(c.lang ?? '', c.text, asks++) })
         return
       }
-      const html = (t: Token) => served(DOMPurify.sanitize(marked.parser(Object.assign([t], { links: tokens.links })) as string))
+      const html = (t: Token) => served(blockHtml(t, tokens.links))
       // One image alone in its paragraph. ![caption](artifact:<name>@<n>) is a card for the
       // artifact at that version (Artifacts.tsx).
       const one = (img: Tokens.Image, block: number): Piece => {
@@ -131,6 +131,24 @@ type Props = { sid: string; msg: string; text: string; items?: Map<string, Track
 // noted: the blocks with your comments or reactions, 'draft' while any of them is not sent yet.
 type Ctx = { sid: string; msg: string; items: Map<string, TrackedItem>; live: boolean; noted?: Map<number, 'draft' | 'sent'>; within?: { key: string; label: string; status: string } }
 const NO_ITEMS = new Map<string, TrackedItem>()
+
+// The sanitized HTML of one block, kept by its markdown: while a message streams in, each delta
+// parsed the whole message again, and DOMPurify took most of that time for the blocks that did
+// not change. A block with a session link or an @ mention is not kept (its HTML shows the
+// session's title), and neither is one in a message with reference links ([text][ref]).
+const keptHtml = new Map<string, string>()
+function blockHtml(t: Token, links: Links): string {
+  const keep = !Object.keys(links).length && !/session:|@[0-9a-f]{8}/.test(t.raw)
+  const k = `${t.type}\n${t.raw}`
+  const hit = keep ? keptHtml.get(k) : undefined
+  if (hit != null) return hit
+  const html = DOMPurify.sanitize(marked.parser(Object.assign([t], { links })) as string)
+  if (keep) {
+    if (keptHtml.size >= 3000) keptHtml.delete(keptHtml.keys().next().value!)
+    keptHtml.set(k, html)
+  }
+  return html
+}
 
 const NO_REACTS: Reaction[] = []
 export const AssistantMessage = memo(function AssistantMessage({ sid, msg, text, items = NO_ITEMS, sent = [], reacts = NO_REACTS, live = false }: Props) {
@@ -243,7 +261,10 @@ function LeftRail({ sid, root, reacts, drafted }: { sid: string; root: React.Ref
   }
   const placeRef = useRef(place)
   placeRef.current = place
-  useLayoutEffect(place)
+  // Only when the marks change: each place reads the layout, and every message of a long transcript
+  // did it at each render of the page. A change of size or a fold places them again (below).
+  const marks = JSON.stringify(items.map((it) => [it.key, it.whole, it.emoji, it.drafts.map((d) => d.id)]))
+  useLayoutEffect(place, [marks])
 
   // Without room left of the text, a row's emoji pile up (overlap), just enough to stay clear of the sidebar.
   // Hovering a pile fans it out: its emoji step up across a few levels (--y), so that neighbours no longer cover each other,
@@ -282,12 +303,16 @@ function LeftRail({ sid, root, reacts, drafted }: { sid: string; root: React.Ref
   }
   const pileRef = useRef(pile)
   pileRef.current = pile
-  useLayoutEffect(pile)
+  useLayoutEffect(pile, [rows])
   useEffect(() => {
     const el = root.current
     const again = () => { placeRef.current(); pileRef.current() }
     const ro = new ResizeObserver(again)
     if (el) ro.observe(el)
+    // The transcript too: a narrower one can move the message without a change of its size, and
+    // the pile depends on the room at the left of the text.
+    const pane = el?.closest('.transcript')
+    if (pane) ro.observe(pane)
     // <details> fire toggle on themselves only, so listen in the capture phase.
     el?.addEventListener('toggle', again, true)
     return () => { ro.disconnect(); el?.removeEventListener('toggle', again, true) }

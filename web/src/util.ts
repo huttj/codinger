@@ -135,9 +135,26 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 // Images and files the server keeps (/api/images/…, /api/media/…) come from the current session's machine.
 export const served = (html: string) => html.replace(/(<(?:img|video|audio|iframe|a) [^>]*(?:src|href)=")(\/api\/(?:images|media)\/[^"]*)/g, (_, a: string, u: string) => a + media(u))
 
-export function renderMd(md: string): string {
-  return served(DOMPurify.sanitize(marked.parse(md, { async: false }) as string))
+// The sanitized HTML of a text, kept for each text: a component renders the same titles and
+// labels again at each change of the page, and DOMPurify took most of that time. A text with a
+// session link or an @ mention is not kept, because its HTML shows the session's title and critter.
+// served() runs each time, because the address of a file depends on the session on view.
+function cachedHtml(make: (md: string) => string): (md: string) => string {
+  const kept = new Map<string, string>()
+  return (md) => {
+    let html = kept.get(md)
+    if (html == null) {
+      html = make(md)
+      if (!/session:|@[0-9a-f]{8}/.test(md)) {
+        if (kept.size >= 2000) kept.delete(kept.keys().next().value!)
+        kept.set(md, html)
+      }
+    }
+    return served(html)
+  }
 }
+
+export const renderMd = cachedHtml((md) => DOMPurify.sanitize(marked.parse(md, { async: false }) as string))
 
 // What you write, and drafts you send back, is text, not HTML: a "<id>" in it
 // shows as "<id>" instead of going missing as an unknown tag.
@@ -149,13 +166,9 @@ const textMarked = new Marked(
     renderer: { html: ({ text }) => escapeHtml(text), codespan: urlCode, link(token) { return sessionLink(token.href, this.parser.parseInline(token.tokens)) } },
   },
 )
-export function renderText(md: string): string {
-  return served(DOMPurify.sanitize(textMarked.parse(md, { async: false }) as string))
-}
+export const renderText = cachedHtml((md) => DOMPurify.sanitize(textMarked.parse(md, { async: false }) as string))
 
-export function renderInline(md: string): string {
-  return served(DOMPurify.sanitize(marked.parseInline(md, { async: false }) as string))
-}
+export const renderInline = cachedHtml((md) => DOMPurify.sanitize(marked.parseInline(md, { async: false }) as string))
 
 export const kTokens = (n: number) => n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n)
 

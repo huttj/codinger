@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
-import { addDraft, api, draftsOf, media, removeDraft, rewind, select, sendAsksOf, state, uid, useStore, here } from '../store.ts'
+import { addDraft, api, draftsOf, media, removeDraft, rewind, select, sendAsksOf, state, streamKey, uid, useKey, useStore, here } from '../store.ts'
 import { HoldCard, HoldDone, ReadDone, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
@@ -71,7 +71,6 @@ const GUTTER_MIN = 560 + GUTTER_GAP + CARD_W + 60
 export function Transcript({ sid }: { sid: string }) {
   const st = useStore()
   const events = st.events[sid]
-  const streaming = st.streaming[sid] ?? ''
   const meta = st.sessions.find((s) => s.id === sid)
   const base = useMemo(() => fold(events ?? []), [events])
   const itemFold = useMemo(() => foldItems(events ?? []), [events])
@@ -100,7 +99,7 @@ export function Transcript({ sid }: { sid: string }) {
     const el = scroller.current
     if (el && stick.current && !document.activeElement?.closest('.note-card, [data-hold-keyboard]')) el.scrollTop = end(el)
   }
-  useLayoutEffect(follow, [events?.length, streaming, sid])
+  useLayoutEffect(follow, [events?.length, sid])
   useEffect(() => { stick.current = !state.share }, [sid])
   // Messages that get shorter or longer later (a fold, an image) do not move the end out of view.
   useEffect(() => {
@@ -299,8 +298,7 @@ export function Transcript({ sid }: { sid: string }) {
             ? <ItemView key={g.item.key} sid={sid} item={g.item} f={folded} />
             : <Activity key={g.items[0].key} sid={sid} items={g.items} f={folded} live={i === groups.length - 1 && meta?.status === 'working'} />)}
           {!st.share && sendAsksOf(st.sessions, sid).filter(({ mail }) => !base.held.has(mail.id)).map(({ to, mail }) => <HoldCard key={mail.id} to={to} x={mail} />)}
-          {streaming && <AssistantMessage sid={sid} msg="live" text={streaming} live />}
-          {meta?.status === 'working' && !streaming && <WorkingDots />}
+          <Live sid={sid} working={meta?.status === 'working'} follow={follow} />
         </div>
         {!st.share && <Margin sid={sid} inner={inner} column={column} gutter={gutter} events={events} />}
       </div>
@@ -314,6 +312,15 @@ export function Transcript({ sid }: { sid: string }) {
 // While open questions or items are out of view, a toast at the bottom of the
 // transcript points toward the nearest one; clicking it goes there.
 // Each dot hops on its own: after a random wait, for a random time.
+// The text that comes in while the agent writes. Each delta from the server renders only this
+// (useKey(streamKey(sid))), not the whole transcript.
+function Live({ sid, working, follow }: { sid: string; working: boolean; follow: () => void }) {
+  useKey(streamKey(sid))
+  const streaming = state.streaming[sid] ?? ''
+  useLayoutEffect(follow, [streaming])
+  return streaming ? <AssistantMessage sid={sid} msg="live" text={streaming} live /> : working ? <WorkingDots /> : null
+}
+
 function WorkingDots() {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
