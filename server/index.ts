@@ -236,7 +236,34 @@ let metaTimer: NodeJS.Timeout | null = null
 function metaChanged() {
   saveSessions(metas)
   if (metaTimer) return
-  metaTimer = setTimeout(() => { metaTimer = null; broadcast({ type: 'sessions', sessions: metas() }) }, 40)
+  metaTimer = setTimeout(() => { metaTimer = null; broadcastSessions() }, 40)
+}
+// Pages that asked for it ({ type: 'patch' } after they connect, web/src/store.ts) get only the
+// sessions that changed. The whole list was about 850 KB for 500 sessions, and it went to each
+// page at each change of any session. An older page, and a caller who sees only some sessions
+// (server/sharing.ts), still get the whole list.
+const patchSockets = new WeakSet<WebSocket>()
+let sentMetas = new Map<string, string>()   // each session's JSON, as the last broadcast had it
+let sentOrder: string[] = []
+function broadcastSessions() {
+  const list = metas()
+  const now = new Map(list.map((m) => [m.id, JSON.stringify(m)]))
+  const changed = list.filter((m) => sentMetas.get(m.id) !== now.get(m.id))
+  const removed = [...sentMetas.keys()].filter((id) => !now.has(id))
+  const order = list.map((m) => m.id)
+  const moved = order.length !== sentOrder.length || order.some((id, i) => id !== sentOrder[i])
+  sentMetas = now
+  sentOrder = order
+  const patch = changed.length || removed.length || moved ? JSON.stringify({ type: 'sessionsPatch', changed, removed, ...(moved ? { order } : {}) } satisfies ServerMsg) : null
+  let full: string | null = null
+  for (const [ws, who] of sockets) {
+    if (ws.readyState !== ws.OPEN) continue
+    const all = !who.remote || who.access?.all
+    if (all && patchSockets.has(ws)) { if (patch) ws.send(patch); continue }
+    if (all) { ws.send(full ??= `{"type":"sessions","sessions":[${[...now.values()].join(',')}]}`); continue }
+    const m = filterMsg(who, { type: 'sessions', sessions: list })
+    if (m) ws.send(JSON.stringify(m))
+  }
 }
 
 // A push notification when a worker's turn ends and it waits on you: it finished and you did not
@@ -1872,6 +1899,7 @@ server.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => {
     sockets.set(ws, who)
     ws.on('close', () => sockets.delete(ws))
+    ws.on('message', (d) => { try { if (JSON.parse(String(d))?.type === 'patch') patchSockets.add(ws) } catch { /* not ours */ } })
     // A caller with nothing shared gets its hello (so its page can say so), and nothing more.
     const out = (m: ServerMsg) => { const f = filterMsg(who, m); if (f) ws.send(JSON.stringify(f)) }
     out({ type: 'hello', sessions: metas(), settings, usage, platform: process.platform, home: os.homedir(), auth: authState(), stale, staleAt, update: updateStatus(), remote: remoteStatus(), device: deviceType(), ...(accessNote(who) ? { access: accessNote(who) } : {}) })

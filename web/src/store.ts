@@ -532,6 +532,9 @@ function connect(machine: string) {
   sockets.set(machine, ws)
   ws.onmessage = (m) => quietly(() => onServer(JSON.parse(m.data), machine))
   ws.onopen = () => {
+    // Ask for patches of the session list, not the whole list at each change (server/index.ts,
+    // broadcastSessions). A server that does not know it sends the whole list.
+    ws.send(JSON.stringify({ type: 'patch' }))
     const m = state.machines[machine]
     if (m) m.connected = true
     // Anything that happened while we were away: reload what we had open.
@@ -593,6 +596,15 @@ function onServer(m: ServerMsg, machine: string) {
       if (!state.selected) state.sideOpen = true  // nothing to show: on a phone, the sessions
       break
     case 'sessions': M.sessions = own(m.sessions); break
+    // Only the sessions that changed: the others keep their objects, so what shows them can see
+    // that they did not change.
+    case 'sessionsPatch': {
+      const by = new Map(M.sessions.map((s) => [s.id, s]))
+      for (const s of own(m.changed)) by.set(s.id, s)
+      for (const id of m.removed) by.delete(g(id))
+      M.sessions = m.order ? m.order.flatMap((id) => by.get(g(id)) ?? []) : [...by.values()]
+      break
+    }
     case 'settings':
       if (looks && holdingAppearance()) { M.settings = { ...m.settings, appearance: M.settings.appearance }; break }
       M.settings = m.settings

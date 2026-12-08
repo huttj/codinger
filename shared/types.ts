@@ -285,6 +285,9 @@ export type ServerMsg =
   // A command run from a <run> block ended.
   | { type: 'run'; sessionId: string; token: string; code: number; tail: string }
   | { type: 'sessions'; sessions: SessionMeta[] }
+  // The sessions that changed since the last list (a page asks for these with { type: 'patch' }).
+  // order: all ids in order, only when it changed (a session came, went or moved).
+  | { type: 'sessionsPatch'; changed: SessionMeta[]; removed: string[]; order?: string[] }
   | { type: 'event'; sessionId: string; event: Event }
   | { type: 'delta'; sessionId: string; text: string; reset?: boolean }
   // Events from seq on are gone (a rewind).
