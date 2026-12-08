@@ -11,7 +11,8 @@ import { api, changed, composerOf, currentWorkspace, draftsOf, hasContent, here,
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { fatigue, kTokens, timeAgo } from '../util.ts'
-import { CommentIcon, GoIcon, PlusIcon, SendIcon, XIcon } from './Icons.tsx'
+import { CommentIcon, PlusIcon, SendIcon, XIcon } from './Icons.tsx'
+import { critterUrl } from '../critterIcon.tsx'
 import { Composer } from './SessionView.tsx'
 import { RichInput } from './Inputs.tsx'
 import { Transcript } from './Transcript.tsx'
@@ -121,8 +122,9 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
     head.addEventListener('pointerup', end)
     head.addEventListener('pointercancel', end)
   }
-  // The link shows the session in this tab: here without a load, in the tab with only the
-  // artifact as a new page. Cmd+click, Ctrl+click and a middle click open a new tab, as on any link.
+  // The link (the session's critter, as on a session link in a message) shows the session in this
+  // tab: here without a load, in the tab with only the artifact as a new page. Cmd+click, Ctrl+click
+  // and a middle click open a new tab, as on any link.
   const go = (e: React.MouseEvent) => {
     if (!m || artifactWindow || newTab(e) || e.shiftKey || e.altKey) return
     e.preventDefault()
@@ -172,7 +174,7 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
     <aside ref={aside} className={`artifact-chat${left ? ' left' : ''}${drag != null ? ' moving' : ''}`} style={{ width: w, transform: drag != null ? `translateX(${drag}px)` : undefined }} data-pid="artifact-chat">
       <div className="artifact-chat-head" onPointerDown={grab}>
         <Picker label={m ? 'Session' : 'New session'} className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />
-        {m && <a className="icon-btn" href={sessionUrl(m.id, m)} data-pid="chat-open-session" data-tip="Show the session in this tab" aria-label="Show the session in this tab" onClick={go}><GoIcon size={14} /></a>}
+        {m && <a className="icon-btn" href={sessionUrl(m.id, m)} data-pid="chat-open-session" data-tip="Show the session in this tab" aria-label="Show the session in this tab" onClick={go}><img className="chat-go-critter" src={critterUrl(m.look)} width={18} height={18} alt="" /></a>}
         {m ? <ChatContext m={m} /> : <span className="chat-ctx-slot" />}
         {commentButton && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
         {versions}
