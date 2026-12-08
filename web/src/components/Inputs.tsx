@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ImageRef } from '../../../shared/types.ts'
 import { htmlToMarkdown } from '../htmlmd.ts'
-import { activate, arrowKey, mentioned, deleteKey, enterKey, fromDom, gapKey, imageCaret, imgNode, nodeOffset, pasteText, pillText, rangeAt, rangeOffset, render, select, selectionOffsets, snapCaret, uploadNode, wrapKey } from '../mdlive.ts'
+import { activate, arrowKey, mentioned, deleteKey, enterKey, fenceKey, fromDom, gapKey, imageCaret, imgNode, nodeOffset, pasteText, pillText, rangeAt, rangeOffset, render, select, selectionOffsets, snapCaret, uploadNode, wrapKey } from '../mdlive.ts'
 import { imagesFrom, uploadImage } from '../util.ts'
 import { media, uploadFile } from '../store.ts'
 import { MentionMenu, mentionMatches, mentionText } from './Mentions.tsx'
@@ -492,6 +492,10 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
               if (m && mentioned(m[1])) { e.preventDefault(); const v = fromDom(el); edit(v.slice(0, sel![0]) + ' ' + e.key + v.slice(sel![0]), sel![0] + 2); return }
             }
             if (onKey?.(e)) { e.preventDefault(); return }
+            if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+              const p = fenceKey(ed.current!, e.key === 'ArrowUp')
+              if (p != null) { e.preventDefault(); select(ed.current!, p); activate(ed.current!); return }
+            }
             if (lineKey(ed.current!, e)) { e.preventDefault(); return }
             gapKey(e.nativeEvent)
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return }

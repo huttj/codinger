@@ -15,6 +15,7 @@ import { fileToken, splitFiles } from '../../shared/files.ts'
 import { pasteLabel, pasteToken, splitPastes } from '../../shared/pastes.ts'
 import { currentMachine, localId, machineOf, media, state } from './store.ts'
 import { critterUrl } from './critterIcon.tsx'
+import { highlight } from './highlight.ts'
 
 // ---- text ↔ DOM ---------------------------------------------------------------
 
@@ -301,16 +302,26 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 function fenceAt(lines: string[], i: number): { rows: number; closed: boolean } | null {
   const m = FENCE.exec(lines[i])
   if (!m || (m[1][0] === '`' && m[2].includes('`'))) return null
-  for (let j = i + 1; j < lines.length; j++) {
-    const c = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(lines[j])
-    if (c && c[1][0] === m[1][0] && c[1].length >= m[1].length) return { rows: j - i + 1, closed: true }
-  }
+  for (let j = i + 1; j < lines.length; j++) if (closes(lines[j], m[1])) return { rows: j - i + 1, closed: true }
   return { rows: lines.length - i, closed: false }
 }
+const closes = (line: string, open: string) => {
+  const c = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)
+  return !!c && c[1][0] === open[0] && c[1].length >= open.length
+}
+// The code is highlighted in the language after the opening fence (highlight.ts), as in a message: the
+// spans of highlight.js are plain text to the offsets. An empty last line has a gap, or it has no height.
 function fence(lines: string[], closed: boolean): HTMLElement {
   const code = lines.slice(1, closed ? -1 : undefined)
   const b = span('md-x md-fence', mark(lines[0] + (code.length || closed ? '\n' : '')))
-  if (code.length) b.append(code.join('\n'))
+  const text = code.join('\n')
+  if (text) {
+    const lang = FENCE.exec(lines[0])![2].trim().split(/\s/)[0]
+    const t = document.createElement('template')
+    t.innerHTML = highlight(text, lang)
+    b.append(t.content)
+  }
+  if (code.length && !code.at(-1)) b.append(gapNode())
   if (closed) b.append(mark((code.length ? '\n' : '') + lines.at(-1)))
   return b
 }
@@ -352,8 +363,10 @@ export function render(el: HTMLElement, value: string) {
       }
     }
   }
-  // A final newline needs something after it to show as a line.
-  if (value.endsWith('\n')) nodes.push(document.createElement('br'))
+  // A final newline needs something after it to show as a line. In an open code block, the block
+  // has the line (a gap): a <br> after it made one more empty line under the block.
+  const last = nodes.at(-1)
+  if (value.endsWith('\n') && !(last instanceof HTMLElement && last.classList.contains('md-fence'))) nodes.push(document.createElement('br'))
   el.replaceChildren(...nodes)
 }
 
@@ -606,12 +619,67 @@ export function deleteKey(el: HTMLElement, value: string, s: number, t: number, 
   return { value: value.slice(0, from) + value.slice(to), start: from, end: from }
 }
 
+// The offset where the line with offset s starts. Not lastIndexOf('\n', s - 1) alone: at s = 0 that
+// finds a newline at 0.
+const lineStartOf = (value: string, s: number) => s ? value.lastIndexOf('\n', s - 1) + 1 : 0
+
+// The code blocks of a field, as text offsets: the start of the opening fence, the start and the end
+// of the code, and the end of the closing fence (of the code, when the block is not closed).
+function fences(el: HTMLElement): { start: number; code: number; codeEnd: number; end: number }[] {
+  return [...el.querySelectorAll<HTMLElement>('.md-fence')].map((f) => {
+    const start = nodeOffset(el, f), end = start + textOf(f, false).length
+    const first = f.firstChild!, last = f.lastChild!
+    const code = start + textOf(first, false).length
+    const close = last !== first && last instanceof HTMLElement && last.classList.contains('md-mark')
+    return { start, code, codeEnd: close ? end - textOf(last, false).length : end, end }
+  })
+}
+
+// Up into a code block from the line after it goes to its last line of code, and Down from the line
+// before it to its first line, at the x of the caret. Away from the caret, the fence lines are hidden,
+// so the browser went to a place on a fence line, and the fences then showed above the caret.
+// Returns the new offset of the caret, or null to leave the key to the field.
+export function fenceKey(el: HTMLElement, up: boolean): number | null {
+  const sel = selectionOffsets(el)
+  if (!sel || sel[0] !== sel[1]) return null
+  const s = sel[0], value = fromDom(el)
+  const f = fences(el).find((b) => up ? value[b.end] === '\n' && lineStartOf(value, s) === b.end + 1 : b.start > 0 && value.indexOf('\n', s) === b.start - 1)
+  if (!f) return null
+  const box = (o: number) => rangeAt(el, o).getClientRects()[0] as DOMRect | undefined
+  // Only from the row of that line next to the block: a long line wraps.
+  const here = box(s), edge = box(up ? f.end + 1 : f.start - 1)
+  if (here?.height && edge?.height && Math.abs(here.top - edge.top) > 2) return null
+  const a = up ? Math.max(f.code, value.lastIndexOf('\n', f.codeEnd - 1) + 1) : f.code
+  const nl = value.indexOf('\n', f.code)
+  const b = up ? f.codeEnd : nl < 0 || nl > f.codeEnd ? f.codeEnd : nl
+  const col = s - lineStartOf(value, s)
+  const fallback = Math.min(a + col, b)
+  if (!here?.height) return fallback
+  // The fences show once the caret is in the block, so find the place after they show.
+  select(el, a)
+  activate(el)
+  const row = box(up ? b : a)
+  if (!row?.height) return fallback
+  const y = row.top + row.height / 2
+  const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null }
+  let hit: Range | null = doc.caretRangeFromPoint?.(here.left, y) ?? null
+  if (!hit) {
+    const p = document.caretPositionFromPoint?.(here.left, y)
+    if (p) { hit = document.createRange(); hit.setStart(p.offsetNode, p.offset) }
+  }
+  if (!hit || !el.contains(hit.startContainer)) return fallback
+  return Math.min(Math.max(rangeOffset(el, hit), a), b)
+}
+
 // The left and right arrows with a caret, done here on the text: one character at a
 // time, hidden markers too. The browser steps over hidden markers, so it could not stop
 // after a link's ")" or before its "[". The caret steps over an image or a pill as a whole.
 // Returns the new offset of the caret.
 export function arrowKey(el: HTMLElement, value: string, s: number, t: number, back: boolean): number | null {
   if (s !== t || el.querySelector('img.loading')) return null
+  // Into a code block from the line before or after it: into its code, as Up and Down do (fenceKey).
+  const f = fences(el).find((b) => back ? s === b.end + 1 && value[b.end] === '\n' : b.start > 0 && s === b.start - 1 && value[s] === '\n')
+  if (f) return back ? f.codeEnd : f.code
   const n = charAt(value, s, back)
   if (!n) return null
   const p = back ? s - n : s + n
@@ -619,10 +687,32 @@ export function arrowKey(el: HTMLElement, value: string, s: number, t: number, b
   return atom ? (back ? atom[0] : atom[1]) : p
 }
 
+// The closing fence for the line at lineStart, if that line opens a code block that is not closed.
+// The lines are read from the start, so a closing fence does not count as an opening one.
+function unclosed(value: string, lineStart: number): string | null {
+  let open: string | null = null, mine = ''
+  let pos = 0
+  for (const l of value.split('\n')) {
+    if (!open) {
+      const m = FENCE.exec(l)
+      if (m && !(m[1][0] === '`' && m[2].includes('`'))) { open = m[1]; mine = pos === lineStart ? /^ */.exec(l)![0] + m[1] : '' }
+    } else if (closes(l, open)) { open = null; mine = '' }
+    pos += l.length + 1
+  }
+  return open && mine ? mine : null
+}
+
 // Enter, done here so the browser adds no extra line: in a list item it starts
 // the next item (numbered ones count up); on an empty item it ends the list.
 export function enterKey(value: string, s: number, t: number): { value: string; start: number; end: number } {
-  const lineStart = value.lastIndexOf('\n', s - 1) + 1
+  const lineStart = lineStartOf(value, s)
+  // At the end of the opening fence of a code block with no closing fence, Enter adds the closing
+  // fence too, and the caret goes on the empty line between them.
+  const close = s === t && (s === value.length || value[s] === '\n') ? unclosed(value, lineStart) : null
+  if (close) {
+    const v = value.slice(0, s) + '\n\n' + close + value.slice(s)
+    return { value: v, start: s + 1, end: s + 1 }
+  }
   const m = /^(\s*)([-*+]|(\d+)([.)]))( \[[ x]\])? (.*)$/.exec(value.slice(lineStart, s))
   let insert = '\n'
   if (m && s === t) {
