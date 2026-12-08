@@ -667,6 +667,12 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .head-main { flex: 1; min-width: min(16em, 45%); }
 .head-main h1 { font-size: calc(17px * var(--fs, 1)); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text; }
 .title-edit { font-size: calc(16px * var(--fs, 1)); font-weight: 600; width: 100%; }
+/* The session's title, and the field that a click on it opens in its place: the field's text is where
+   the title's text was, in the same font, and the head keeps its height (no move). The hover color
+   covers only the title's text. */
+.head-main h1.rename { width: fit-content; max-width: calc(100% + 8px); box-sizing: border-box; padding: 1px 4px; margin: -1px -4px; }
+.head-main .title-edit { box-sizing: border-box; width: calc(100% + 8px); margin: -2px -4px; padding: 1px 3px; font-size: calc(17px * var(--fs, 1)); font-weight: 700; border-radius: 5px; }
+.narrow .head-main .title-edit { font-size: calc(15.5px * var(--fs, 1)); }
 .head-sub { display: flex; gap: 10px; align-items: center; font-size: calc(12px * var(--fs, 1)); min-width: 0; }
 .head-sub .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; min-width: 0; }
 .head-sub > .status-pill, .head-sub > .head-model, .head-sub > .head-effort { flex: none; }

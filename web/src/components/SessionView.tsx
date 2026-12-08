@@ -156,7 +156,7 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
       <div className="head-main">
         {editing
           ? <input className="title-edit" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { setTitle(m.title); setEditing(false) } }} />
-          : <h1 className="rename" onClick={() => setEditing(true)} title="Click to rename">{m.title}</h1>}
+          : <h1 className="rename" onClick={() => setEditing(true)}>{m.title}</h1>}
         {/* Claude renamed a session you had named: your name stays one click away. */}
         {!editing && m.titleBefore != null && (
           <span className="title-before muted">was “{m.titleBefore}” <button className="link" onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { title: m.titleBefore, undo: true })}>Undo</button></span>
