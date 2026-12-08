@@ -12,6 +12,7 @@ import { timeAgo } from '../util.ts'
 import { BackIcon, ChevronIcon, CommentIcon, GlobeIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
+import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { useArtifactMove } from './ArtifactMove.tsx'
 import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
 // The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
@@ -266,6 +267,7 @@ export function PublishToasts() {
 // A small menu in place of a native select: the current choice on a button, the choices below it.
 // short: what the button says when it is chosen (the label by default). icon: before the label.
 // sep: a line after the choice, between it and the next ones.
+// As a native menu: press, drag to a choice and release to pick it; a click opens the list (pressMenu.ts).
 type Choice<T> = { value: T; label: string; sub?: string; short?: string; star?: boolean; icon?: React.ReactNode; sep?: boolean }
 export function Picker<T>({ value, choices, onPick, label, className }: { value: T; choices: Choice<T>[]; onPick(v: T): void; label: string; className?: string }) {
   const [open, setOpen] = useState(false)
@@ -279,9 +281,14 @@ export function Picker<T>({ value, choices, onPick, label, className }: { value:
     return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
   }, [open])
   const cur = choices.find((c) => c.value === value)
+  const pressed = useRef(false)
+  const press = (e: React.PointerEvent) => {
+    if (open) return
+    pressMenu(e, { box: box.current, button: '.picker-btn', pressed, open: () => setOpen(true), close: () => setOpen(false) })
+  }
   return (
     <div className={`menu-wrap picker${className ? ' ' + className : ''}`} ref={box}>
-      <button className={`picker-btn${open ? ' on' : ''}`} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className={`picker-btn${open ? ' on' : ''}`} aria-label={label} aria-expanded={open} onPointerDown={press} onClick={() => { if (!pressedClick(pressed)) setOpen(!open) }}>
         <span className="picker-label">{cur?.short ?? cur?.label ?? label}</span><ChevronIcon size={11} className="picker-caret" />
       </button>
       {open && (

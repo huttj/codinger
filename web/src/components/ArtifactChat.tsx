@@ -1,24 +1,24 @@
 // A chat beside an artifact (the Artifacts page and the tab with only the artifact): a real Codinger
-// session in a small panel at the right of the page, or at its left. The user starts a new session in
+// session in a small panel at the right of the page, or at its left (drag its head to the other side). The user starts a new session in
 // the folder of the session that made the artifact (madeIn; the artifact's own folder only when that is
 // not known), or picks an earlier one: a session that changed the artifact or that ran in its folder.
 // The panel shows the session's own Transcript and Composer (SessionView.tsx).
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { Part, SessionMeta } from '../../../shared/types.ts'
 import { api, changed, composerOf, currentWorkspace, draftsOf, hasContent, here, loadEvents, select, setComposer, state, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
-import { timeAgo } from '../util.ts'
-import { CommentIcon, OpenIcon, PanelIcon, PlusIcon, SendIcon, SideListIcon, XIcon } from './Icons.tsx'
+import { fatigue, kTokens, timeAgo } from '../util.ts'
+import { CommentIcon, GoIcon, PlusIcon, SendIcon, XIcon } from './Icons.tsx'
 import { Composer } from './SessionView.tsx'
 import { RichInput } from './Inputs.tsx'
 import { Transcript } from './Transcript.tsx'
 import { Picker } from './Artifacts.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { chatLeft, folderOf, newChatKey, setChatLeft } from './ChatButton.tsx'
-import { artifactWindow } from '../url.ts'
+import { artifactWindow, newTab, sessionUrl } from '../url.ts'
 import { isReaction } from '../emoji.ts'
 
 // The sessions that changed the artifact or ran in its folder (or a folder in it), newest first.
@@ -70,6 +70,49 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   useEffect(() => { if (m) void loadEvents(m.id) }, [m?.id])
   const [w, setW] = useWidth('artifactChat', 380)
   const left = chatLeft()
+  // A drag on the head moves the chat; a release past the middle puts it on the other side.
+  // drag: how far the chat has moved, while it moves.
+  const aside = useRef<HTMLElement>(null)
+  const [drag, setDrag] = useState<number | null>(null)
+  const grab = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as Element).closest('button, a, .menu')) return
+    const el = aside.current, body = el?.parentElement
+    if (!el || !body) return
+    // Where the chat covers the page (a phone), there is no other side.
+    const room = body.clientWidth - el.offsetWidth
+    if (room < 40) return
+    e.preventDefault()
+    // The page is a frame: without the capture, it takes the pointer's events.
+    const head = e.currentTarget
+    head.setPointerCapture(e.pointerId)
+    const lo = left ? 0 : -room, hi = left ? room : 0
+    let dx = 0, moved = false
+    const move = (p: PointerEvent) => {
+      if (p.pointerId !== e.pointerId) return
+      dx = Math.min(hi, Math.max(lo, p.clientX - e.clientX))
+      if (!moved && Math.abs(dx) < 4) return
+      moved = true
+      setDrag(dx)
+    }
+    const end = (p: PointerEvent) => {
+      if (p.pointerId !== e.pointerId) return
+      head.removeEventListener('pointermove', move)
+      head.removeEventListener('pointerup', end)
+      head.removeEventListener('pointercancel', end)
+      setDrag(null)
+      if (moved && p.type === 'pointerup' && Math.abs(dx) > room / 2) setChatLeft(!left)
+    }
+    head.addEventListener('pointermove', move)
+    head.addEventListener('pointerup', end)
+    head.addEventListener('pointercancel', end)
+  }
+  // The link shows the session in this tab: here without a load, in the tab with only the
+  // artifact as a new page. Cmd+click, Ctrl+click and a middle click open a new tab, as on any link.
+  const go = (e: React.MouseEvent) => {
+    if (!m || artifactWindow || newTab(e) || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    select(m.id)
+  }
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const dir = folderOf(a)
@@ -111,14 +154,13 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   ]
   return <>
     <Splitter width={w} setWidth={setW} min={300} max={900} initial={380} reverse={!left} />
-    <aside className={`artifact-chat${left ? ' left' : ''}`} style={{ width: w }} data-pid="artifact-chat">
-      <div className="artifact-chat-head">
+    <aside ref={aside} className={`artifact-chat${left ? ' left' : ''}${drag != null ? ' moving' : ''}`} style={{ width: w, transform: drag != null ? `translateX(${drag}px)` : undefined }} data-pid="artifact-chat">
+      <div className="artifact-chat-head" onPointerDown={grab}>
         <Picker label={m ? 'Session' : 'New session'} className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />
-        {versions}
-        <span className="grow" />
+        {m && <a className="icon-btn" href={sessionUrl(m.id, m)} data-pid="chat-open-session" data-tip="Show the session in this tab" aria-label="Show the session in this tab" onClick={go}><GoIcon size={14} /></a>}
+        {m ? <ChatContext m={m} /> : <span className="chat-ctx-slot" />}
         {commentButton && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
-        {m && <button className="icon-btn" data-tip="Open the session" aria-label="Open the session" onClick={() => artifactWindow ? window.open(`${location.pathname}?s=${encodeURIComponent(m.id)}`, '_blank') : select(m.id)}><OpenIcon size={14} /></button>}
-        <button className="icon-btn artifact-chat-side" data-tip={left ? 'Move the chat to the right' : 'Move the chat to the left'} aria-label={left ? 'Move the chat to the right' : 'Move the chat to the left'} onClick={() => setChatLeft(!left)}>{left ? <PanelIcon size={14} /> : <SideListIcon size={14} />}</button>
+        {versions}
         <button className="icon-btn" data-tip="Close the chat" aria-label="Close the chat" onClick={onClose}><XIcon size={13} /></button>
       </div>
       {m
@@ -163,4 +205,36 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
         </div>}
     </aside>
   </>
+}
+
+// How full the context of the chat's session is: a small bar with the tokens under it, in the middle
+// of the head. The slot takes the room between the two ends of the head; with less room, the bar
+// shows the percent, and with too little, nothing. The colours are those of ContextGauge (SessionView.tsx).
+const CTX_FULL = 72, CTX_PCT = 36
+function ChatContext({ m }: { m: SessionMeta }) {
+  const slot = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState(0)
+  useEffect(() => {
+    const el = slot.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setRoom(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const used = m.context.used
+  const window = Math.max(m.context.window, used)
+  const pct = Math.min(100, (used / (window || 1)) * 100)
+  const f = fatigue(used, window)
+  const color = f < 0.35 ? 'var(--ok)' : f < 0.6 ? 'var(--warn)' : f < 0.85 ? 'var(--hot)' : 'var(--bad)'
+  const mode = !used ? null : room >= CTX_FULL ? 'full' : room >= CTX_PCT ? 'pct' : null
+  return (
+    <div ref={slot} className="chat-ctx-slot">
+      {mode && (
+        <div className={`chat-ctx ${mode}`} data-pid="chat-context" data-tip={`${used.toLocaleString()} of ${window.toLocaleString()} tokens in context`}>
+          <div className="chat-ctx-bar"><div style={{ width: `${Math.max(pct, 2)}%`, background: color }} /></div>
+          <span>{mode === 'full' ? `${kTokens(used)} / ${kTokens(window)}` : `${Math.round(pct)}%`}</span>
+        </div>
+      )}
+    </div>
+  )
 }
