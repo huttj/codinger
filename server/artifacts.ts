@@ -39,7 +39,8 @@ fs.mkdirSync(BLOBS, { recursive: true })
 // turn: "<session>:<seq>" of the turn that made it; later changes in that turn update it.
 type Version = { n: number; at: number; files: Record<string, string>; turn?: string }
 // starred: when the user starred it (the star shows on every device that connects here).
-type Rec = { created?: ArtifactTouch; edits: ArtifactTouch[]; published?: ArtifactPublished; versions?: Version[]; starred?: number }
+// archived: when the user archived it (archiveArtifact). A new version takes it out of the archive.
+type Rec = { created?: ArtifactTouch; edits: ArtifactTouch[]; published?: ArtifactPublished; versions?: Version[]; starred?: number; archived?: number }
 let record: Record<string, Rec> = readSafe(RECORD) ?? {}
 // Publishes from before the history was kept: the version that went up is the last one kept before it.
 for (const r of Object.values(record)) {
@@ -179,7 +180,7 @@ export function listArtifacts(): Artifact[] {
   for (const e of fs.readdirSync(ARTIFACTS, { withFileTypes: true })) {
     if (!e.isDirectory() || !NAME_RE.test(e.name) || !fs.existsSync(path.join(dirOf(e.name), 'index.html'))) continue
     const r = record[e.name] ?? { edits: [] }
-    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at }) => ({ n, at })), workspaces: workspacesOf(r) }
+    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, archived: r.archived, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at }) => ({ n, at })), workspaces: workspacesOf(r) }
     try { const m = manifest(e.name); a.title = m.title || e.name; a.description = m.description; if (!r.published && m.isle) a.isle = m.isle } catch (err) { a.error = `artifact.json: ${(err as Error).message}` }
     if (publishing[e.name]) a.publishing = publishing[e.name]
     out.push(a)
@@ -203,6 +204,16 @@ export function starArtifact(name: string, on: boolean) {
   saveRecord()
 }
 
+// Archive an artifact, or take it out of the archive. An archived one still opens from a link or a
+// card, and an agent can still show it; only the Artifacts page's list leaves it out.
+export function archiveArtifact(name: string, on: boolean) {
+  if (!NAME_RE.test(name) || !fs.existsSync(dirOf(name))) throw new Error(`There is no artifact "${name}".`)
+  const r = recOf(name)
+  if (on) r.archived ??= Date.now()
+  else delete r.archived
+  saveRecord()
+}
+
 // The artifact a file belongs to, if it is inside one's folder.
 function artifactOfPath(file: unknown): string | null {
   if (typeof file !== 'string') return null
@@ -214,7 +225,11 @@ function artifactOfPath(file: unknown): string | null {
 // The version it kept.
 function touch(name: string, t: ArtifactTouch): number {
   const r = recOf(name)
+  const was = r.versions?.at(-1)?.n
   const v = snapshot(name, t.turn != null ? `${t.sid}:${t.turn}` : undefined)
+  // An agent works on it again: a new version takes it out of the archive. A show of the
+  // version it has, or a change that updates that version, leaves it there.
+  if (v !== was) delete r.archived
   t = { ...t, v }
   if (!r.edits.some((e) => t.tool ? e.tool === t.tool : e.sid === t.sid && e.seq === t.seq)) {
     r.created ??= t

@@ -64,7 +64,7 @@ import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, uncommitted } from './files.ts'
 import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
-import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, listArtifacts, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
+import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, archiveArtifact, listArtifacts, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import { linkPreview } from './linkpreview.ts'
@@ -1203,6 +1203,11 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     }
     if (id && b === 'star' && method === 'POST') {
       try { starArtifact(id, (await json(req)).on === true) } catch (e) { throw new HttpError(400, (e as Error).message) }
+      artifactsChanged()
+      return send(res, 200, { ok: true })
+    }
+    if (id && b === 'archive' && method === 'POST') {
+      try { archiveArtifact(id, (await json(req)).on === true) } catch (e) { throw new HttpError(400, (e as Error).message) }
       artifactsChanged()
       return send(res, 200, { ok: true })
     }

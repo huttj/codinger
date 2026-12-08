@@ -22,6 +22,7 @@ export type Artifact = {
   workspaces?: string[]
   published?: ArtifactPublished
   starred?: number        // when the user starred it
+  archived?: number       // when the user archived it: the Artifacts page lists it only in archive mode
   latest?: number         // its newest version
   versions?: { n: number; at: number }[]   // every version kept, oldest first
   error?: string          // its artifact.json could not be read

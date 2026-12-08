@@ -6,15 +6,16 @@
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Artifact, ArtifactCost, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
-import { api, artifactIn, artifactsBase, changed, here, hubLabel, setPanel, setPanelLarge, state, useStore, workspaces } from '../store.ts'
+import { api, artifactIn, artifactsBase, changed, here, hubLabel, LOCAL, setPanel, setPanelLarge, showArchive, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
-import { AloneIcon, BackIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
+import { AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { effRate, isShare, pct, shareOf, usd } from '../cache.ts'
-import { useArtifactMove } from './ArtifactMove.tsx'
+import { sessionsOf, useArtifactMove } from './ArtifactMove.tsx'
+import { archiveMatch, type Archived } from './Sidebar.tsx'
 import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
 // The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
 const ArtifactChat = lazy(() => import('./ArtifactChat.tsx').then((m) => ({ default: m.ArtifactChat })))
@@ -363,6 +364,19 @@ function star(a: Artifact, on: boolean) {
   changed()
   void api(`/api/artifacts/${encodeURIComponent(a.name)}/star`, 'POST', { on })
 }
+// Archive it, or take it out of the archive. The Artifacts page lists it only in archive mode
+// (the sidebar's archive button, state.showArchived); it still opens from a link or a card.
+function archive(a: Artifact, on: boolean) {
+  state.artifacts = state.artifacts.map((x) => x.name === a.name ? { ...x, archived: on ? Date.now() : undefined } : x)
+  changed()
+  void api(`/api/artifacts/${encodeURIComponent(a.name)}/archive`, 'POST', { on })
+}
+function ArtifactArchive({ a }: { a: Artifact }) {
+  return <button className="icon-btn archive-toggle" aria-label={a.archived ? 'Restore from the archive' : 'Archive'} onClick={(e) => { e.stopPropagation(); archive(a, !a.archived) }}>
+    {a.archived ? <ArchiveRestoreIcon size={14} /> : <ArchiveBoxIcon size={14} />}
+  </button>
+}
+
 // tip: false in a list, where the pointer goes over it all the time.
 export function ArtifactStar({ a, tip = true }: { a: Artifact; tip?: boolean }) {
   const label = a.starred ? 'Remove the star' : 'Star it: starred artifacts come first'
@@ -444,7 +458,24 @@ export function ArtifactsView() {
   const setV = (n?: number) => { state.artifactV = n; changed() }
   // Only the artifacts of the workspace on view.
   const inWs = st.artifacts.filter((x) => artifactIn(x))
-  const a = inWs.find((x) => x.name === st.artifact) ?? inWs[0]
+  // In archive mode (the sidebar's archive button), only the archived ones, and only those that match
+  // the sidebar's filter: by their title, or by the folders of the sessions that made them (an
+  // artifact's own folder is in the artifacts folder, which no session has).
+  const q = st.showArchived ? st.archiveQuery.trim().toLowerCase() : ''
+  const places = (x: Artifact): Archived[] => {
+    const ss = sessionsOf(x, st.sessions)
+    return ss.length ? ss.map((s) => ({ cwd: s.cwd, machine: LOCAL, title: x.title })) : [{ cwd: '', machine: LOCAL, title: x.title }]
+  }
+  const pool = inWs.filter((x) => !!x.archived === st.showArchived)
+  const match = archiveMatch(q, [...st.sessions.filter((s) => s.archived).map((s) => ({ cwd: s.cwd, machine: LOCAL, title: s.title })), ...pool.flatMap(places)])
+  const shown = q ? pool.filter((x) => places(x).some(match)) : pool
+  // The list: starred first; with the filter on Starred, only those.
+  const [onlyStars, setOnlyStars] = useState(() => localStorage.getItem('codinger.artifactsFilter') === 'starred')
+  const filter = (on: boolean) => { setOnlyStars(on); localStorage.setItem('codinger.artifactsFilter', on ? 'starred' : 'all') }
+  const starOnly = onlyStars && !st.showArchived
+  const list = starOnly ? shown.filter((x) => x.starred) : byStar(shown)
+  // An archived artifact still shows when you open it (a link, a card); with none picked, the list's first.
+  const a = inWs.find((x) => x.name === st.artifact) ?? list[0]
   // On a phone the list and the artifact take turns: a tap shows the artifact, Back the list.
   // There the version and Publish wait behind a menu button.
   const [picked, setPicked] = useState(false)
@@ -462,13 +493,8 @@ export function ArtifactsView() {
   const tab = a && windowUrl(a.name, v)
   // The list's width: drag its border.
   const [listW, setListW] = useWidth('artifactsList', 300)
-  // The list: starred first; with the filter on, only those.
-  const [onlyStars, setOnlyStars] = useState(() => localStorage.getItem('codinger.artifactsFilter') === 'starred')
-  const filter = (on: boolean) => { setOnlyStars(on); localStorage.setItem('codinger.artifactsFilter', on ? 'starred' : 'all') }
-  const stars = inWs.filter((x) => x.starred).length
-  const list = onlyStars && stars ? inWs.filter((x) => x.starred) : byStar(inWs)
-  // A right click on an artifact (a long press on a phone): move it to another workspace (ArtifactMove.tsx).
-  const mover = useArtifactMove()
+  // A right click on an artifact (a long press on a phone): archive it, or move it to another workspace (ArtifactMove.tsx).
+  const mover = useArtifactMove(archive)
   return (
     <div className={`artifacts-view${picked ? ' picked' : ''}${full ? ' full' : ''}`}>
       <div className="artifacts-list" style={{ width: listW }}>
@@ -483,13 +509,16 @@ export function ArtifactsView() {
             <button className="link" onClick={() => void api('/api/prolifica', 'DELETE')}>Disconnect</button>
           </div>
         )}
-        {stars > 0 && (
-          <div className="artifacts-filter" role="group" aria-label="Show">
-            <button className={onlyStars ? '' : 'on'} aria-pressed={!onlyStars} onClick={() => filter(false)}>All</button>
-            <button className={onlyStars ? 'on' : ''} aria-pressed={onlyStars} onClick={() => filter(true)}><StarIcon size={11} /> Starred</button>
-          </div>
-        )}
-        {!list.length && <div className="muted artifacts-empty">{st.artifacts.length ? 'No artifacts in this workspace yet.' : 'No artifacts yet.'} Ask an agent to make one, for example a chart of some data.</div>}
+        {/* Archived is archive mode, the same state as the sidebar's archive button: a click on one changes both. */}
+        <div className="artifacts-filter" role="group" aria-label="Show">
+          <button className={!st.showArchived && !onlyStars ? 'on' : ''} aria-pressed={!st.showArchived && !onlyStars} onClick={() => { filter(false); if (st.showArchived) showArchive(false) }}>All</button>
+          <button className={starOnly ? 'on' : ''} aria-pressed={starOnly} onClick={() => { filter(true); if (st.showArchived) showArchive(false) }}><StarIcon size={11} /> Starred</button>
+          <button className={st.showArchived ? 'on' : ''} aria-pressed={st.showArchived} data-pid="artifacts-archived" onClick={() => { if (!st.showArchived) showArchive(true) }}><ArchiveBoxIcon size={11} /> Archived</button>
+        </div>
+        {!list.length && <div className="muted artifacts-empty">{st.showArchived
+          ? q && pool.length ? `No archived artifact matches “${st.archiveQuery.trim()}”.` : 'No archived artifacts in this workspace.'
+          : starOnly && shown.length ? 'No starred artifacts in this workspace. A click on the star of an artifact puts it here.'
+          : <>{st.artifacts.length ? 'No artifacts in this workspace yet.' : 'No artifacts yet.'} Ask an agent to make one, for example a chart of some data.</>}</div>}
         {list.map((x) => {
           const sids = new Set(x.edits.map((e) => e.sid))
           const Vis = x.published && VIS_ICON[x.published.visibility]
@@ -505,7 +534,10 @@ export function ArtifactsView() {
                 </span>
                 {x.error && <span className="small err">{x.error}</span>}
               </button>
-              <ArtifactStar a={x} tip={false} />
+              <span className="artifact-row-tools">
+                <ArtifactStar a={x} tip={false} />
+                <ArtifactArchive a={x} />
+              </span>
             </div>
           )
         })}
@@ -520,7 +552,7 @@ export function ArtifactsView() {
             <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
             <div className="grow">
               <h2>
-                <span className="artifact-h2-text">{a.title}</span><ArtifactStar a={a} />
+                <span className="artifact-h2-text">{a.title}</span><ArtifactStar a={a} /><ArtifactArchive a={a} />
                 <button className={`icon-btn artifact-info-btn${info ? ' on' : ''}`} aria-expanded={info} aria-label="About this artifact" onClick={() => setInfo(!info)}><InfoIcon size={14} /></button>
               </h2>
             </div>

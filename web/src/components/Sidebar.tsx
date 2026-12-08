@@ -391,8 +391,8 @@ function RemoteMark({ s, tip = true }: { s: SessionMeta; tip?: boolean }) {
 // Does a session match the text of the archived view's filter? The full path of a folder that
 // one of the sessions has matches only that folder, not the folders under it; other text
 // matches each session whose folder or name has it.
-type Archived = { cwd: string; machine: string; title: string }
-function archiveMatch(q: string, sessions: Archived[]) {
+export type Archived = { cwd: string; machine: string; title: string }
+export function archiveMatch(q: string, sessions: Archived[]) {
   const paths = (s: Archived) => [s.cwd.toLowerCase(), shortPath(s.cwd, s.machine).toLowerCase()]
   if (!q) return () => true
   const exact = sessions.some((s) => paths(s).includes(q))
