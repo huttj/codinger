@@ -28,6 +28,27 @@ const align = (list: Animation[]) => {
 }
 const alignAll = () => { for (const m of document.querySelectorAll('svg.mascot:not([data-off])')) align(m.getAnimations({ subtree: true })) }
 
+// The parts of critters whose animations started (or came into view) since the last frame. Each call
+// of getAnimations brings the page's style up to date first, and a list of some hundred critters (the
+// palette) starts thousands of animations at once: one call for each took about a second. So they
+// wait for the frame, and one call of document.getAnimations aligns them all.
+// el: an animated part, or a whole critter (its svg), whose parts all align.
+let pending: Set<Element> | null = null
+const alignSoon = (el: Element) => {
+  if (!pending) {
+    pending = new Set()
+    requestAnimationFrame(() => {
+      const els = pending!
+      pending = null
+      align(document.getAnimations().filter((a) => {
+        const t = (a.effect as KeyframeEffect | null)?.target
+        return !!t && (els.has(t) || els.has(t.closest('svg.mascot')!))
+      }))
+    })
+  }
+  pending.add(el)
+}
+
 // A critter's animations run only while it is in view: each one that runs makes the browser draw the
 // page again at each frame, and a long sidebar has many critters out of view (data-off: paused, styles.css).
 // It is an attribute, not a class: React writes the whole class list again when the status changes.
@@ -37,7 +58,7 @@ const watch = (el: SVGSVGElement | null) => {
   seen ??= new IntersectionObserver((list) => {
     for (const x of list) {
       x.target.toggleAttribute('data-off', !x.isIntersecting)
-      if (x.isIntersecting) align(x.target.getAnimations({ subtree: true }))
+      if (x.isIntersecting) alignSoon(x.target)
     }
   })
   seen.observe(el)
@@ -56,7 +77,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('blur', () => setTimeout(sync))
   document.addEventListener('animationstart', (e) => {
     const t = e.target as Element
-    if (t.closest?.('.mascot')) align(t.getAnimations())
+    if (t.closest?.('.mascot')) alignSoon(t)
   }, true)
   sync()
 }
