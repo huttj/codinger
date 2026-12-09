@@ -13,6 +13,7 @@ import { suggestedPrice } from '../../../shared/agentplans.ts'
 import { timeAgo } from '../util.ts'
 import { UsageAudit, dayTotals, useUsage } from './UsageAudit.tsx'
 import { ChartHead, SLOTS, WorkChart, useView, util, type Totals } from './CostChart.tsx'
+import { Select } from './Select.tsx'
 
 // One copy for the banner and the page, of the current machine, read again every half hour.
 // A read that fails (the machine is off, or the hub lost it for a moment) tries again in 15 seconds.
@@ -143,10 +144,7 @@ export function CostPanel() {
   const wsPick = wsList.length > 1 && (
     <label className="settings-check cost-ws">
       Workspace
-      <select value={wsOn} data-pid="cost-workspace" onChange={(e) => pickWs(e.target.value)}>
-        <option value="all">All workspaces</option>
-        {wsList.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-      </select>
+      <Select value={wsOn} pid="cost-workspace" onChange={pickWs} options={[{ value: 'all', label: 'All workspaces' }, ...wsList.map((w) => ({ value: w.id, label: w.name }))]} />
       {wsOn !== 'all' && <span className="muted">Your plan, what you pay and the reviews are for all workspaces.</span>}
     </label>
   )
@@ -196,13 +194,8 @@ export function CostPanel() {
 
       <label className="settings-check">
         Show session costs as
-        <select value={st.money} onChange={(e) => { state.money = e.target.value as typeof st.money; localStorage.setItem('codinger.money', JSON.stringify(state.money)); changed() }}>
-          <option value="usd">dollars at API prices</option>
-          <option value="eff">dollars at your effective rate</option>
-          <option value="tokens">tokens</option>
-          {!st.usage.noFiveHour && <option value="pct">a share of the 5-hour limit</option>}
-          <option value="week">a share of the weekly limit</option>
-        </select>
+        <Select<typeof st.money> value={st.money} onChange={(v) => { state.money = v; localStorage.setItem('codinger.money', JSON.stringify(state.money)); changed() }}
+          options={[{ value: 'usd', label: 'dollars at API prices' }, { value: 'eff', label: 'dollars at your effective rate' }, { value: 'tokens', label: 'tokens' }, ...(st.usage.noFiveHour ? [] : [{ value: 'pct' as const, label: 'a share of the 5-hour limit' }]), { value: 'week', label: 'a share of the weekly limit' }]} />
       </label>
     </>
   )
@@ -278,10 +271,7 @@ function PriceForm({ c }: { c: CostsReply }) {
       <label className="settings-check cost-pay">
         You pay $
         <input className="cost-price" inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && dirty) setPlan(tier, usd, yearly) }} />
-        <select value={yearly ? 'year' : 'month'} onChange={(e) => setYearly(e.target.value === 'year')}>
-          <option value="month">a month</option>
-          <option value="year">a year</option>
-        </select>
+        <Select value={yearly ? 'year' : 'month'} label="Period" onChange={(v) => setYearly(v === 'year')} options={[{ value: 'month', label: 'a month' }, { value: 'year', label: 'a year' }]} />
         <button className="primary" disabled={!dirty} onClick={() => setPlan(tier, usd, yearly)}>Save</button>
         {!p && <span className="muted">Not saved yet</span>}
       </label>

@@ -28,6 +28,7 @@ import { StateMark, TasksDialog } from './TasksDialog.tsx'
 import { McpDialog } from './McpDialog.tsx'
 import { shortPath } from './DirPicker.tsx'
 import { AutopilotPanel, autopilotOn, budgetLabel } from './Autopilot.tsx'
+import { Select } from './Select.tsx'
 import { PublishDialog } from './PublishDialog.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
 
@@ -118,13 +119,10 @@ function EffortChip({ m }: { m: SessionMeta }) {
   const live = LIVE_EFFORT.includes(id) && levels.length > 0 && m.kind === 'worker'
   if (!live) return <span className="muted head-effort" data-tip={`Thinking: ${label}. ${PROVIDER_NAMES[id].cli} takes it only when the session starts.`}><BrainIcon size={13} />{label}</span>
   return (
-    <label className="muted head-effort live" data-pid="head-effort">
+    <Select className="muted head-effort live" pid="head-effort" label="Thinking" value={m.effort ?? ''} onChange={(v) => void api(`/api/sessions/${m.id}`, 'PATCH', { effort: v })}
+      options={[...(m.effort ? [] : [{ value: '', label: `${label} (default)` }]), ...levels.map((l) => ({ value: l, label: effortLabel(l) }))]}>
       <BrainIcon size={13} />{label}
-      <select aria-label="Thinking" value={m.effort ?? ''} onChange={(e) => void api(`/api/sessions/${m.id}`, 'PATCH', { effort: e.target.value })}>
-        {!m.effort && <option value="">{label} (default)</option>}
-        {levels.map((l) => <option key={l} value={l}>{effortLabel(l)}</option>)}
-      </select>
-    </label>
+    </Select>
   )
 }
 

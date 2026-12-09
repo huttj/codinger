@@ -11,6 +11,7 @@
 import type { ReactNode } from 'react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { addDays, cents, daysIn, money } from '../../../shared/costs.ts'
+import { Select } from './Select.tsx'
 
 export type View = 'graph' | 'table'
 const read = <T,>(k: string): Record<string, T> => { try { return JSON.parse(localStorage.getItem(k) ?? '{}') } catch { return {} } }
@@ -152,7 +153,7 @@ export function MeasurePick({ value, set, options }: { value: Measure; set(m: Me
   return (
     <label className="settings-check lc-measure">
       Show
-      <select value={value} onChange={(e) => set(e.target.value as Measure)}>{options.map((m) => <option key={m} value={m}>{NAMES[m]}</option>)}</select>
+      <Select value={value} onChange={set} options={options.map((m) => ({ value: m, label: NAMES[m] }))} />
     </label>
   )
 }

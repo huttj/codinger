@@ -11,6 +11,7 @@ import { api, hubLabel, knownMachines, LOCAL, refreshMachines, useStore, workspa
 import { confirmDialog } from './ConfirmDialog.tsx'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
+import { Select } from './Select.tsx'
 
 export function RemotePanel() {
   const st = useStore()
@@ -202,11 +203,8 @@ function SharingPanel({ self, name }: { self: string; name: string }) {
           {list.map((w) => (
             <label key={w.id} className="sharing-ws">
               <span className="sharing-ws-name"><WsIcon name={iconOf(w)} size={14} />{w.name}</span>
-              <select value={grant(c.key).ws?.[w.id] ?? ''} onChange={(e) => setLevel(c.key, w.id, e.target.value as Level | '')}>
-                <option value="">Nothing</option>
-                <option value="read">Read</option>
-                <option value="write">Read and write</option>
-              </select>
+              <Select<Level | ''> value={grant(c.key).ws?.[w.id] ?? ''} onChange={(l) => setLevel(c.key, w.id, l)}
+                options={[{ value: '', label: 'Nothing' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Read and write' }]} />
             </label>
           ))}
           <label className="toggle"><input type="checkbox" checked={!!grant(c.key).manage} onChange={(e) => setGrant(c.key, { ...grant(c.key), manage: e.target.checked })} /> Manage {self}: settings, restart, update, AGENTS.md, MCP servers</label>

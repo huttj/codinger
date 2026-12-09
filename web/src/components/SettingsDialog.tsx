@@ -11,6 +11,7 @@ import DOMPurify from 'dompurify'
 import { api, changed, hubLabel, revealEvent, select, state, useStore } from '../store.ts'
 import { marked, timeAgo } from '../util.ts'
 import { shortPath } from './DirPicker.tsx'
+import { Select } from './Select.tsx'
 import { confirmDialog } from './ConfirmDialog.tsx'
 import { XIcon } from './Icons.tsx'
 import { AppearancePanel } from './AppearanceDialog.tsx'
@@ -162,9 +163,8 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
               <h3 className="cost-h">Link previews</h3>
               <label className="settings-check">
                 Cards for links in messages:
-                <select value={st.settings.linkPreviews ?? 'both'} onChange={(e) => void api('/api/settings', 'PUT', { linkPreviews: e.target.value })}>
-                  {PREVIEW_MODES.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
-                </select>
+                <Select value={st.settings.linkPreviews ?? 'both'} onChange={(v) => void api('/api/settings', 'PUT', { linkPreviews: v })}
+                  options={PREVIEW_MODES.map(([m, label]) => ({ value: m, label }))} />
               </label>
               <PrefetchHosts hosts={st.settings.linkPrefetch ?? PREFETCH_HOSTS} />
             </div>
@@ -172,15 +172,13 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
               <h3 className="cost-h">Prompt cache and notes</h3>
               <label className="settings-check" title="When the prompt cache expires, the next message re-caches the whole context at full price">
                 Ask before re-caching more than
-                <select value={guard} onChange={(e) => void api('/api/settings', 'PUT', { cacheGuard: Number(e.target.value) })}>
-                  {[...new Set([...GUARDS, guard])].sort((x, y) => x - y).map((g) => <option key={g} value={g}>{g ? `${g / 1000}k tokens` : 'never ask'}</option>)}
-                </select>
+                <Select value={guard} onChange={(v) => void api('/api/settings', 'PUT', { cacheGuard: v })}
+                  options={[...new Set([...GUARDS, guard])].sort((x, y) => x - y).map((g) => ({ value: g, label: g ? `${g / 1000}k tokens` : 'never ask' }))} />
               </label>
               <label className="settings-check" title="A short call keeps the 1-hour cache warm at the cache-read price. A later message then does not re-cache it all">
                 Keep the cache warm for
-                <select value={st.settings.keepWarmHours ?? KEEP_WARM.hours} onChange={(e) => void api('/api/settings', 'PUT', { keepWarmHours: Number(e.target.value) })}>
-                  {[...new Set([...WARM_HOURS, st.settings.keepWarmHours ?? KEEP_WARM.hours])].sort((x, y) => x - y).map((h) => <option key={h} value={h}>{h ? `${h} ${h === 1 ? 'hour' : 'hours'}` : 'no time (off)'}</option>)}
-                </select>
+                <Select value={st.settings.keepWarmHours ?? KEEP_WARM.hours} onChange={(v) => void api('/api/settings', 'PUT', { keepWarmHours: v })}
+                  options={[...new Set([...WARM_HOURS, st.settings.keepWarmHours ?? KEEP_WARM.hours])].sort((x, y) => x - y).map((h) => ({ value: h, label: h ? `${h} ${h === 1 ? 'hour' : 'hours'}` : 'no time (off)' }))} />
                 after the last activity
               </label>
               <label className="settings-check" title="After 20 idle minutes, a call writes notes to the folder's .codinger/notes/, to start a new session from">
@@ -189,27 +187,22 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
               </label>
               <label className="settings-check" title="No notes or keep-warm calls that would take your 5-hour usage past this">
                 Stop notes and keep-warm calls at
-                <select value={st.settings.keepWarmUsage ?? KEEP_WARM.usage} onChange={(e) => void api('/api/settings', 'PUT', { keepWarmUsage: Number(e.target.value) })}>
-                  {[...new Set([...WARM_USAGE, st.settings.keepWarmUsage ?? KEEP_WARM.usage])].sort((x, y) => x - y).map((u) => <option key={u} value={u}>{u === 100 ? 'never' : `${u}%`}</option>)}
-                </select>
+                <Select value={st.settings.keepWarmUsage ?? KEEP_WARM.usage} onChange={(v) => void api('/api/settings', 'PUT', { keepWarmUsage: v })}
+                  options={[...new Set([...WARM_USAGE, st.settings.keepWarmUsage ?? KEEP_WARM.usage])].sort((x, y) => x - y).map((u) => ({ value: u, label: u === 100 ? 'never' : `${u}%` }))} />
                 of the 5-hour limit
               </label>
               <label className="settings-check" title="A large context is slow and costly even with a warm cache. The Notes chip turns amber past this size">
                 Suggest a new session from the notes past
-                <select value={st.settings.keepWarmMax ?? KEEP_WARM.max} onChange={(e) => void api('/api/settings', 'PUT', { keepWarmMax: Number(e.target.value) })}>
-                  {[...new Set([...WARM_MAX, st.settings.keepWarmMax ?? KEEP_WARM.max])].sort((x, y) => x - y).map((t) => <option key={t} value={t}>{t / 1000}k tokens</option>)}
-                </select>
+                <Select value={st.settings.keepWarmMax ?? KEEP_WARM.max} onChange={(v) => void api('/api/settings', 'PUT', { keepWarmMax: v })}
+                  options={[...new Set([...WARM_MAX, st.settings.keepWarmMax ?? KEEP_WARM.max])].sort((x, y) => x - y).map((t) => ({ value: t, label: `${t / 1000}k tokens` }))} />
               </label>
             </div>
             <div className="settings-group">
               <h3 className="cost-h">Updates and restarts</h3>
               <label className="settings-check">
                 Updates from GitHub
-                <select value={st.settings.autoUpdate ?? 'ask'} onChange={(e) => void api('/api/settings', 'PUT', { autoUpdate: e.target.value })}>
-                  <option value="ask">Ask first</option>
-                  <option value="always">Install automatically</option>
-                  <option value="never">Never</option>
-                </select>
+                <Select value={st.settings.autoUpdate ?? 'ask'} onChange={(v) => void api('/api/settings', 'PUT', { autoUpdate: v })}
+                  options={[{ value: 'ask', label: 'Ask first' }, { value: 'always', label: 'Install automatically' }, { value: 'never', label: 'Never' }]} />
               </label>
               <label className="settings-check" title="For work on Codinger itself: a banner offers a server restart">
                 <input type="checkbox" checked={!!st.settings.selfRestart} onChange={(e) => void api('/api/settings', 'PUT', { selfRestart: e.target.checked })} />

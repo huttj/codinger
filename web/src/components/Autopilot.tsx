@@ -6,6 +6,7 @@ import type { BudgetUnit, SessionMeta } from '../../../shared/types.ts'
 import { api, useStore } from '../store.ts'
 import { pct } from '../cache.ts'
 import { PROVIDER_NAMES } from '../../../shared/providers.ts'
+import { Select } from './Select.tsx'
 
 const UNITS: { v: BudgetUnit; label: string }[] = [
   { v: 'sevenDay', label: '% of weekly limit' },
@@ -56,9 +57,7 @@ export function AutopilotPanel({ m, onClose }: { m: SessionMeta; onClose(): void
           <div className="autopilot-row">
             <span>Budget</span>
             <input type="number" min={0} step="any" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            <select value={unit} onChange={(e) => setUnit(e.target.value as BudgetUnit)}>
-              {units.map((u) => <option key={u.v} value={u.v}>{u.label}</option>)}
-            </select>
+            <Select value={unit} label="Budget unit" onChange={setUnit} options={units.map((u) => ({ value: u.v, label: u.label }))} />
           </div>
           {used != null && <div className="muted">You used {pct(used * 100)} of this limit so far.</div>}
           {m.provider && !units.length && <div className="muted">{PROVIDER_NAMES[m.provider].cli} reports no plan limits, so autopilot has no budget to count against.</div>}

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { api, useStore } from '../store.ts'
 import { kTokens, renderMd } from '../util.ts'
 import { shortPath } from './DirPicker.tsx'
+import { Select } from './Select.tsx'
 
 export function StartContext() {
   const st = useStore()
@@ -33,9 +34,7 @@ export function StartContext() {
       </p>
       <label className="settings-check">
         Folder
-        <select value={cwd} onChange={(e) => setCwd(e.target.value)}>
-          {[...new Set([cwd, ...dirs])].map((d) => <option key={d} value={d}>{shortPath(d)}</option>)}
-        </select>
+        <Select value={cwd} onChange={setCwd} options={[...new Set([cwd, ...dirs])].map((d) => ({ value: d, label: shortPath(d) }))} />
         <button className="link" disabled={busy} onClick={() => void load(true)}>{busy ? 'Measuring…' : 'Measure again'}</button>
       </label>
       {base && <p>

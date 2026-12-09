@@ -93,9 +93,13 @@ export function initTooltips() {
   }
 
   // The element with a tip at the target, if any. Its title moves over to data-tip.
-  const tipped = (at: EventTarget | null) => {
+  const tipped = (at: EventTarget | null, touch = false) => {
     const link = previewLink(at as Element | null)
     if (link) return link
+    // A select (Select.tsx) with its list open shows no tip over the list. A finger on a select
+    // can drag to an option: a hold there shows no tip, as a tip from a hold drops the next click.
+    const sel = (at as Element | null)?.closest?.('.dropdown')
+    if (sel && (touch || sel.querySelector('.dropdown-menu'))) return null
     const el = (at as Element | null)?.closest?.('[data-tip], [title]') as HTMLElement | null
     const title = el?.getAttribute('title')
     if (el && title) {
@@ -114,7 +118,7 @@ export function initTooltips() {
     touchAt = Date.now()
     hide()
     held = null
-    const el = e.touches.length === 1 ? tipped(e.target) : null
+    const el = e.touches.length === 1 ? tipped(e.target, true) : null
     if (!el) { start = null; return }
     target = el
     // iOS shows its own menu for a link that a finger holds; a link with a card shows the card.
@@ -160,6 +164,8 @@ export function initTooltips() {
   new MutationObserver(() => { if (target && tip.classList.contains('on')) show(target) })
     .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-tip'] })
   document.addEventListener('scroll', hide, true)
+  // A press on a select opens its list, which the tip would cover.
+  document.addEventListener('pointerdown', (e) => { if ((e.target as Element).closest?.('.dropdown')) hide() }, true)
   // A press with a mouse or a pen hides the tip of the element under it, also one that waits to show.
   document.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch' || tip.contains(e.target as Node)) return

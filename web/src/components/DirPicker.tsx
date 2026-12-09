@@ -7,6 +7,7 @@ import type { DirListing, RecentDir } from '../../../shared/types.ts'
 import { api, currentMachine, LOCAL, state, urlOf } from '../store.ts'
 import { timeAgo } from '../util.ts'
 import { FolderIcon, UpIcon } from './Icons.tsx'
+import { Select } from './Select.tsx'
 
 // Your home directory as ~, on the machine the path is on (the current one by default).
 // Windows paths do not care about case.
@@ -104,7 +105,7 @@ function DirBrowser({ start, onChoose, machine }: { start: string; onChoose(p: s
     <div className="dir-browser">
       <div className="crumbs">
         {listing.roots && listing.roots.length > 1
-          ? <select value={root} onChange={(e) => void go(e.target.value)}>{listing.roots.map((r) => <option key={r}>{r}</option>)}</select>
+          ? <Select value={root} label="Drive" onChange={(r) => void go(r)} options={listing.roots.map((r) => ({ value: r, label: r }))} />
           : <button type="button" className="link" onClick={() => void go(root)}>{root}</button>}
         {crumbs.map((c, i) => <button type="button" key={i} className="link" onClick={() => void go(root + crumbs.slice(0, i + 1).join(sep))}>{c}{sep}</button>)}
       </div>

@@ -8,6 +8,7 @@ import type { SessionMeta } from '../../../shared/types.ts'
 import { api, useStore } from '../store.ts'
 import { BackIcon, CheckIcon, XIcon } from './Icons.tsx'
 import { kTokens } from '../util.ts'
+import { Select } from './Select.tsx'
 
 type Server = { name: string; status: string; scope: string; tools: number; tokens?: number }
 
@@ -122,9 +123,8 @@ function AddServer({ cwd, onDone }: { cwd: string; onDone(added: boolean): void 
       <div className="two">
         <label>Name <input value={name} placeholder="sentry" autoFocus onChange={(e) => setName(e.target.value)} /></label>
         <label>Kind
-          <select value={transport} onChange={(e) => setTransport(e.target.value)}>
-            <option value="http">URL (HTTP)</option><option value="sse">URL (SSE)</option><option value="stdio">Command on this machine</option>
-          </select>
+          <Select value={transport} onChange={setTransport}
+            options={[{ value: 'http', label: 'URL (HTTP)' }, { value: 'sse', label: 'URL (SSE)' }, { value: 'stdio', label: 'Command on this machine' }]} />
         </label>
       </div>
       <label>{stdio ? 'Command' : 'URL'} <input className="mono" value={target} placeholder={stdio ? 'npx -y @modelcontextprotocol/server-github' : 'https://mcp.sentry.dev/mcp'} onChange={(e) => setTarget(e.target.value)} /></label>
@@ -132,7 +132,7 @@ function AddServer({ cwd, onDone }: { cwd: string; onDone(added: boolean): void 
         <textarea className="mono" rows={2} value={extra} placeholder={stdio ? 'GITHUB_TOKEN=…' : 'Authorization: Bearer …'} onChange={(e) => setExtra(e.target.value)} />
       </label>
       <label>Where
-        <select value={scope} onChange={(e) => setScope(e.target.value)}>{SCOPES.map((x) => <option key={x.v} value={x.v}>{x.label}</option>)}</select>
+        <Select value={scope} onChange={setScope} options={SCOPES.map((x) => ({ value: x.v, label: x.label }))} />
       </label>
       {!stdio && <p className="muted mcp-hint">If the server asks you to sign in, a Sign in link shows next to it after you add it.</p>}
       {err && <div className="notice error">{err}</div>}

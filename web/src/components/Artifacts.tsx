@@ -15,6 +15,7 @@ import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { money, usd } from '../cache.ts'
 import { sessionsOf, useArtifactMove } from './ArtifactMove.tsx'
+import { Select } from './Select.tsx'
 import { archiveMatch, type Archived, type MenuItem } from './Sidebar.tsx'
 import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
 // The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
@@ -221,11 +222,8 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
             : a.isle ? `This makes the next version of the isle ${a.isle} on Prolifica, from v${local} here. If that isle is not yours, it makes a new page with the isle as its parent.`
             : `This makes a new page on Prolifica, from v${local} here.`}</div>
           <label>Who can see it
-            <select value={vis} onChange={(e) => setVis(e.target.value as Visibility)}>
-              <option value="public">Public: listed, anyone can remix</option>
-              <option value="unlisted">Unlisted: anyone with the link</option>
-              <option value="private">Private: only you</option>
-            </select>
+            <Select<Visibility> value={vis} onChange={setVis} options={[{ value: 'public', label: 'Public: listed, anyone can remix' },
+              { value: 'unlisted', label: 'Unlisted: anyone with the link' }, { value: 'private', label: 'Private: only you' }]} />
           </label>
           {vis !== 'private' && <div className="muted small">Its data goes up with it and is {vis === 'public' ? 'public' : 'visible to anyone with the link'} too.</div>}
           {(p || a.isle) && upAs == null && <label className="check"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> {p ? `Replace v${p.version}` : 'Replace its latest version'}</label>}

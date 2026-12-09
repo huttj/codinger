@@ -11,6 +11,7 @@ import { NEEDS_YOU } from '../favicon.tsx'
 import { useEscape } from '../escape.ts'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { ChevronIcon, GearIcon, PencilIcon, TrashIcon, XIcon } from './Icons.tsx'
+import { Select } from './Select.tsx'
 
 // The sessions in a workspace that wait on you, as the tab's icon counts them: only those of the
 // machines the sidebar shows in that workspace (store.ts: machineShown).
@@ -294,9 +295,8 @@ function WorkspacesDialog({ onClose }: { onClose(): void }) {
                   <div className="ws-remove">
                     <RemoveReach id={w.id} />
                     <span>Move its {count(w.id)} {count(w.id) === 1 ? 'session' : 'sessions'}, groups and artifacts to</span>
-                    <select value={out.to} data-pid="workspace-remove-to" onChange={(e) => setRemoving({ ...out, to: e.target.value })}>
-                      {list.filter((x) => x.id !== w.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                    </select>
+                    <Select value={out.to} pid="workspace-remove-to" label="Workspace" onChange={(to) => setRemoving({ ...out, to })}
+                      options={list.filter((x) => x.id !== w.id).map((x) => ({ value: x.id, label: x.name }))} />
                     <span className="grow" />
                     <button type="button" onClick={() => setRemoving(null)}>Cancel</button>
                     <button type="button" className="danger" onClick={() => { setRemoving(null); save(list.filter((x) => x.id !== w.id), { [w.id]: out.to }) }}>Remove</button>

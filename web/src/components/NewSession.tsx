@@ -12,6 +12,7 @@ import { WorkspaceField } from './Workspaces.tsx'
 import { FAMILIES, modelLabel, parseModel, VERSIONS } from '../../../shared/models.ts'
 import { effortLabel, PROVIDER_NAMES, type ModelFamily, type ModelVersion, type ProviderId, type ProviderInfo } from '../../../shared/providers.ts'
 import { AgentLogo } from './AgentLogos.tsx'
+import { Select } from './Select.tsx'
 
 // machine: where it runs; the current session's by default.
 // title and prompt: filled in already (a link from another app, url.ts).
@@ -162,9 +163,8 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
         <h2>New session</h2>
         {machineList().length > 1 && (
           <label>Machine
-            <select value={machine} onChange={(e) => { setMachine(e.target.value); setCwd(''); setParentId(''); setMcp(null); setImages([]) }}>
-              {machineList().map((m) => <option key={m.name} value={m.name}>{m.name === LOCAL ? `This machine${state.self ? ` (${state.self})` : ''}` : m.name}</option>)}
-            </select>
+            <Select value={machine} onChange={(v) => { setMachine(v); setCwd(''); setParentId(''); setMcp(null); setImages([]) }}
+              options={machineList().map((m) => ({ value: m.name, label: m.name === LOCAL ? `This machine${state.self ? ` (${state.self})` : ''}` : m.name }))} />
           </label>
         )}
         {/* With a folder given (the + on a project), start in the first message: focus on the folder would open its menu. */}
@@ -200,29 +200,22 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
           {/* The same three menus for every agent: model, version, thinking. */}
           <div className={fam && versionsOf(fam).length > 1 ? 'two three' : 'two'}>
             <label>Model
-              <select value={family} data-pid="new-session-model" onChange={(e) => { setFamily(e.target.value); setVersion(''); setEffort('') }}>
-                <option value="">Default{defaultLabel ? ` (${defaultLabel})` : ''}</option>
-                {families.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-              </select>
+              <Select value={family} pid="new-session-model" onChange={(v) => { setFamily(v); setVersion(''); setEffort('') }}
+                options={[{ value: '', label: `Default${defaultLabel ? ` (${defaultLabel})` : ''}` }, ...families.map((f) => ({ value: f.id, label: f.label }))]} />
             </label>
             {fam && versionsOf(fam).length > 1 && <label>Version
-              <select value={version} data-pid="new-session-version" onChange={(e) => { setVersion(e.target.value); setEffort('') }}>
-                <option value="">Latest{latestLabel ? ` (${latestLabel})` : ''}</option>
-                {versionsOf(fam).map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
-              </select>
+              <Select value={version} pid="new-session-version" onChange={(v) => { setVersion(v); setEffort('') }}
+                options={[{ value: '', label: `Latest${latestLabel ? ` (${latestLabel})` : ''}` }, ...versionsOf(fam).map((v) => ({ value: v.id, label: v.label }))]} />
             </label>}
             {efforts.length > 0 && <label>Thinking
-              <select value={effort} data-pid="new-session-effort" onChange={(e) => setEffort(e.target.value)}>
-                <option value="">Default{defaultEffort ? ` (${effortLabel(defaultEffort)})` : ''}</option>
-                {efforts.map((x) => <option key={x} value={x}>{effortLabel(x)}</option>)}
-              </select>
+              <Select value={effort} pid="new-session-effort" onChange={setEffort}
+                options={[{ value: '', label: `Default${defaultEffort ? ` (${effortLabel(defaultEffort)})` : ''}` }, ...efforts.map((x) => ({ value: x, label: effortLabel(x) }))]} />
             </label>}
           </div>
           <div className="two">
             <label>Permissions
-              <select value={mode} onChange={(e) => setMode(e.target.value as PermissionMode)}>
-                <option value="auto">Auto mode</option><option value="default">Ask before tools</option><option value="acceptEdits">Auto-accept edits</option><option value="plan">Plan only</option><option value="bypassPermissions">Bypass permissions</option>
-              </select>
+              <Select<PermissionMode> value={mode} onChange={setMode} options={[{ value: 'auto', label: 'Auto mode' }, { value: 'default', label: 'Ask before tools' },
+                { value: 'acceptEdits', label: 'Auto-accept edits' }, { value: 'plan', label: 'Plan only' }, { value: 'bypassPermissions', label: 'Bypass permissions' }]} />
             </label>
           </div>
           {claude && <>

@@ -19,6 +19,7 @@ import { api, changed, currentMachine, localId, machineOf, state, useStore, wsOf
 import { ChartHead, LineChart, MeasurePick, OTHER, SLOTS, dollars, useMeasure, useView, type Line, type Measure, type Totals, util } from './CostChart.tsx'
 import { cents, daysAgo, daysIn as dayList, fmtDay, money, today } from '../../../shared/costs.ts'
 import { addTok, noTok, tokIn, type Ledger, type Tok, type UsageConv, type UsageReply } from '../../../shared/usage.ts'
+import { Select } from './Select.tsx'
 
 type Span = '7' | '30' | 'month' | 'last-month' | 'all'
 const SPANS: [Span, string][] = [['7', 'the last 7 days'], ['30', 'the last 30 days'], ['month', 'this month'], ['last-month', 'last month'], ['all', 'all time']]
@@ -184,17 +185,11 @@ export function UsageAudit({ price, weekCeil, ws = 'all' }: { price: number | nu
       <ChartHead title="Where the work went" view={view} set={setView} />
       <label className="settings-check">
         API work in
-        <select value={span} onChange={(e) => setSpan(e.target.value as Span)}>{SPANS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <Select value={span} onChange={setSpan} options={SPANS.map(([k, l]) => ({ value: k, label: l }))} />
         by
-        <select value={by} onChange={(e) => { setBy(e.target.value as By); setOpen(null) }}>
-          <option value="worked">the project it worked on</option>
-          <option value="ran">the folder the conversation ran in</option>
-        </select>
+        <Select<By> value={by} onChange={(v) => { setBy(v); setOpen(null) }} options={[{ value: 'worked', label: 'the project it worked on' }, { value: 'ran', label: 'the folder the conversation ran in' }]} />
         {u.others.length > 0 && <>on
-          <select value={on} onChange={(e) => { setOn(e.target.value); setOpen(null) }}>
-            <option value="all">all machines</option>
-            {all.map((l) => <option key={l.machine} value={l.machine}>{l === u ? 'this machine' : l.label ?? l.machine}</option>)}
-          </select>
+          <Select value={on} onChange={(v) => { setOn(v); setOpen(null) }} options={[{ value: 'all', label: 'all machines' }, ...all.map((l) => ({ value: l.machine, label: l === u ? 'this machine' : l.label ?? l.machine }))]} />
         </>}
       </label>
       {(etc != null || itc != null) && total > 0 && <p className="cost-line">
