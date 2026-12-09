@@ -151,7 +151,18 @@ export const reviewTextOf = (sec: Section): string =>
   paragraphs(bodyOf(sec).split('\n').filter((l) => { const p = PATH_LINE.exec(l)?.[1]; return !(p && isPath(p)) }).join('\n').replace(/^\s+|\s+$/g, ''))
 
 // The <review> sections of a message, in order.
+// The result for each text is kept, as walkItems does: web/src/review.ts groupsOf asks for every
+// message of a transcript each time the events change. Callers must not change the result.
+const reviewed = new Map<string, { title: string; text: string; files: string[] }[]>()
 export function reviewsOf(text: string): { title: string; text: string; files: string[] }[] {
+  const hit = reviewed.get(text)
+  if (hit) return hit
+  const out = parseReviews(text)
+  if (reviewed.size >= 4000) reviewed.delete(reviewed.keys().next().value!)
+  reviewed.set(text, out)
+  return out
+}
+function parseReviews(text: string): { title: string; text: string; files: string[] }[] {
   const out: { title: string; text: string; files: string[] }[] = []
   const walk = (segs: Segment[]) => { for (const s of segs) if (!('text' in s)) { if (s.kind === 'review') out.push({ title: s.title, text: reviewTextOf(s), files: reviewFilesOf(s) }); else walk(s.body) } }
   walk(segmentsOf(text))

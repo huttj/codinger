@@ -40,7 +40,22 @@ export const resolve = (p: string, cwd: string) => p.startsWith('/') || /^[A-Za-
 
 // The groups, newest first. busy: the agent still works on the last turn. The files of a turn that
 // a <review> tag in it names are in that group, not in the turn's.
+// The result is kept for each list of events (the store makes a new list when the events change):
+// a call parses every message of the transcript, and the items of a session call it for each review
+// at each render (items.ts noChangesLeft, replacedBy, reviewDone). With a long transcript and a
+// working agent, that kept a tab at 100% of a CPU core. Callers must not change the result.
+const grouped = new WeakMap<Event[], Map<string, Group[]>>()
 export function groupsOf(sid: string, cwd: string, busy: boolean): Group[] {
+  const events = state.events[sid]
+  if (!events) return buildGroups(sid, cwd, busy)
+  let byArgs = grouped.get(events)
+  if (!byArgs) grouped.set(events, byArgs = new Map())
+  const key = `${cwd}\n${busy}\n${state.home}`
+  let hit = byArgs.get(key)
+  if (!hit) byArgs.set(key, hit = buildGroups(sid, cwd, busy))
+  return hit
+}
+function buildGroups(sid: string, cwd: string, busy: boolean): Group[] {
   const out: Group[] = []
   let cur: Group = { key: '0', label: 'Start of the session', ts: 0, files: [], live: false }
   let asked: Group[] = []
