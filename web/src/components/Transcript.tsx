@@ -148,7 +148,7 @@ export function Transcript({ sid }: { sid: string }) {
       const flat = (t: string) => t.replace(/\s+/g, ' ').trim()
       const text = flat(raw)
       let whole: HTMLElement | null = null
-      for (const b of el.querySelectorAll<HTMLElement>('li, [data-block]')) {
+      for (const b of el.querySelectorAll<HTMLElement>('li, tr, [data-block]')) {
         if (!r.intersectsNode(b) || b.closest('.run-card, details:not([open])') || (b.closest('.ask-card') && !b.closest('.ask-q')) || (flat(b.innerText) !== text && flat(b.textContent ?? '') !== text)) continue
         if (!whole || b.getBoundingClientRect().height < whole.getBoundingClientRect().height) whole = b
       }
@@ -874,7 +874,7 @@ function SentReview({ p, sid }: { p: Extract<Part, { kind: 'review' }>; sid?: st
     ) : (
       <div key={i} className={`sent-line ${c.verdict}`}>
         <button className="link mono" onClick={() => open(c.path, c.old ? undefined : c.line)}>{baseName(c.rel)}:{c.line}{c.end > c.line ? `–${c.end}` : ''}</button>
-        <span className={`rv-word ${c.verdict}`}>{c.verdict}</span>
+        {c.verdict !== 'unsure' && <span className={`rv-word ${c.verdict}`}>{c.verdict}</span>}
         <WithPastes text={c.text} render={renderText} sid={sid} className="md sent-reply" />
       </div>
     ))}

@@ -8,7 +8,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { rangesFor, setHighlights } from '../anchoring.ts'
-import { addDraft, draftKey, draftsOf, removeDraft, state, uid, updateDraft, useKey, useStore, type ArtDraft, type NoteDraft } from '../store.ts'
+import { addDraft, draftKey, draftsOf, removeDraft, state, uid, updateDraft, useKey, useStore, type ArtDraft, type LineDraft, type NoteDraft } from '../store.ts'
 import type { Anchor, Event, ImageRef } from '../../../shared/types.ts'
 import { isReaction, topEmoji, usedEmoji } from '../emoji.ts'
 import { holdKeyboard, renderMd, visibleBox } from '../util.ts'
@@ -21,7 +21,11 @@ export const CARD_W = 272
 export const GUTTER_GAP = 20
 const GAP = 10
 
-const isEmpty = (d: NoteDraft | ArtDraft) => !d.text.trim() && !d.images.length
+// Card: a comment that the card can hold, a comment on lines of a file too (FileMargin.tsx).
+type Card = NoteDraft | ArtDraft | LineDraft
+const isEmpty = (d: Card) => !d.text.trim() && !(d.kind !== 'line' && d.images.length)
+// Where a comment is: the reactions to the same passage are the ones with the same place.
+const placeOf = (d: Card) => d.kind === 'line' ? JSON.stringify([d.path, d.line, d.end, !!d.old]) : JSON.stringify(d.anchor)
 
 const msgEl = (sid: string, msg: string) => document.querySelector<HTMLElement>(`[data-sid="${sid}"][data-msg="${msg}"]`)
 export const rangesOfNote = (sid: string, d: { anchor: NoteDraft['anchor'] }) => {
@@ -300,12 +304,12 @@ export function SentCard({ sid, n, onHover = (on) => 'anchor' in n && focusPassa
   )
 }
 
-// Also the card of a comment on an artifact (ArtifactNotes.tsx).
+// Also the card of a comment on an artifact (ArtifactNotes.tsx), and on lines of a file (FileMargin.tsx).
 // onHover: the pointer comes onto the card or leaves it (for a comment on a message, its passage darkens).
-export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) => note.kind === 'note' && focusPassage(sid, on ? note : null) }: { sid: string; note: NoteDraft | ArtDraft; onOpen(): void; onFocus(): void; onBlur(): void; onHover?(on: boolean): void }) {
+export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) => note.kind === 'note' && focusPassage(sid, on ? note : null) }: { sid: string; note: Card; onOpen(): void; onFocus(): void; onBlur(): void; onHover?(on: boolean): void }) {
   // Its newest version: the Margin does not render again while you type in it (store.ts draftsChanged).
   useKey(draftKey(sid, note.id))
-  const n = (draftsOf(sid).find((x) => x.id === note.id) as NoteDraft | ArtDraft | undefined) ?? note
+  const n = (draftsOf(sid).find((x) => x.id === note.id) as Card | undefined) ?? note
   const [focus] = useState(() => state.focus === note.id)
   const card = useRef<HTMLDivElement>(null)
   // A new card stays open even if the focus misses it, as a phone allows a focus only in a touch
@@ -317,7 +321,7 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
     const away = (e: PointerEvent) => {
       if (card.current?.contains(e.target as Node) || card.current?.contains(document.activeElement)) return
       document.removeEventListener('pointerdown', away)
-      const d = draftsOf(sid).find((x) => x.id === note.id) as NoteDraft | ArtDraft | undefined
+      const d = draftsOf(sid).find((x) => x.id === note.id) as Card | undefined
       if (d && isEmpty(d)) removeDraft(sid, note.id)
     }
     document.addEventListener('pointerdown', away)
@@ -349,9 +353,9 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
   }, [])
   const [picking, setPicking] = useState(false)
   // The passage's reactions (not sent yet), which the emoji row shows first, on.
-  const k = JSON.stringify(note.anchor)
-  const whole = (d: NoteDraft | ArtDraft) => d.kind === 'note' && !!d.whole
-  const reactions = draftsOf(sid).filter((d): d is NoteDraft | ArtDraft => d.kind === note.kind && !!d.reaction && whole(d) === whole(note) && JSON.stringify(d.anchor) === k)
+  const k = placeOf(note)
+  const whole = (d: Card) => d.kind === 'note' && !!d.whole
+  const reactions = draftsOf(sid).filter((d): d is Card => d.kind === note.kind && !!d.reaction && whole(d) === whole(note) && placeOf(d) === k)
   const on = [...new Set(reactions.map((d) => d.text.trim()))]
   // An emoji from the row is a reaction, never text in the comment: a click on one that is on takes it
   // off, any other adds it. The card stays, with the caret in it, so you can add words; left empty, it
@@ -360,7 +364,7 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
     if (on.includes(r)) for (const d of reactions) { if (d.text.trim() === r) removeDraft(sid, d.id) }
     else {
       usedEmoji(r, sid)
-      addDraft(sid, { ...note, id: uid(), text: r, images: [], reaction: true, createdAt: Date.now() })
+      addDraft(sid, note.kind === 'line' ? { ...note, id: uid(), text: r, reaction: true, createdAt: Date.now() } : { ...note, id: uid(), text: r, images: [], reaction: true, createdAt: Date.now() })
       state.focus = null
     }
     const ed = card.current?.querySelector<HTMLElement>('.ri-edit')
@@ -379,7 +383,7 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
         // Clicked away from an empty comment: it leaves no trace. (Not while a
         // file dialog has the focus, or while focus just moved within the card.)
         setTimeout(() => {
-          const d = draftsOf(sid).find((x) => x.id === note.id) as NoteDraft | ArtDraft | undefined
+          const d = draftsOf(sid).find((x) => x.id === note.id) as Card | undefined
           if (d && isEmpty(d) && document.hasFocus() && !card.current?.contains(document.activeElement)) removeDraft(sid, note.id)
         }, 200)
       }}
@@ -388,8 +392,8 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
       <RichInput
         value={n.text}
         onChange={(text) => updateDraft(sid, note.id, { text })}
-        images={n.images}
-        onImages={(images) => updateDraft(sid, note.id, { images })}
+        images={n.kind === 'line' ? [] : n.images}
+        onImages={(images) => { if (n.kind !== 'line') updateDraft(sid, note.id, { images }) }}
         placeholder="Comment"
         autoFocus={focus}
         minRows={1}

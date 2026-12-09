@@ -100,12 +100,21 @@ function linkUrls(html: string): string {
   })
 }
 
+// Lucide file-text, the icon of a document's card.
+const DOC_ICON = '<svg class="media-doc-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>'
+
 // A markdown image that is not one: a video, audio, a PDF, a page or another file an agent
 // kept (server/media.ts), or a YouTube or Vimeo address. false: a plain image.
 function mediaHtml(href: string, alt: string): string | false {
   const src = escapeHtml(href).replace(/"/g, '&quot;'), label = escapeHtml(alt).replace(/"/g, '&quot;')
   const embed = embedOf(href)
   if (embed) return `<iframe class="media-frame media-embed" src="${embed}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen aria-label="${label}"></iframe>`
+  // A markdown file (server/media.ts keeps its full path): a card that opens it as a document in the
+  // Files tab (AssistantMessage.tsx useReveal takes the click on a local link).
+  if (/^[/~]/.test(href) && /\.(md|markdown)$/i.test(href)) {
+    const name = escapeHtml(href.split('/').pop() ?? href)
+    return `<a class="media-doc" href="${src}">${DOC_ICON}<span class="media-doc-text"><span class="media-doc-title">${escapeHtml(alt || name)}</span><span class="media-doc-name">${name}</span></span></a>`
+  }
   // A local path not kept yet: while the message streams in, or no such file.
   if (!/^(https?:|data:|\/api\/)/i.test(href)) return `<span class="media-missing">${escapeHtml(alt || href)}</span>`
   switch (mediaKind(href)) {

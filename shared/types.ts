@@ -303,6 +303,8 @@ export type ServerMsg =
   | { type: 'update'; update: UpdateStatus }
   // A tracked file has a new version.
   | { type: 'file'; path: string }
+  // An agent showed a markdown file (show_file): the page opens it as a document in the Files tab.
+  | { type: 'showDoc'; sessionId: string; path: string; at: number }
   // A command run from a <run> block ended.
   | { type: 'run'; sessionId: string; token: string; code: number; tail: string }
   | { type: 'sessions'; sessions: SessionMeta[] }

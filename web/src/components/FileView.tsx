@@ -3,17 +3,18 @@
 // shows what changed: git's diff against the last commit, or, where git has none, the edits the
 // agent made in this session. Wrap (kept for every file) wraps long lines of code and changes.
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { mediaKind } from '../../../shared/media.ts'
 import type { Verdict } from '../../../shared/review.ts'
 import { highlight, langOfPath } from '../highlight.ts'
 import { renderMd } from '../util.ts'
 import { BackIcon, FolderIcon, OpenIcon } from './Icons.tsx'
-import { globalId, localId, machineOf, select, state, type LineDraft } from '../store.ts'
+import { globalId, localId, machineOf, select, type LineDraft } from '../store.ts'
 import { attribute, mineOf, othersOf, parseDiff, type Author, type Hunk, type Who } from '../authors.ts'
 import { addLine, linesOf } from '../review.ts'
-import { LineCard, VerdictButtons } from './Review.tsx'
+import { VerdictButtons } from './Review.tsx'
 import { fixLinks, MdDoc } from './MdDoc.tsx'
+import { FileNotes } from './FileNotes.tsx'
 
 const TEXT_MAX = 512 * 1024       // the first part of a long text file
 const TEXT_MORE = 4 * 1024 * 1024 // and the most that "Show more" loads (through web.codinger.app an answer is one message)
@@ -45,7 +46,8 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
   const isMd = ext === 'md' || ext === 'markdown'
   const isCsv = ext === 'csv' || ext === 'tsv'
   const [source, setSource] = useState(false)
-  const [showDiff, setShowDiff] = useState(changes)
+  // A markdown file opens as a document, even from a link to its changes; Changes shows them.
+  const [showDiff, setShowDiff] = useState(changes && !isMd)
   const [allChanges, setAllChanges] = useState(false)   // also the changes of other sessions
   const [wrap, setWrapState] = useState(() => localStorage.getItem('codinger.fileWrap') === '1')
   const setWrap = (on: boolean) => { localStorage.setItem('codinger.fileWrap', on ? '1' : '0'); setWrapState(on) }
@@ -55,7 +57,7 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
   const [binary, setBinary] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [diff, setDiff] = useState<Diff | null>(null)
-  useEffect(() => { if (changes) setShowDiff(true) }, [at])
+  useEffect(() => { if (changes && !isMd) setShowDiff(true) }, [at])
 
   const asText = kind === 'file' || (kind === 'page' && source) || (kind === 'image' && ext === 'svg' && source)
   useEffect(() => {
@@ -94,12 +96,10 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
   // Markdown shows its changes rendered too; Source shows them as lines (with comments on lines).
   const mdDiff = diffOn && isMd && !source
   const codeLike = (diffOn && !mdDiff) || (asText && !(isMd && !source) && !(isCsv && !source))
-  // Comments on lines: a click or a drag on the line numbers starts one.
-  const lines = linesOf(sid, path)
-  const focus = state.focus
+  // Comments (FileNotes.tsx): a selection starts one, and so does a click or a drag on the line numbers.
+  const lines = linesOf(sid, path).filter((d) => !d.reaction && d.quote == null)
   const notes: Notes = {
-    list: lines,
-    card: (d) => <LineCard key={d.id} sid={sid} d={d} focus={focus === d.id} />,
+    sid, path, rel, group: review?.group, list: lines,
     pick: (s) => addLine(sid, { ...s, group: review?.group, path, rel, verdict: 'unsure', text: '' }),
   }
   return (
@@ -108,11 +108,12 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
         {canBack && <button className="icon-btn" data-tip="Back to the list" onClick={onBack}><BackIcon size={14} /></button>}
         <span className="fb-path mono">{ltr(rel)}</span>
         <span className="muted fb-size">{kb(size)}</span>
-        {hasChanges && <button className={`fb-toggle${diffOn ? ' on' : ''}`} data-pid="file-changes" onClick={() => setShowDiff(!diffOn)}>Changes</button>}
+        <span className="grow" />
+        {codeLike && <button className={`fb-toggle${wrap ? ' on' : ''}`} data-pid="file-wrap" onClick={() => setWrap(!wrap)}>Wrap</button>}
+        {can && (!diffOn || isMd) && <button className={`fb-toggle${source ? ' on' : ''}`} data-pid="file-source" onClick={() => setSource(!source)}>Source</button>}
         {diffOn && gitChanged && others.size > 0 && <button className={`fb-toggle${allChanges ? ' on' : ''}`} data-pid="file-all-changes"
           data-tip={`Also changed by ${[...others].map((id) => id === 'you' ? 'you' : names.get(id)?.title ?? id).join(', ')}`} onClick={() => setAllChanges(!allChanges)}>All changes</button>}
-        {can && (!diffOn || isMd) && <button className={`fb-toggle${source ? ' on' : ''}`} data-pid="file-source" onClick={() => setSource(!source)}>Source</button>}
-        {codeLike && <button className={`fb-toggle${wrap ? ' on' : ''}`} data-pid="file-wrap" onClick={() => setWrap(!wrap)}>Wrap</button>}
+        {hasChanges && <button className={`fb-toggle${diffOn ? ' on' : ''}`} data-pid="file-changes" onClick={() => setShowDiff(!diffOn)}>Changes</button>}
         {reveal && <button className="icon-btn" data-tip="Show in Finder" onClick={reveal}><FolderIcon size={13} /></button>}
         <a className="icon-btn" href={tabUrl} target="_blank" rel="noreferrer" data-tip="Open in a new tab"><OpenIcon size={13} /></a>
       </div>
@@ -125,9 +126,8 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
         </div>
       )}
       <div className="fb-content">
-        {codeLike && review && !lines.length && <div className="fb-note muted rv-hint">To comment on lines, click or drag their numbers.</div>}
         {diffOn && gitChanged && !shownHunks.length && <div className="fb-note muted">This session did not change this file. Other sessions did: use All changes to see them.</div>}
-        {mdDiff ? <MarkdownChanges chunks={gitChanged ? diffChunks(shownHunks) : editChunks(edits)} edits={!gitChanged} url={url} dir={dirName(path)} onLink={onLink} />
+        {mdDiff ? <MarkdownChanges chunks={gitChanged ? diffChunks(shownHunks) : editChunks(edits)} edits={!gitChanged} url={url} dir={dirName(path)} onLink={onLink} notes={notes} />
           : diffOn ? (gitChanged ? <DiffLines hunks={shownHunks} me={me} all={allChanges} names={names} lang={ext} wrap={wrap} notes={notes}
             link={(id) => id === 'you' || id === me ? undefined : globalId(machineOf(sid), id)} /> : <EditLines edits={edits} lang={ext} wrap={wrap} />)
           : err ? <div className="fb-note error-text">{err}</div>
@@ -171,29 +171,24 @@ const lang = (text: string, l: string) => text.length > HIGHLIGHT_MAX ? undefine
 // a comment names (old: a line the change removed, by its number before); text: its code.
 // session: a session's name on the row links to that session.
 type Row = { cls?: string; nums: (number | string)[]; html: string; ln?: number; old?: boolean; text?: string; session?: string }
-// Comments on lines: each shows below the last of its lines; pick: you chose lines for a new one.
+// Comments on lines: cards beside the code, as in the chat (FileMargin.tsx); sent: the ones that went
+// to the agent; pick: you chose lines for a new one.
 type Pick = { line: number; end: number; old?: boolean; code: string }
-type Notes = { list: LineDraft[]; card(d: LineDraft): React.ReactNode; pick(s: Pick): void }
+type Notes = { sid: string; path: string; rel: string; group?: string; list: LineDraft[]; pick(s: Pick): void }
 
 function Rows({ rows, wrap, mark, at, notes }: { rows: Row[]; wrap: boolean; mark?: number; at?: number; notes?: Notes }) {
   const el = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { el.current?.querySelector('.fb-ln.mark')?.scrollIntoView({ block: 'center' }) }, [mark, at])
   const cols = rows[0]?.nums.length ?? 1
   const width = Math.max(2, ...rows.map((r) => Math.max(...r.nums.map((n) => String(n).length))))
-  // The rows of each comment, and the row it shows after (-1: its lines are not on view, so at the top).
+  // The rows of each comment, marked.
+  const on = (r: Row, d: { line: number; end: number; old?: boolean }) => r.ln != null && !!r.old === !!d.old && r.ln >= d.line && r.ln <= d.end
   const sel = new Set<number>()
-  const after = new Map<number, LineDraft[]>()
-  for (const d of notes?.list ?? []) {
-    let last = -1
-    rows.forEach((r, i) => { if (r.ln != null && !!r.old === !!d.old && r.ln >= d.line && r.ln <= d.end) { sel.add(i); last = i } })
-    after.set(last, [...after.get(last) ?? [], d])
-  }
-  const html = rows.map((r, i) => `<div class="fb-ln${r.cls ? ` ${r.cls}` : ''}${mark === i + 1 ? ' mark' : ''}${sel.has(i) ? ' sel' : ''}${notes && r.ln != null ? ' pickable' : ''}" data-i="${i}"${r.session ? ` data-session="${r.session}"` : ''}>${r.nums.map((n) => `<span class="fb-n">${n}</span>`).join('')}<span class="fb-c">${r.html || ' '}</span></div>`)
-  const cuts = [...after.keys()].filter((i) => i >= 0).sort((a, b) => a - b)
-  const segs: [number, number][] = []
-  let from = 0
-  for (const c of cuts) { segs.push([from, c + 1]); from = c + 1 }
-  segs.push([from, rows.length])
+  for (const d of notes?.list ?? []) rows.forEach((r, i) => { if (on(r, d)) sel.add(i) })
+  // The cards' column: what shows of the code (the file's scroll box).
+  const col = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => { col.current = el.current?.closest<HTMLElement>('.fb-content') ?? null })
+  const html = rows.map((r, i) => `<div class="fb-ln${r.cls ? ` ${r.cls}` : ''}${mark === i + 1 ? ' mark' : ''}${sel.has(i) ? ' picked' : ''}${notes && r.ln != null ? ' pickable' : ''}" data-i="${i}"${r.ln != null ? ` data-line="${r.ln}" data-end="${r.ln}"${r.old ? ' data-old="1"' : ''}` : ''}${r.session ? ` data-session="${r.session}"` : ''}>${r.nums.map((n) => `<span class="fb-n">${n}</span>`).join('')}<span class="fb-c">${r.html || ' '}</span></div>`)
 
   // A press on a line number chooses that line; a drag, the lines between; Shift, from the last one chosen.
   const anchor = useRef<number | null>(null)
@@ -232,13 +227,8 @@ function Rows({ rows, wrap, mark, at, notes }: { rows: Row[]; wrap: boolean; mar
   return (
     <div ref={el} className={`fb-code hljs${wrap ? ' wrap' : ''}${notes ? ' notes' : ''}`} style={{ '--fb-nw': `${width + 1}ch`, '--fb-cols': cols } as React.CSSProperties} onPointerDown={down}
       onClick={(e) => { const s = (e.target as HTMLElement).closest<HTMLElement>('[data-session]')?.dataset.session; if (s) select(s) }}>
-      {after.get(-1)?.map((d) => notes!.card(d))}
-      {segs.map(([a, b]) => (
-        <Fragment key={a}>
-          <div dangerouslySetInnerHTML={{ __html: html.slice(a, b).join('') }} />
-          {after.get(b - 1)?.map((d) => notes!.card(d))}
-        </Fragment>
-      ))}
+      <div dangerouslySetInnerHTML={{ __html: html.join('') }} />
+      {notes && <FileNotes sid={notes.sid} path={notes.path} rel={notes.rel} group={notes.group} root={el} box={el} column={col} unit=".fb-ln[data-line]" gutter={false} deps={html.join('').length} />}
     </div>
   )
 }
@@ -308,12 +298,13 @@ function EditLines({ edits, lang: l, wrap }: { edits: Edit[]; lang: string; wrap
 
 // The changes of a markdown file as runs of lines of one kind (unchanged, removed, added), each run
 // rendered on its own; a gap between hunks of the diff ends a run too.
-type Chunk = { cls: '' | 'add' | 'del' | 'gap'; text: string }
-function chunked(lines: { cls: Chunk['cls']; text: string }[]): Chunk[] {
+// line to end: its lines in the file (a removed run: by their numbers before the change), for comments.
+type Chunk = { cls: '' | 'add' | 'del' | 'gap'; text: string; line?: number; end?: number }
+function chunked(lines: Chunk[]): Chunk[] {
   const out: Chunk[] = []
   for (const x of lines) {
     const last = out.at(-1)
-    if (last && last.cls === x.cls && x.cls !== 'gap') last.text += '\n' + x.text
+    if (last && last.cls === x.cls && x.cls !== 'gap') { last.text += '\n' + x.text; last.end = x.end }
     else out.push({ ...x })
   }
   return out
@@ -321,7 +312,7 @@ function chunked(lines: { cls: Chunk['cls']; text: string }[]): Chunk[] {
 function diffChunks(hunks: Hunk[]): Chunk[] {
   return chunked(hunks.flatMap((h, i) => [
     ...(i ? [{ cls: 'gap' as const, text: '' }] : []),
-    ...h.rows.map((r) => ({ cls: r.kind === 'ctx' ? '' as const : r.kind, text: r.text })),
+    ...h.rows.map((r) => { const n = r.kind === 'del' ? r.o : r.n; return { cls: r.kind === 'ctx' ? '' as const : r.kind, text: r.text, line: n, end: n } }),
   ]))
 }
 function editChunks(edits: Edit[]): Chunk[] {
@@ -332,12 +323,19 @@ function editChunks(edits: Edit[]): Chunk[] {
   ])
 }
 
-function MarkdownChanges({ chunks, edits, url, dir, onLink }: { chunks: Chunk[]; edits: boolean; url(p: string): string; dir: string; onLink(href: string): void }) {
+// Comments and reactions on a run of the changes go by its lines (FileNotes.tsx); the agent's edits have no lines.
+function MarkdownChanges({ chunks, edits, url, dir, onLink, notes }: { chunks: Chunk[]; edits: boolean; url(p: string): string; dir: string; onLink(href: string): void; notes: Notes }) {
+  const el = useRef<HTMLDivElement>(null)
+  const col = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => { col.current = el.current?.closest<HTMLElement>('.fb-content') ?? null })
   return (
-    <div className="fb-mdiff">
+    <div ref={el} className="fb-mdiff">
       {edits && <div className="fb-note muted">Git shows no changes to this file, so these are the agent's edits in this session.</div>}
       {chunks.map((c, i) => c.cls === 'gap' ? <div key={i} className="fb-mgap" />
-        : <div key={i} className={`fb-mchunk ${c.cls}`}><Markdown text={c.text} url={url} dir={dir} onLink={onLink} /></div>)}
+        : <div key={i} className={`fb-mchunk ${c.cls}`} {...c.line != null ? { 'data-line': c.line, 'data-end': c.end, ...(c.cls === 'del' ? { 'data-old': '1' } : {}) } : {}}>
+          <Markdown text={c.text} url={url} dir={dir} onLink={onLink} />
+        </div>)}
+      {!edits && <FileNotes sid={notes.sid} path={notes.path} rel={notes.rel} group={notes.group} root={el} box={el} column={col} unit=".fb-mchunk[data-line]" gutter={false} deps={chunks} />}
     </div>
   )
 }

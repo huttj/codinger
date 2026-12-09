@@ -61,7 +61,7 @@ import { claudeVersion, customLogos, knownProviders, providers, removeLogos } fr
 import { isProvider, LIVE_EFFORT, providerOf, PROVIDER_NAMES, type ProviderId } from '../shared/providers.ts'
 import { mergeVersions } from '../shared/models.ts'
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
-import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
+import { MEDIA_MAX, MEDIA_PART, isDocPath, keepMedia, mediaFile } from './media.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, touchedBy, uncommitted } from './files.ts'
 import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
@@ -1076,6 +1076,12 @@ function fileTool(id: string): Tool {
       let st: fs.Stats
       try { st = await fs.promises.stat(file) } catch { return `There is no file ${file}.` }
       if (!st.isFile()) return `${file} is not a file.`
+      // A markdown file is not copied: the page opens the file itself as a document in the Files tab,
+      // where the user can comment on it (web/src/components/MdDoc.tsx).
+      if (isDocPath(file)) {
+        broadcast({ type: 'showDoc', sessionId: id, path: file, at: Date.now() })
+        return `Shown to the user as a document in the Files tab: ${file}. To show it in a message too, write ![title](${file}) on a line of its own: the message shows a card that opens it.\ndoc: ${file}`
+      }
       if (st.size > MEDIA_MAX) return `${file} is ${Math.round(st.size / 1048576)} MB: the limit is ${MEDIA_MAX / 1048576} MB. Make a smaller copy and show that.`
       const url = keepMedia(file, st)
       await mediaFile(url)

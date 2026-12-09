@@ -661,6 +661,13 @@ function onServer(m: ServerMsg, machine: string) {
     // Artifacts run on this page's own machine (on the web, the first one).
     case 'artifacts': if (looks) { state.artifacts = m.artifacts; state.artifactsPort = m.port; state.artifactsDir = m.dir ?? ''; state.prolifica = m.prolifica }; break
     case 'preview': state.preview = { ...state.preview, [g(m.sessionId)]: { target: m.target, at: m.at } }; break
+    // An agent showed a markdown file: it opens as a document in the Files tab, in the large space.
+    case 'showDoc': {
+      const sid = g(m.sessionId)
+      setPanelLarge(sid, 'files')
+      state.fileOpen = { ...state.fileOpen, [sid]: { path: m.path, changes: false, at: m.at } }
+      break
+    }
     case 'auth': M.auth = m.auth; break
     case 'stale': M.stale = m.stale; M.staleAt = m.staleAt; break
     case 'update': M.update = m.update; break

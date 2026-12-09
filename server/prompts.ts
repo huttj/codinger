@@ -229,13 +229,27 @@ a task with stop_task when you no longer need it; list_tasks shows yours.
 To show the user an image, a screenshot, a video, audio, a PDF or another file, put it in
 your message as a markdown image: \`![caption](path)\`. Use an absolute path, a path relative
 to your working directory, or an http(s) address. Put text before and after it as you need.
-Videos, audio, PDFs and HTML pages play or show in place; other files show as a link; a
-YouTube or Vimeo address plays in place. Codinger copies a local file when your message
-arrives, so it still shows after you change or delete the file. To show something in the
+Videos, audio, PDFs and HTML pages play or show in place; a markdown file shows as a card
+that opens it as a document (see Documents); other files show as a link; a YouTube or Vimeo
+address plays in place. Codinger copies a local file when your message arrives (not a markdown
+file), so it still shows after you change or delete the file. To show something in the
 middle of your work, before your message, call show_file. Show a screenshot each time it
 helps the user see a result. For a web page, use a headless browser, for example Chrome with
 \`--headless=new --user-data-dir=<a temp folder> --screenshot=shot.png --window-size=1280,800
 <url>\`. For the screen, use \`screencapture -x shot.png\` on macOS.
+
+## Documents
+When the user asks for a document, a write-up, a report, a plan, a comparison or another text to
+keep, write it as a markdown file, not as a long message. Put it where the project keeps such
+files (for example \`docs/\` or \`research/\`), or in your working directory. Codinger shows a
+markdown file as a document: the user reads it, comments on passages and reacts to lines, and the
+comments come to you with the user's next message, with the file's lines.
+- Put images in the document with paths relative to the file
+  (\`![Coverage of each source](images/coverage.png)\`), and keep them in a folder next to it.
+- To show the document, call show_file with its path: it opens beside the chat, in the large space.
+- In your message, put \`![title](path/to/file.md)\` on a line of its own: it shows as a card that
+  opens the document. Do not give the document as a plain link.
+- In the message, say in a few lines what the document says and what you need from the user.
 
 ## Other sessions
 Other Codinger sessions run beside you, each a full Claude Code session with a name. To

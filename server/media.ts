@@ -50,6 +50,17 @@ export function keepPath(p: string, cwd: string): string | null {
 
 const IMAGE = /!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))((?:\s+"[^"\n]*")?\s*)\)/g
 
+// A markdown file: shown as itself (a document the user opens and comments on), never as a copy.
+export const isDocPath = (p: string) => /\.(md|markdown)$/i.test(p)
+// The full path of a markdown file that p names, or null.
+function docPath(p: string, cwd: string): string | null {
+  if (/^[a-z][\w+.-]*:/i.test(p) || p.startsWith('/api/') || p.startsWith('#')) return null
+  let file = p
+  try { file = decodeURI(p) } catch { /* as written */ }
+  file = path.resolve(cwd, expandHome(file))
+  try { return isDocPath(file) && fs.statSync(file).isFile() ? file : null } catch { return null }
+}
+
 // An agent's message with its markdown images of local files (`![caption](shot.png)`)
 // pointed at kept copies, and ![caption](artifact:<name>) given its version now.
 // Code blocks and inline code stay as written.
@@ -63,6 +74,9 @@ export function keepMediaIn(text: string, cwd: string): string {
       const art = /^artifact:([\w.-]+)$/.exec(angled ?? bare ?? '')
       const v = art && artifactVersion(art[1])
       if (v) return `![${alt}](artifact:${art[1]}@${v}${title})`
+      // A markdown file: its full path, for a card that opens it (web/src/util.ts mediaHtml).
+      const doc = docPath(angled ?? bare ?? '', cwd)
+      if (doc) return `![${alt}](${/\s/.test(doc) ? `<${doc}>` : doc}${title})`
       const url = keepPath(angled ?? bare ?? '', cwd)
       return url ? `![${alt}](${url}${title})` : m
     })).join('')

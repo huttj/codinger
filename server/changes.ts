@@ -129,12 +129,14 @@ async function look(cwd: string, sid: string, started: number, until = Infinity,
     let s: fs.Stats
     try { s = fs.statSync(p) } catch { continue }
     if (!s.isFile() || s.mtimeMs >= until) continue
-    // The session's list of the files it changed (server/touched.ts), which a commit does not clear.
-    if (sid !== 'you' && s.mtimeMs >= started - 100) touch(sid, p, 'wrote', s.mtimeMs)
-    if (s.size > MAX) continue
     const key = `${s.mtimeMs}:${s.size}`
     if (seen.get(p) === key) continue
     seen.set(p, key)
+    // The session's list of the files it changed (server/touched.ts), which a commit does not clear. Only
+    // a change that no look saw before: another session's edit that ended first (while a long shell
+    // command of this one ran) is that session's.
+    if (sid !== 'you' && s.mtimeMs >= started - 100) touch(sid, p, 'wrote', s.mtimeMs)
+    if (s.size > MAX) continue
     const text = fs.readFileSync(p, 'utf8')
     const vs = versions(p)
     if (vs.at(-1)?.text === text) continue

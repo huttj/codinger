@@ -88,3 +88,7 @@ export const LaptopIcon = (p: P & { os: string }) => <Svg {...p}><rect x="2.5" y
 export const DesktopIcon = (p: P & { os: string }) => <Svg {...p}><rect x="1.5" y="1.5" width="13" height="9.5" rx="1" /><path d="M8 11v2.5M5 14h6" /><Logo os={p.os} x={8} y={6.25} size={6.4} /></Svg>
 // The panel and the conversation change places (SidePanel.tsx).
 export const SwapIcon = (p: P) => <Svg {...p}><path d="M5.5 2.5L3 5l2.5 2.5M3 5h10M10.5 8.5L13 11l-2.5 2.5M13 11H3" /></Svg>
+// Lucide folder-tree: the lists of files shown under their folders (FileBrowser.tsx FolderTree).
+export const FolderTreeIcon = ({ size = 14, className }: P) => (
+  <svg className={`icon${className ? ' ' + className : ''}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z" /><path d="M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z" /><path d="M3 5a2 2 0 0 0 2 2h3" /><path d="M3 3v13a2 2 0 0 0 2 2h3" /></svg>
+)

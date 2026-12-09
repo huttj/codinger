@@ -133,12 +133,6 @@ export function addLine(sid: string, c: Omit<LineDraft, 'id' | 'kind' | 'created
   addDraft(sid, { id: uid(), kind: 'line', createdAt: Date.now(), ...c })
 }
 
-export function updateLine(sid: string, id: string, patch: Partial<Pick<LineDraft, 'text' | 'verdict'>>) {
-  const before = draftsOf(sid)
-  state.drafts[sid] = draftsOf(sid).map((d) => d.id === id && d.kind === 'line' ? { ...d, ...patch, ...(patch.text != null ? { editedAt: Date.now() } : {}) } : d)
-  draftsChanged(sid, before)
-}
-
 // The files of each session's folder with changes git has not committed (relative to the folder when
 // they are in it); null: no git repository, or not known yet. Asked again 1.5 s after the agent did
 // more, and when it is older than 15 s (a commit you made yourself).

@@ -507,6 +507,14 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .fb-more { display: block; padding: 2px 4px 2px 22px; font-size: calc(12px * var(--fs, 1)); }
 .fb-row > svg { flex: none; }
 .fb-row > svg:not(.fb-icon) { opacity: .6; }
+/* The icon of a file sits level with the middle of the letters, which is a little under the middle of the line. */
+.fb-row > .fb-icon { position: relative; top: 1px; }
+/* A folder in the folder view of a list (FileBrowser.tsx FolderTree): not a button. */
+.fb-row.fb-folder { cursor: default; color: var(--muted); }
+.fb-row.fb-folder:hover { background: none; }
+.fb-searchrow { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 10px 6px; }
+.fb-searchrow > .fb-search { flex: 1; width: auto; min-width: 0; margin: 0; }
+.fb-searchrow > .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
 .fb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; max-width: 100%; }
 .fb-dir { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; flex: 1; min-width: 0; font-size: calc(11.5px * var(--fs, 1)); }
 .fb-chev { flex: none; width: 10px; display: inline-flex; color: var(--muted); transition: transform .12s; }
@@ -516,8 +524,9 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .fb-view { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 /* As high as the search box beside it (28px), so the file name lines up with it. */
 .fb-bar { display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 10px 6px; flex: none; }
-.fb-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-size: calc(12px * var(--fs, 1)); }
-.fb-size { font-size: calc(11.5px * var(--fs, 1)); flex: none; margin-right: 4px; }
+.fb-path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-size: calc(12px * var(--fs, 1)); }
+.fb-size { font-size: calc(11.5px * var(--fs, 1)); flex: none; margin-left: 4px; }
+.fb-bar > .grow { flex: 1; }
 .fb-toggle { flex: none; border: none; background: color-mix(in srgb, var(--text) 6%, var(--panel)); color: var(--muted); border-radius: 5px; padding: 1px 7px; font-size: calc(11.5px * var(--fs, 1)); cursor: pointer; }
 .fb-toggle:hover { color: var(--text); }
 .fb-toggle.on { color: var(--text); background: color-mix(in srgb, var(--text) 14%, var(--panel)); }
@@ -562,7 +571,8 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .fb-md img { max-width: 100%; }
 /* A markdown file as a document (MdDoc.tsx): a column that is easy to read, the gutter of reactions at
    its left, and the outline of its headings at the right when there is room. */
-.fb-doc-wrap { display: flex; justify-content: center; gap: 28px; padding: 20px 8px 48px 44px; }
+.fb-doc-wrap { position: relative; display: flex; justify-content: center; gap: 28px; padding: 20px 8px 48px 44px; }
+.fb-doc-main { display: flex; gap: 28px; flex: 0 1 auto; min-width: 0; }
 .md.fb-doc { position: relative; flex: 0 1 46rem; min-width: 0; font-size: calc(15px * var(--fs, 1)); line-height: 1.68; color: var(--text); }
 .md.fb-doc .fb-blk > :first-child { margin-top: 0; }
 .md.fb-doc .fb-blk + .fb-blk { margin-top: .9em; }
@@ -588,12 +598,15 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .md.fb-doc li > input[type="checkbox"] { margin: 0 .45em 0 0; vertical-align: -.1em; accent-color: var(--accent); }
 .md.fb-doc .fb-blk.flash { animation: fb-flash 1.6s ease-out; border-radius: 6px; }
 @keyframes fb-flash { from { background: var(--hl-draft); } to { background: transparent; } }
-.md.fb-doc .rv-card { margin: 10px 0; width: 100%; }
-.md.fb-doc .rv-card.doc { background: color-mix(in srgb, var(--hl-draft) 40%, var(--card)); }
 .fb-front { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0 0 1.4em; padding: 10px 14px; border-radius: 8px; background: var(--card); font-size: .82em; line-height: 1.5; }
 .fb-front dt { color: var(--muted); }
 .fb-front dd { margin: 0; overflow-wrap: anywhere; }
 .fb-gutter { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+/* The cards of comments on a file (FileMargin.tsx) are the chat's: its font, not the code's. */
+.fb-margin { z-index: 4; font-family: var(--font); font-size: calc(14px * var(--fs, 1)); line-height: 1.5; white-space: normal; }
+.fb-code.notes { position: relative; padding-left: 28px; }
+/* Room at the left for the gutter of reactions (FileNotes.tsx). */
+.fb-mdiff { position: relative; padding-left: 34px; }
 .fb-outline { display: none; flex: none; width: 180px; align-self: flex-start; position: sticky; top: 20px; max-height: calc(100vh - 140px); overflow-y: auto; font-size: calc(12.5px * var(--fs, 1)); line-height: 1.35; }
 .fb-outline a { display: block; padding: 3px 8px; border-radius: 5px; color: var(--muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb-outline a:hover { color: var(--text); background: var(--card); }
@@ -637,6 +650,10 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .rv-meta { flex: none; font-size: calc(11.5px * var(--fs, 1)); }
 .rv-file { padding-left: 19px; }
 .rv-file .fb-dir { flex: 1; }
+/* A long name gets cut, so the buttons stay in the row. */
+.rv-file .fb-name { flex: 1 1 auto; min-width: 0; }
+/* With its folder after it, the name does not grow, so the folder starts right after the name. */
+.rv-file .fb-name:has(+ .fb-dir) { flex-grow: 0; }
 .rv-btns { flex: none; display: inline-flex; gap: 2px; }
 /* In a row of a file the small buttons are as high as the row. */
 .rv-file .rv-btns { align-self: stretch; margin: -1px 0; }
@@ -686,6 +703,9 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .rv-decide { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px 4px 2px; }
 /* The note box is above the buttons, which are at the right under it. */
 .rv-decide > .rv-btns { align-self: flex-end; }
+/* In the narrow list, Reject and Approve share the width. */
+.rv .rv-decide > .rv-btns.big { align-self: stretch; }
+.rv .rv-decide > .rv-btns.big .rv-btn { flex: 1 1 0; min-width: 0; justify-content: center; padding: 5px 8px; }
 .rv-group.asked .rv-decide { padding-left: 19px; }
 .rv-sent { font-size: calc(11.5px * var(--fs, 1)); }
 .rv-next { font-size: calc(12px * var(--fs, 1)); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -693,8 +713,8 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .fb-content { container-type: inline-size; }
 .fb-code.notes .fb-ln.pickable .fb-n { cursor: pointer; }
 .fb-code.notes .fb-ln.pickable .fb-n:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
-.fb-ln.sel .fb-n, .fb-ln.live .fb-n { color: var(--text); background: color-mix(in srgb, var(--accent) 28%, var(--panel)); }
-.fb-ln.sel .fb-c, .fb-ln.live .fb-c { box-shadow: inset 2px 0 var(--accent); }
+.fb-ln.picked .fb-n, .fb-ln.live .fb-n { color: var(--text); background: color-mix(in srgb, var(--accent) 28%, var(--panel)); }
+.fb-ln.picked .fb-c, .fb-ln.live .fb-c { box-shadow: inset 2px 0 var(--accent); }
 .rv-card { position: sticky; left: 0; box-sizing: border-box; width: min(560px, calc(100cqw - 8px)); margin: 4px 0 6px 4px; padding: 6px 8px; border: none; border-radius: 6px; background: var(--card); font-family: var(--font); font-size: calc(12.5px * var(--fs, 1)); line-height: 1.45; white-space: normal; }
 /* The verdict tints the card's fill. */
 .rv-card.approve { background: color-mix(in srgb, var(--ok) 10%, var(--card)); }
@@ -1141,8 +1161,8 @@ button.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); w
 /* In the gutter, where every comment you write shows, only the one you write in is open: the others
    show their text, with the X and the image button on hover. (Without a gutter a card shows only while
    open, sometimes before its field has the focus, so it keeps all of it.) */
-.transcript-inner.gutter .note-card:not(:focus-within) .reactions { display: none; }
-.transcript-inner.gutter .note-card:not(:focus-within):not(:hover):not(.hover) :is(.card-x, .attach) { visibility: hidden; }
+.transcript-inner.gutter .note-card:not(:focus-within) .reactions, .fb-margin.gutter .note-card:not(:focus-within) .reactions { display: none; }
+.transcript-inner.gutter .note-card:not(:focus-within):not(:hover):not(.hover) :is(.card-x, .attach), .fb-margin.gutter .note-card:not(:focus-within):not(:hover):not(.hover) :is(.card-x, .attach) { visibility: hidden; }
 /* Into the card's right padding (kept clear only for the discard button, above); the buttons
    share the row's width, so the row fits the card, also where the emoji are wider (Windows). */
 .reactions { position: relative; display: flex; gap: 0; margin: 4px -24px 0 1px; }
@@ -2309,6 +2329,14 @@ mark.pv-mark { background: var(--hl-draft); color: inherit; border-radius: 2px; 
 .artifact-card-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .artifact-card-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-card-sub { font-size: calc(12px * var(--fs, 1)); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A markdown file in a message or a show_file line (util.ts mediaHtml, MediaLine.tsx DocCard): a card like an artifact's; a click opens the document. */
+.media-doc { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: fit-content; max-width: min(520px, 100%); margin: 6px 0; padding: 8px 14px 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); text-align: left; text-decoration: none; font: inherit; cursor: pointer; }
+.md a.media-doc { color: var(--text); text-decoration: none; }
+.media-doc:hover { background: color-mix(in srgb, var(--text) 4%, var(--card)); }
+.media-doc-icon { flex: none; color: var(--accent); }
+.media-doc-text { display: flex; flex-direction: column; min-width: 0; }
+.media-doc-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-doc-name { font-size: calc(12px * var(--fs, 1)); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-card-act { font-size: calc(12.5px * var(--fs, 1)); color: var(--accent); white-space: nowrap; }
 .artifact-card.missing .artifact-card-icon { color: var(--muted); }
 /* Settings → Remote access → Sharing (web/src/components/RemotePanel.tsx). */

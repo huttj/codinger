@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SessionMeta } from '../../../shared/types.ts'
 import { filesIn } from '../../../shared/files.ts'
 import { api, changed, LOCAL, localId, machineOf, media, panelOf, setPanel, setPanelLarge, state, useStore } from '../store.ts'
-import { ChevronIcon, FolderIcon } from './Icons.tsx'
+import { ChevronIcon, FolderIcon, FolderTreeIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { baseName, dirName, FileView, ltr, sepOf, type Edit, type ReviewOf } from './FileView.tsx'
 import { groupOfFile, ReviewSection, useReview } from './Review.tsx'
@@ -57,6 +57,50 @@ export function openFile(sid: string, p: string, changes = false, group?: string
 
 // A document to read (markdown, PDF, HTML): from a message, it opens in the large space.
 export const isDoc = (p: string) => /\.(md|markdown|mdx|pdf|html?)(:\d+){0,2}$/i.test(p.trim())
+
+// The lists of files (for review, changed, read) show the names only, or (folder view) the files under
+// their folders. One setting for all sessions, kept in this browser.
+const FOLDERS = 'codinger.fileFolders'
+export function useFolders(): [boolean, () => void] {
+  const [on, setOn] = useState(() => localStorage.getItem(FOLDERS) === '1')
+  useEffect(() => {
+    const f = () => setOn(localStorage.getItem(FOLDERS) === '1')
+    addEventListener('codinger:folders', f)
+    return () => removeEventListener('codinger:folders', f)
+  }, [])
+  return [on, () => { localStorage.setItem(FOLDERS, on ? '0' : '1'); dispatchEvent(new Event('codinger:folders')) }]
+}
+
+// Files under their folders (rel: the path shown), as a tree of these files only. A folder with
+// nothing in it but one folder shows on one row with it (src/components). row: a file's row, at depth.
+export function FolderTree({ paths, rel, row, pad = 4 }: { paths: string[]; rel(p: string): string; row(p: string, depth: number): React.ReactNode; pad?: number }) {
+  type Dir = { dirs: Map<string, Dir>; files: string[] }
+  const top: Dir = { dirs: new Map(), files: [] }
+  for (const p of paths) {
+    const parts = rel(p).split(/[\\/]/)
+    parts.pop()
+    let d = top
+    for (const [i, x] of parts.entries()) {
+      const name = x || (i ? '' : '/')
+      if (!name) continue
+      if (!d.dirs.has(name)) d.dirs.set(name, { dirs: new Map(), files: [] })
+      d = d.dirs.get(name)!
+    }
+    d.files.push(p)
+  }
+  const out: React.ReactNode[] = []
+  const walk = (d: Dir, depth: number, at: string) => {
+    for (const [name0, sub] of [...d.dirs].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))) {
+      let x = sub, name = name0
+      while (!x.files.length && x.dirs.size === 1) { const [n, y] = [...x.dirs][0]; name = `${name === '/' ? '' : name}/${n}`; x = y }
+      out.push(<div key={`d:${at}/${name}`} className="fb-row fb-folder" style={{ paddingLeft: pad + depth * 12 }}><FolderIcon size={13} /><span className="fb-name">{name}</span></div>)
+      walk(x, depth + 1, `${at}/${name}`)
+    }
+    for (const f of d.files) out.push(row(f, depth))
+  }
+  walk(top, 0, '')
+  return <>{out}</>
+}
 
 async function getJson<T>(url: string): Promise<T> {
   const r = await fetch(url)
@@ -129,6 +173,8 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
       if (n.kind === 'dir') { chain.push(n.path); setDirs((d) => ({ ...d, [n.path]: n.entries })) }
       setOpen((o) => new Set([...o, ...chain]))
       for (const d of chain) if (!dirs[d]) void load(d)
+      // A file shows alone: the list hides (the strip at the left shows it again).
+      if (n.kind === 'file' && panelOf(m.id).list !== false) { setPanel(m.id, { list: false }); changed() }
       setFile(n.kind === 'file' ? { path: n.path, named: want.group ? want.path : n.path, size: n.size, line: want.line, changes: !!want.changes, group: want.group, at: want.at } : null)
     }).catch((e: Error) => { setFile(null); setErr(`${want.path}: ${e.message}`) })
   }, [want?.at, root])
@@ -195,17 +241,23 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
 
   const edits = editsOf(m.id)
   const rv = useReview(m)
-  // A group of files; with max, the first max of them and a button for the rest.
+  // A group of files; with max, the first max of them and a button for the rest. The names only, or
+  // (folder view) the files under their folders; a search shows each path.
   const [more, setMore] = useState<Set<string>>(new Set())
+  const [folders, toggleFolders] = useFolders()
   const flat = (title: string | null, paths: string[], changes = false, action?: React.ReactNode, max?: number) => paths.length > 0 && (
     <div className="fb-group">
       {title && <div className="attention-head">{title}{action && <><span className="grow" />{action}</>}</div>}
-      {(max && !more.has(title ?? '') ? paths.slice(0, max) : paths).map((p) => (
-        <button key={p} className={`fb-row${isOn(p) ? ' on' : ''}`} onClick={() => pick(p, changes)}>
-          <FileTypeIcon name={p} /><span className="fb-name">{baseName(p)}</span>
-          <span className="fb-dir muted">{ltr(dirName(rel(p)))}</span>
-        </button>
-      ))}
+      {(() => {
+        const some = max && !more.has(title ?? '') ? paths.slice(0, max) : paths
+        const row = (p: string, depth?: number) => (
+          <button key={p} className={`fb-row${isOn(p) ? ' on' : ''}`} style={depth != null ? { paddingLeft: 4 + depth * 12 } : undefined} onClick={() => pick(p, changes)}>
+            <FileTypeIcon name={p} /><span className="fb-name">{baseName(p)}</span>
+            {!title && <span className="fb-dir muted">{ltr(dirName(rel(p)))}</span>}
+          </button>
+        )
+        return folders && title ? <FolderTree paths={some} rel={rel} row={row} /> : some.map((p) => row(p))
+      })()}
       {max && paths.length > max && <button className="link fb-more" data-pid={`file-more-${title}`} onClick={() => setMore((x) => {
         const y = new Set(x)
         if (y.has(title ?? '')) y.delete(title ?? ''); else y.add(title ?? '')
@@ -234,12 +286,16 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
   }
   const list = (
     <div className="fb-side" style={split && file ? { width: treeW } : undefined}>
-      <input className="fb-search" type="search" placeholder="Search files" value={search} data-pid="file-search"
-        onChange={(e) => setSearch(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && found?.[0]) pick(found[0])
-          else if (e.key === 'Escape' && search) { e.preventDefault(); setSearch('') }
-        }} />
+      <div className="fb-searchrow">
+        <input className="fb-search" type="search" placeholder="Search files" value={search} data-pid="file-search"
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && found?.[0]) pick(found[0])
+            else if (e.key === 'Escape' && search) { e.preventDefault(); setSearch('') }
+          }} />
+        <button className={`icon-btn${folders ? ' on' : ''}`} data-pid="file-folders" aria-pressed={folders}
+          data-tip={folders ? 'Show the names only' : 'Show the files under their folders'} onClick={toggleFolders}><FolderTreeIcon size={14} /></button>
+      </div>
       <div className="fb-list">
         {found ? (found.length ? flat(null, found) : <div className="fb-note muted">No file has that in its name.</div>)
           : <>

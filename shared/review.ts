@@ -34,7 +34,8 @@ export function formatReview(files: FileVerdict[], comments: LineComment[]): str
     for (const c of comments) {
       const at = `${c.rel}:${c.line}${c.end > c.line ? `-${c.end}` : ''}`
       const code = c.code.trim().slice(0, 120)
-      const on = [WORD[c.verdict], c.old ? (c.end > c.line ? 'removed lines' : 'removed line') : '', code ? `on \`${code.replace(/`/g, "'")}\`` : ''].filter(Boolean).join(', ')
+      // Comments from the cards beside the code (FileMargin.tsx) have no verdict: unsure is not said.
+      const on = [c.verdict === 'unsure' ? '' : WORD[c.verdict], c.old ? (c.end > c.line ? 'removed lines' : 'removed line') : '', code ? `on \`${code.replace(/`/g, "'")}\`` : ''].filter(Boolean).join(', ')
       out.push(`  - \`${at}\` (${on}): ${c.text.trim().replace(/\n+/g, ' ')}`)
     }
   }

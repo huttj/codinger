@@ -332,7 +332,7 @@ function LeftRail({ sid, root, reacts, drafted }: { sid: string; root: React.Ref
         if (y < r.top || y > r.bottom || x < r.left - 72 || x > r.right) { if (targetRef.current) setTarget(null); return }
         // The innermost one level with the pointer; between two, keep the last.
         let best: HTMLElement | null = null, h = Infinity
-        for (const c of el.querySelectorAll<HTMLElement>('li, [data-block]')) {
+        for (const c of el.querySelectorAll<HTMLElement>('li, tr, [data-block]')) {
           // A passage in a closed <details> is laid out on top of what follows it.
           if (c.closest('details:not([open])') || (c.closest('.ask-card') && !c.closest('.ask-q'))) continue
           const b = c.getBoundingClientRect()
@@ -466,7 +466,7 @@ function LeftRail({ sid, root, reacts, drafted }: { sid: string; root: React.Ref
       const r = el.getBoundingClientRect()
       if (x < Math.max(20, r.left - 40) || x > r.left - 4 || y < r.top - 14 || y > r.bottom) return null
       let best: { el: HTMLElement; key: string; anchor: Anchor; top: number } | null = null, h = Infinity
-      for (const c of el.querySelectorAll<HTMLElement>('li, [data-block]')) {
+      for (const c of el.querySelectorAll<HTMLElement>('li, tr, [data-block]')) {
         if (c.closest('details:not([open])') || (c.closest('.ask-card') && !c.closest('.ask-q'))) continue
         const b = c.getBoundingClientRect()
         if (y < b.top - 14 || y > b.top + 40 || b.height >= h) continue

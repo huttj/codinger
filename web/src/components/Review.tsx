@@ -4,19 +4,19 @@
 // can approve or reject single files. The files the agent changed in each turn without a tag are
 // here too, each with approve or reject. The counts say what you approved, rejected and have left.
 // Only what waits for you shows: a decision goes when you send it, and a file of a turn when git has
-// it committed. A comment on lines of a file (LineCard) shows in the file's view (FileView.tsx). They
+// it committed. A comment on lines of a file shows beside them in the file's view (FileView.tsx, FileMargin.tsx). They
 // all go to the agent with your other replies (store.ts queuedParts).
 
 import { useState } from 'react'
 import type { SessionMeta } from '../../../shared/types.ts'
-import type { LineVerdict, Verdict } from '../../../shared/review.ts'
-import { changed, dismissItem, draftKey, draftsOf, removeDraft, state, undismissItem, useKey, useStore, type LineDraft } from '../store.ts'
+import type { Verdict } from '../../../shared/review.ts'
+import { changed, dismissItem, draftKey, draftsOf, state, undismissItem, useKey, useStore } from '../store.ts'
 import { useItems, type ItemStatus } from '../items.ts'
-import { decide, decisionOf, groupsOf, resolve, reviewStatus, setDecisionText, setFileVerdict, uncommittedOf, updateLine, verdictsOf, type Group } from '../review.ts'
-import { CheckIcon, ChevronIcon, TrashIcon, UndoIcon, XIcon } from './Icons.tsx'
+import { decide, decisionOf, groupsOf, resolve, reviewStatus, setDecisionText, setFileVerdict, uncommittedOf, verdictsOf, type Group } from '../review.ts'
+import { CheckIcon, ChevronIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { renderInline, renderMd } from '../util.ts'
 import { baseName, dirName, ltr } from './FileView.tsx'
-import { FileTypeIcon, openFile } from './FileBrowser.tsx'
+import { FileTypeIcon, FolderTree, openFile, useFolders } from './FileBrowser.tsx'
 import { RichInput } from './Inputs.tsx'
 
 const RECENT = 5   // outside a git repository, the files of the newest turns show
@@ -131,7 +131,7 @@ function Decision({ sid, g, rel, ro }: { sid: string; g: Review; rel(p: string):
         {/* A click on an image goes on to the page, which shows it full size (main.tsx). */}
         <div className="rv-text" onClick={(e) => { if (!(e.target as Element).closest('img.ri-img')) e.stopPropagation() }}>
           <RichInput value={d?.text ?? ''} onChange={(t) => setDecisionText(sid, g.key, g.label, t)} images={[]} onImages={() => {}}
-            placeholder={v.verdict === 'reject' ? 'What is wrong (optional)' : 'A note for the agent (optional)'} minRows={1} />
+            placeholder={v.verdict === 'reject' ? 'What is wrong' : 'Note for the agent'} minRows={1} />
         </div>
         <VerdictButtons value={v.verdict} sent={v.sent} onSet={(x) => decide(sid, g, rel, x)} label big dim={reviewStatus(sid, g).mixed} />
       </div>
@@ -143,6 +143,7 @@ type Props = { m: SessionMeta; rel(p: string): string; isOn(p: string): boolean;
 
 export function ReviewSection({ m, rel, isOn, onOpen }: Props) {
   const [decided, setDecided] = useState(false)
+  const [folders] = useFolders()
   const [flip, setFlip] = useState<Set<string>>(new Set())   // groups you opened or closed against their default
   const { shown, of, n, comments, sent } = useReview(m, decided)
   if (!shown.length && !sent) return null
@@ -163,14 +164,20 @@ export function ReviewSection({ m, rel, isOn, onOpen }: Props) {
               {(g.live || status.done) && <span className={`rv-meta ${g.live ? 'muted' : status.verdict === 'approve' ? 'rv-ok' : 'rv-bad'}`}>{g.live ? 'working' : status.word}</span>}
             </div>
             {open && g.asked && <div className="rv-body"><Details text={g.text} /></div>}
-            {open && g.files.map((f, i) => (
-              <div key={f} className={`fb-row rv-file${isOn(f) ? ' on' : ''}`} role="button" tabIndex={0}
-                onClick={() => onOpen(f, g.key)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(f, g.key) }}>
-                <FileTypeIcon name={f} /><span className="fb-name">{baseName(f)}</span>
-                <span className="fb-dir muted">{ltr(dirName(rel(f)))}</span>
-                <VerdictButtons value={vs[i].verdict} sent={vs[i].sent} onSet={(v) => setFileVerdict(m.id, g, f, rel, v)} />
-              </div>
-            ))}
+            {open && (() => {
+              // The names only, or (folder view) the files under their folders (FileBrowser.tsx).
+              const row = (f: string, depth?: number) => {
+                const i = g.files.indexOf(f)
+                return (
+                  <div key={f} className={`fb-row rv-file${isOn(f) ? ' on' : ''}`} role="button" tabIndex={0} style={depth != null ? { paddingLeft: 19 + depth * 12 } : undefined}
+                    onClick={() => onOpen(f, g.key)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(f, g.key) }}>
+                    <FileTypeIcon name={f} /><span className="fb-name">{baseName(f)}</span>
+                    <VerdictButtons value={vs[i].verdict} sent={vs[i].sent} onSet={(v) => setFileVerdict(m.id, g, f, rel, v)} />
+                  </div>
+                )
+              }
+              return folders ? <FolderTree paths={g.files} rel={rel} row={row} pad={19} /> : g.files.map((f) => row(f))
+            })()}
             {open && <Decision sid={m.id} g={g} rel={rel} ro={false} />}
           </div>
         )
@@ -220,34 +227,6 @@ export function ReviewCard({ sid, group, title, block, files, live, children }: 
         )
       })}
       <Decision sid={sid} g={review} rel={rel} ro={ro} />
-    </div>
-  )
-}
-
-const LINE_WORDS: [LineVerdict, string][] = [['approve', 'Approve'], ['reject', 'Reject'], ['unsure', 'Unsure']]
-
-// A comment on lines of a file, below the last of them.
-export function LineCard({ sid, d: given, focus }: { sid: string; d: LineDraft; focus: boolean }) {
-  // Its newest version: the list does not render again while you type in it (store.ts draftsChanged).
-  useKey(draftKey(sid, given.id))
-  const d = (draftsOf(sid).find((x) => x.id === given.id) as LineDraft | undefined) ?? given
-  const at = d.end > d.line ? `Lines ${d.line}–${d.end}` : `Line ${d.line}`
-  // A comment on a passage of a markdown document (MdDoc.tsx) has no verdict.
-  const doc = d.quote != null
-  return (
-    <div className={`rv-card ${doc ? 'doc' : d.verdict}`} data-pid="line-comment" onPointerDown={(e) => e.stopPropagation()}>
-      <div className="rv-card-head">
-        <span className="muted">{at}{d.old ? ' (removed)' : ''}</span>
-        <span className="grow" />
-        {!doc && <span className="rv-seg">
-          {LINE_WORDS.map(([v, w]) => <button key={v} className={`rv-chip ${v}${d.verdict === v ? ' on' : ''}`} onClick={() => updateLine(sid, d.id, { verdict: v })}>{w}</button>)}
-        </span>}
-        <button className="icon-btn" data-tip="Delete the comment" onClick={() => removeDraft(sid, d.id)}><TrashIcon size={12} /></button>
-      </div>
-      <div className="rv-text">
-        <RichInput value={d.text} onChange={(t) => updateLine(sid, d.id, { text: t })} images={[]} onImages={() => {}} placeholder="Comment" autoFocus={focus} minRows={2}
-          onEscape={() => { if (!d.text.trim()) removeDraft(sid, d.id) }} />
-      </div>
     </div>
   )
 }

@@ -10,6 +10,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import type { Event, SessionMeta } from '../shared/types.ts'
 import { ARTIFACTS } from './artifacts.ts'
+import { mediaKind } from '../shared/media.ts'
 import { expandHome } from './store.ts'
 import { fileOfTool, touchedOf, type Touch } from './touched.ts'
 
@@ -31,7 +32,7 @@ export const resolveIn = (cwd: string, p: string) => path.resolve(expandHome(cwd
 
 // Paths in inline code and in links of a reply.
 const CODE = /`([^`\n]{1,400})`/g
-const LINK = /\]\(([^)\s]{1,400})\)/g
+const LINK = /\]\(<?([^)\s>]{1,400})>?\)/g
 const PATHLIKE = /^(?:~|\.{0,2})\/|^[\w.@+-]+\//
 const named = new Map<string, { n: number; paths: Set<string> }>()
 function namedBy(meta: SessionMeta, events: Event[]): Set<string> {
@@ -94,7 +95,10 @@ export function allowed(meta: SessionMeta, events: Event[], p: string): string |
   if (isSecret(abs)) return null
   if (under(abs, real(expandHome(meta.cwd))) || under(abs, real(ARTIFACTS))) return abs
   for (const n of namedBy(meta, events)) if (under(abs, n)) return abs
-  if (touchedBy(meta, events).has(abs)) return abs
+  const touched = touchedBy(meta, events)
+  if (touched.has(abs)) return abs
+  // An image in the folder of a markdown file the pane may open (or below it): the document shows it.
+  if (mediaKind(abs) === 'image') for (const n of [...namedBy(meta, events), ...touched.keys()]) if (/\.(md|markdown)$/i.test(n) && under(abs, path.dirname(n))) return abs
   return null
 }
 

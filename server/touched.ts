@@ -45,8 +45,9 @@ export function touch(sid: string, file: string, kind: 'read' | 'wrote', ts = Da
 
 // The file that a tool call reads or changes, and which of the two; null for other tools.
 export function fileOfTool(name: string, input: any, cwd: string): { file: string; kind: 'read' | 'wrote' } | null {
-  const f = input?.file_path ?? input?.notebook_path
-  if (typeof f !== 'string' || !f) return null
-  const kind = /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(name) ? 'wrote' : /^(Read|NotebookRead)$/.test(name) ? 'read' : null
+  // show_file: a file the agent showed the user counts as one it read.
+  const f = input?.file_path ?? input?.notebook_path ?? (/show_file$/.test(name) ? input?.path : undefined)
+  if (typeof f !== 'string' || !f || /^[a-z][\w+.-]*:\/\//i.test(f)) return null
+  const kind = /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(name) ? 'wrote' : /^(Read|NotebookRead)$|show_file$/.test(name) ? 'read' : null
   return kind && { file: path.resolve(expandHome(cwd), expandHome(f)), kind }
 }
