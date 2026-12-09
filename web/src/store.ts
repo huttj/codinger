@@ -491,6 +491,9 @@ export async function api<T = any>(path: string, method = 'POST', body?: unknown
   // A page, not an answer: the request went to a server that does not have this route.
   if (r.ok && r.headers.get('content-type')?.startsWith('text/html')) showError(`${method} ${path}: the server sent a page, not an answer`)
   const j = await r.json().catch(() => ({}))
+  // A machine that does not share something with this one refuses a read (403). The page reads in
+  // the background (costs, providers, panels), so that is no news to show: the caller gets the error.
+  if (r.status === 403 && (method === 'GET' || method === 'HEAD')) throw new Error(j.error ?? `${r.status} ${r.statusText}`)
   if (!r.ok) showError(j.error ?? `${r.status} ${r.statusText}`)
   return j
 }
