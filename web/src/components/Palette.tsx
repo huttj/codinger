@@ -45,6 +45,10 @@ const TABS: { id: Tab; label: string }[] = [
 ]
 // How many of each type the All tab shows.
 const ALL_MAX = 5
+// How many rows a tab draws at first, and how many more it adds when you scroll near its end or move
+// the mark near the last row drawn. All rows of all tabs (some 900, with a critter each) took most of
+// the time to open the palette; the counts on the tabs still count them all.
+const FIRST_ROWS = 30, MORE_ROWS = 100
 
 type Folder = { cwd: string; machine: string; count: number; last: number }
 // why: the field a query matched when the row does not show it ("Last reply: …"), shown in its place.
@@ -290,6 +294,22 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
   const list = rowsOf(tab)
   useEffect(() => setActive(inList ? 0 : -1), [query, tab])
 
+  // How many rows each tab draws (FIRST_ROWS at first). A new query starts again from the first rows.
+  const [drawn, setDrawn] = useState<Partial<Record<Tab, number>>>({})
+  const drawnOf = (t: Tab) => drawn[t] ?? FIRST_ROWS
+  const drawMore = (t: Tab) => { if (rowsOf(t).length > drawnOf(t)) setDrawn((d) => ({ ...d, [t]: (d[t] ?? FIRST_ROWS) + MORE_ROWS })) }
+  useEffect(() => setDrawn({}), [query])
+  useEffect(() => { if (tab !== 'all' && active >= drawnOf(tab) - 5) drawMore(tab) }, [active, tab])
+  const nearEnd = (t: Tab) => (e: React.UIEvent<HTMLDivElement>) => {
+    const c = e.currentTarget
+    if (c.scrollTop + c.clientHeight > c.scrollHeight - 600) drawMore(t)
+  }
+  // A tall window can show all the rows drawn, with nothing to scroll: then it draws more at once.
+  useEffect(() => {
+    const c = body.current?.querySelector<HTMLElement>('.pal-col.on')
+    if (c && tab !== 'all' && c.scrollHeight - c.clientHeight < 600) drawMore(tab)
+  })
+
   const pick = (r: Row) => {
     onClose()
     if (r.kind === 'sessions') {
@@ -522,10 +542,10 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       content = parts.length ? parts : <div className="pal-none muted">{query ? 'Nothing matches.' : 'Nothing here yet.'}</div>
     } else {
       const rs = rowsOf(t)
-      content = rs.length ? rs.map((r, j) => row(r, j, on)) : <div className="pal-none muted">{none(t)}</div>
+      content = rs.length ? rs.slice(0, drawnOf(t)).map((r, j) => row(r, j, on)) : <div className="pal-none muted">{none(t)}</div>
     }
     return (
-      <div key={copy ? `copy-${t}` : t} className={`pal-col${on ? ' on' : ''}`} style={{ width: col }} aria-hidden={!on}>
+      <div key={copy ? `copy-${t}` : t} className={`pal-col${on ? ' on' : ''}`} style={{ width: col }} aria-hidden={!on} onScroll={t === 'all' || copy ? undefined : nearEnd(t)}>
         {content}
       </div>
     )
