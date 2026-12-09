@@ -328,9 +328,8 @@ On a phone the page has its own layout: a swipe from the left edge shows the ses
 open with press, drag and release, and a fast circle drawn with one finger opens the palette.
 **Push notifications** come through the hub: when a turn ends with something for you, the
 push gives the start of the last `<answer>`, or the open questions, with the critter as its
-icon. Agents can also call `notify_user` and `schedule_ask` (a question at a time each day).
-On an iPhone, add the page to the Home Screen first: Safari has web push only for a web app
-there.
+icon. On an iPhone, add the page to the Home Screen first: Safari has web push only for a
+web app there.
 
 ## Cost, limits and estimates
 

@@ -40,7 +40,6 @@ import { pricesStatus, refreshPrices, startPrices } from './agentprices.ts'
 import { backfillSubagentSpend } from './subspend.ts'
 import { backfillClaudeTokens } from './claudetokens.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
-import { answered, askTools, asksReply, cancelAsk, forgetAsks, startAsks } from './asks.ts'
 import { forgetIcon, setIcon } from './icons.ts'
 import { previewOf, searchTranscripts } from './search.ts'
 import { MAIL_TOOLS, flushMail, mailTools, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey } from './mail.ts'
@@ -552,11 +551,6 @@ startTasks({ changed: (tasks) => broadcast({ type: 'tasks', tasks }), ended: tas
 startModelCheck()
 void providers()
 startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify, cacheGuard: () => settings.cacheGuard ?? DEFAULT_CACHE_GUARD })
-startAsks({
-  session: (id) => { const s = sessions.get(id); return s && s.meta.kind === 'worker' ? { title: s.meta.title } : undefined },
-  push: remoteNotify,
-  notice: (id, text, level) => sessions.get(id)?.notice(text, level),
-})
 // Autopilot goes on in sessions the last server left between turns (a handed-on busy one
 // gets there when its turn ends).
 setTimeout(() => { for (const s of sessions.values()) autopilotTurn(s, false, true) }, 3000)
@@ -1421,13 +1415,6 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   // Your plan, and day-by-day spend at API prices, for the cost view (shared/costs.ts).
   if (a === 'costs' && method === 'GET') return send(res, 200, await costs.reply())
   // Estimates in agent time and dollars, next to what the work took (server/estimates.ts).
-  if (a === 'asks') {
-    if (!id && method === 'GET') return send(res, 200, asksReply((sid) => sessions.get(sid)?.meta.title))
-    if (id && method === 'DELETE') {
-      if (!cancelAsk(id)) throw new HttpError(404, 'No such ask')
-      return send(res, 200, { ok: true })
-    }
-  }
   if (a === 'estimates' && method === 'GET') return send(res, 200, estimatesReply((sid) => sessions.get(sid)?.meta.title))
   // Tokens and spend by conversation and folder, from Codinger's copy of the transcripts (shared/usage.ts).
   if (a === 'usage' && method === 'GET') {
@@ -1630,7 +1617,6 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (!b && method === 'DELETE') {
     s.stop()
     sessions.delete(id)
-    forgetAsks(id)
     forgetIcon(id)
     deleteEvents(id)
     forgetTokens(id)
@@ -1728,10 +1714,9 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       // Messages from other sessions that waited on it go in with this one.
       if (s.meta.pendingCritical) p = [...p, ...takeMail(s)]
       reopen(s)
-      // A message after an ask on the phone takes a note that names the ask.
-      const h = hiddenFor(s, p), a = answered(s.meta.id)
+      const h = hiddenFor(s, p)
       const via = who.remote ? { via: who.via } : {}
-      s.send(p, a ? { ...h, ...via, hidden: [a, h.hidden].filter(Boolean).join('\n\n') } : { ...h, ...via })
+      s.send(p, { ...h, ...via })
       userWrote(s)
       return send(res, 200, { ok: true })
     }
@@ -1854,7 +1839,7 @@ const server = http.createServer(async (req, res) => {
     // this machine's token (a caller would then act as this machine there).
     if (req.headers['x-codinger-remote'] && (url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/'))) throw new HttpError(403, 'Not through web.codinger.app')
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
-    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look), ...askTools(look)])
+    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
     // The web UI asks this first; here it is a machine's own page.
     if (url.pathname === '/_remote/whoami') return send(res, 200, { web: false })
     if (url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || /^\/api\/remote\/push\/(key|subscribe|unsubscribe)$/.test(url.pathname)) return await remoteProxy(req, res, url)

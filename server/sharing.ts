@@ -64,7 +64,7 @@ const denied = (who: Extract<Who, { remote: true }>, what: string) =>
   new Denied(`${remoteName()} does not let ${who.name} ${what}. Change this in Settings → Remote access on ${remoteName()}.`)
 
 // Reads of the whole machine that a caller who can run things here anyway may make.
-const WRITER_READS = new Set(['usage', 'meter', 'costs', 'estimates', 'asks', 'history', 'recent-dirs', 'context', 'agents-md', 'mcp'])
+const WRITER_READS = new Set(['usage', 'meter', 'costs', 'estimates', 'history', 'recent-dirs', 'context', 'agents-md', 'mcp'])
 
 // An API request (/api/<a>/<id>/<b>…). Throws Denied, or a 404 for a session the caller does not see.
 export function checkApi(who: Who, method: string, [a, id, b]: string[], notFound: (what: string) => Error) {
