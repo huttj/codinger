@@ -1198,11 +1198,14 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
 /* Pills (an icon, then a short text, in a rounded box: the @ mentions here and in messages, the
    file and paste pills): the space after the text is no more than the space before the icon (5px,
    the text's own side bearing makes it look the same), and the text sits on the baseline of the
-   text around the pill. A wider space at the end reads as an empty slot. Keep new pills the same. */
+   text around the pill. A wider space at the end reads as an empty slot. A pill also takes no more
+   height than the line: negative top and bottom margins keep its margin box inside the line box, or a
+   line with a pill is a pixel taller and the field's border moves. Keep new pills the same. */
 /* An @ mention (mdlive.ts): away from the caret, a pill with the session's critter and name, drawn by
-   CSS, so the text stays "@<id>"; at the caret, that text, to edit. The critter's image has its body
-   high (room for a hat), so it sits 3px under the middle of the pill: its middle is on the capitals. */
-.ri-edit .md-mention:not(.md-active)::before { content: attr(data-title); display: inline-block; vertical-align: var(--pill-drop, -6px); margin: -6px 1px 0; padding: 1px 5px 1px 25px; max-width: min(240px, 50%); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); border-radius: 6px; background: var(--panel) var(--critter) no-repeat 4px calc(50% + 3px) / 18px 18px; font-size: .9em; line-height: 18px; }
+   CSS, so the text stays "@<id>"; at the caret, that text, to edit. The critter's body (head to feet)
+   is in the middle of the pill, 0.5px under the middle of the capitals: centered on the capitals it
+   looked high next to lowercase text (measured in pixels at 4x; +3px put it 4.5px too low). */
+.ri-edit .md-mention:not(.md-active)::before { content: attr(data-title); display: inline-block; vertical-align: -4px; margin: -6px 1px -2px; padding: 1px 5px 1px 25px; max-width: min(240px, 50%); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); border-radius: 6px; background: var(--panel) var(--critter) no-repeat 4px calc(50% - 1px) / 18px 18px; font-size: .9em; line-height: 18px; }
 .ri-edit .md-mention.md-active > .md-mark { color: var(--blue); }
 .ri-edit .md-h { font-weight: 700; } .ri-edit .md-h1 { font-size: 1.2em; } .ri-edit .md-h2 { font-size: 1.1em; }
 .ri-edit .md-bullet { color: var(--muted); }
@@ -2215,11 +2218,12 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .mention-id { flex: none; font-size: 10.5px; color: var(--muted); }
 /* A link to a session in a message (util.ts): its critter before the name, in the line's text. The
    critter marks it as a session, so it has no underline until the pointer is on it: then a web link's.
-   The image has room for a hat above the head (critterIcon.tsx critterUrl), so its body is high in the
-   box: the offset puts the middle of the critter (head to feet) on the middle of the capitals. */
+   The offset puts the middle of the critter's body (head to feet) about 1px under the middle of the
+   capitals, as in the @ pill: centered on the capitals it looked high next to lowercase text
+   (measured in pixels at 4x; .075em put it 2.9px too low). */
 .md a.session-link.has-critter { text-decoration: none; }
 .md a.session-link.has-critter:hover { text-decoration: underline; }
-.session-link-critter { display: inline-block; width: 16px; height: 16px; margin-right: 3px; vertical-align: middle; position: relative; top: .075em; background: no-repeat center / 16px 16px; }
+.session-link-critter { display: inline-block; width: 16px; height: 16px; margin-right: 3px; vertical-align: middle; position: relative; top: -.05em; background: no-repeat center / 16px 16px; }
 /* The tabs and results at the left; on a wide screen with a mouse, the preview of the result marked
    at the right (Palette.tsx: PalPreview). Its line is on one side, so it has no rounded corners. */
 .pal-split { flex: 1; min-height: 0; display: flex; }
