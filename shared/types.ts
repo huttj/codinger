@@ -127,8 +127,9 @@ export type MailFilter = { mode: 'any' | 'only' | 'none'; ids?: string[] }
 // read: not a message but the sender's request to read this session's last turns (read_session
 // from another workspace). It never goes in here: your yes sends the transcript to the sender.
 // machine: from a session on another machine: that machine's name, and its key in the sharing settings.
+// files: copies of the files that came with it (MailFile).
 export type Mail = {
-  id: string; from: string; title: string; text: string; ts: number
+  id: string; from: string; title: string; text: string; ts: number; files?: MailFile[]
   replyTo?: { id: string; text: string }; idle?: boolean; held?: boolean; reopens?: boolean; cross?: boolean; cold?: boolean; decided?: boolean; step?: boolean; endTurn?: boolean
   read?: { turns: number; maxChars: number }
   machine?: { name: string; key: string }
@@ -136,7 +137,12 @@ export type Mail = {
 
 // A message to a session on another of your machines that waits for your OK in the sender's
 // session (server/remotemail.ts). to: "<machine>~<its id there>"; toTitle: its name there.
-export type OutMail = { id: string; ts: number; to: string; toTitle?: string; text: string; replyTo?: { id: string; text: string } }
+export type OutMail = { id: string; ts: number; to: string; toTitle?: string; text: string; replyTo?: { id: string; text: string }; files?: MailFile[] }
+
+// A file that came with a message from another session: its copy in the receiver's directory
+// (server/mailfiles.ts). Until the message goes in, the copy waits in the data folder of the
+// machine where the message waits.
+export type MailFile = { name: string; path: string; size: number }
 
 // Autopilot (server/autopilot.ts): after each turn Codinger tells Claude to go on, until the
 // budget is spent or Claude stops. unit: dollars at API prices, or a share (0–1) of the 5-hour
@@ -203,7 +209,7 @@ export type Part = Stamps & (
   // Verdicts on the agent's changes and comments on their lines (shared/review.ts).
   | { kind: 'review'; text: string; files: FileVerdict[]; comments: LineComment[]; images?: ImageRef[] }
   // A message from another session (see Mail); relation: what the sender is to this session.
-  | { kind: 'mail'; text: string; id: string; from: string; title: string; relation?: 'parent' | 'child'; replyTo?: { id: string; text: string }; idle?: boolean; decided?: boolean; endTurn?: boolean; images?: ImageRef[] })
+  | { kind: 'mail'; text: string; id: string; from: string; title: string; relation?: 'parent' | 'child'; replyTo?: { id: string; text: string }; idle?: boolean; decided?: boolean; endTurn?: boolean; images?: ImageRef[]; files?: MailFile[] })
 
 export type Block =
   | { type: 'text'; text: string }

@@ -19,6 +19,7 @@ import { knownProviders } from './providers.ts'
 import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
 import { isRemoteId, otherMachines, ownId, remoteSessions, sendRemote } from './remotemail.ts'
 import { remoteName } from './remote.ts'
+import { arrive, discard, findFiles, stage } from './mailfiles.ts'
 
 export const MAX_DEPTH = 2      // a top session, its children, and theirs
 export const MAX_CHILDREN = 8   // children of one session that are not archived
@@ -132,13 +133,14 @@ function post(to: Session, m: Omit<Mail, 'id' | 'ts'>, reply = false, remote = f
 // A message from a session on another machine (server/remotemail.ts): from is "<machine>~<its id>";
 // machine: its name and its key in the sharing settings. The route checked that it may go in.
 // What the sender hears of it; an error when the receiver does not take it.
-export function postRemote(to: Session, from: string, title: string, text: string, o: { machine: { name: string; key: string }; replyTo?: { id: string; text: string } }): string {
+export function postRemote(to: Session, from: string, title: string, text: string, o: { machine: { name: string; key: string }; replyTo?: { id: string; text: string }; files?: { name: string; src: Buffer }[] }): string {
   if (to.meta.kind !== 'worker') throw new Error(`No session ${to.meta.id}`)
   if (!text.trim()) throw new Error('The message is empty')
   if (to.meta.archived) throw new Error(`"${to.meta.title}" is archived. The user can take it out of the archive on that machine.`)
   const why = refusal({ id: from, parentId: null } as unknown as SessionMeta, to.meta)
   if (why) throw new Error(why)
-  return sent(to, post(to, { from, title: title || o.machine.name, text, machine: o.machine, ...(o.replyTo ? { replyTo: o.replyTo } : {}) }, true, true))
+  const files = stage(o.files ?? [])
+  return sent(to, post(to, { from, title: title || o.machine.name, text, machine: o.machine, ...(o.replyTo ? { replyTo: o.replyTo } : {}), ...(files.length ? { files } : {}) }, true, true))
 }
 
 // Codinger's note to a session (server/remotemail.ts: your answer about its message to another machine).
@@ -186,7 +188,7 @@ export function takeMail(s: Session): Part[] {
   const parts: Part[] = ready.map((m) => {
     const f = metaOf(m.from)
     const rel = f && relation(s.meta, f)
-    return { kind: 'mail', text: m.text, id: m.id, from: m.from, title: f?.title ?? m.title, ...(rel ? { relation: rel } : {}), ...(m.replyTo ? { replyTo: m.replyTo } : {}), ...(m.idle ? { idle: true } : {}), ...(m.decided ? { decided: true } : {}), ...(m.endTurn ? { endTurn: true } : {}) }
+    return { kind: 'mail', text: m.text, id: m.id, from: m.from, title: f?.title ?? m.title, ...(rel ? { relation: rel } : {}), ...(m.replyTo ? { replyTo: m.replyTo } : {}), ...(m.idle ? { idle: true } : {}), ...(m.decided ? { decided: true } : {}), ...(m.endTurn ? { endTurn: true } : {}), ...(m.files?.length ? { files: arrive(s.meta.cwd, m.files) } : {}) }
   })
   ctx.changed()
   return parts
@@ -277,7 +279,7 @@ export function release(s: Session, id: string, send: boolean, note = '') {
     delete m.cross
     delete m.cold
     s.meta.mailRun = { ...s.meta.mailRun, [m.from]: 0 }
-  } else s.meta.mail = s.meta.mail!.filter((x) => x !== m)
+  } else { s.meta.mail = s.meta.mail!.filter((x) => x !== m); discard(m.files) }
   ctx.changed()
   flushMail(s)
   const sender = ctx.sessions.get(m.from), words = note.trim()
@@ -340,25 +342,27 @@ export function mailTools(id: string): Tool[] {
     {
       name: 'send_message',
       description: 'Send a message to another session. It goes in at once if the session is between turns, or when its turn ends. A session with an item marked critical for the user takes nothing before the user\'s next message there: yours goes in with it. Any session takes your messages, unless it closed its inbox with set_inbox (see list_sessions); your parent and your children always do. A message to an archived session waits for the user\'s OK: after a yes it takes the session out of the archive, and after a no you hear that it did not go. A message to a session in another workspace (not your parent or your child) also waits for the user\'s OK, as does a message to a session whose prompt cache expired, with a large context. A session on another of the user\'s machines has the id <machine>~<id> (from list_sessions with machine, or from a link the user gave): it goes in at once when that machine\'s sharing settings let this machine write in the receiver\'s workspace, or when the receiver wrote to you first; else it waits for the user\'s OK in your session, and goes after a yes. To answer a message you got, use reply.',
-      inputSchema: { type: 'object', required: ['to', 'message'], properties: { to: { type: 'string', description: 'The session id; <machine>~<id> for a session on another machine' }, message: { type: 'string' } } },
-      run: ({ to, message }) => {
+      inputSchema: { type: 'object', required: ['to', 'message'], properties: { to: { type: 'string', description: 'The session id; <machine>~<id> for a session on another machine' }, message: { type: 'string' }, files: { type: 'array', items: { type: 'string' }, description: 'Paths of files to send with the message (absolute, or from your directory). The receiver gets a copy in its own directory, so you need not paste their content, and you may change or delete yours after. At most 20 files: 50 MB in all, or 8 MB to another machine.' } } },
+      run: ({ to, message, files }) => {
         const key = sessionKey(to)
         if (isRemoteId(key)) {
           if (!String(message ?? '').trim()) throw new Error('Give a message')
-          return sendRemote(me(), key, String(message))
+          return sendRemote(me(), key, String(message), { files: findFiles(me().meta.cwd, files, true) })
         }
         const m = me().meta, s = session(to)
         const why = refusal(m, s.meta)
         if (why) throw new Error(why)
         if (!String(message ?? '').trim()) throw new Error('Give a message')
-        return sent(s, post(s, { from: id, title: m.title, text: String(message) }))
+        const found = findFiles(m.cwd, files)
+        const copies = stage(found.map((f) => ({ name: f.name, src: f.abs })))
+        return sent(s, post(s, { from: id, title: m.title, text: String(message), ...(copies.length ? { files: copies } : {}) }))
       },
     },
     {
       name: 'reply',
       description: "Answer a message from another session, by the message's id (the `m…` id in its header). The sender does not see your chat: what it should know goes in the reply. Both sessions show the reply.",
-      inputSchema: { type: 'object', required: ['message_id', 'message'], properties: { message_id: { type: 'string' }, message: { type: 'string' } } },
-      run: ({ message_id, message }) => {
+      inputSchema: { type: 'object', required: ['message_id', 'message'], properties: { message_id: { type: 'string' }, message: { type: 'string' }, files: { type: 'array', items: { type: 'string' }, description: 'Paths of files to send with the message (absolute, or from your directory). The receiver gets a copy in its own directory, so you need not paste their content, and you may change or delete yours after. At most 20 files: 50 MB in all, or 8 MB to another machine.' } } },
+      run: ({ message_id, message, files }) => {
         const mid = String(message_id ?? '').replace(/`/g, '')
         let orig: Extract<Part, { kind: 'mail' }> | undefined
         for (const e of me().getEvents()) if (e.t === 'user') for (const p of e.parts) if (p.kind === 'mail' && p.id === mid) orig = p
@@ -366,13 +370,15 @@ export function mailTools(id: string): Tool[] {
         if (isNote(orig)) throw new Error('That is a note from Codinger. Use send_message to write to the session.')
         if (isRemoteId(orig.from)) {
           if (!String(message ?? '').trim()) throw new Error('Give a message')
-          return sendRemote(me(), orig.from, String(message), { replyTo: { id: mid, text: excerpt(orig.text) } })
+          return sendRemote(me(), orig.from, String(message), { replyTo: { id: mid, text: excerpt(orig.text) }, files: findFiles(me().meta.cwd, files, true) })
         }
         const m = me().meta, s = session(orig.from)
         const why = refusal(m, s.meta, true)
         if (why) throw new Error(why)
         if (!String(message ?? '').trim()) throw new Error('Give a message')
-        return sent(s, post(s, { from: id, title: m.title, text: String(message), replyTo: { id: mid, text: excerpt(orig.text) } }, true))
+        const found = findFiles(m.cwd, files)
+        const copies = stage(found.map((f) => ({ name: f.name, src: f.abs })))
+        return sent(s, post(s, { from: id, title: m.title, text: String(message), replyTo: { id: mid, text: excerpt(orig.text) }, ...(copies.length ? { files: copies } : {}) }, true))
       },
     },
     {

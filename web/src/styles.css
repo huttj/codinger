@@ -1295,6 +1295,8 @@ h1.rename { cursor: text; border-radius: 5px; } h1.rename:hover { background: rg
 .rich-input .attach:hover { opacity: 1; }
 .thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .thumbs.sent { margin: 6px 0 0; }
+/* The files that came with a message from another session (Transcript.tsx). */
+.mail-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
 .thumb { position: relative; display: inline-flex; width: 64px; height: 64px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); align-items: center; justify-content: center; }
 .thumb img, .thumbs.sent img { width: 100%; height: 100%; object-fit: cover; }
 .thumbs.sent a { width: 80px; height: 80px; border-radius: 6px; overflow: hidden; display: block; }

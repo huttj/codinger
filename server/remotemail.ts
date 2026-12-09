@@ -23,6 +23,8 @@ import { excerpt } from '../shared/mail.ts'
 import { levelIn, type Who } from './sharing.ts'
 import { hubFetch, hubAuth, remoteName } from './remote.ts'
 import type { Session } from './session.ts'
+import fs from 'node:fs'
+import { discard, stage } from './mailfiles.ts'
 
 const SEP = '~'
 const MAX_CHANNELS = 50
@@ -72,12 +74,15 @@ async function check(s: Session, to: string): Promise<{ may: boolean; title?: st
 
 // Send a message to a session on another machine, or hold it here for your OK. What the agent
 // hears of it, or an error that says why it did not go.
-export async function sendRemote(s: Session, to: string, text: string, o: { replyTo?: { id: string; text: string } } = {}): Promise<string> {
+export async function sendRemote(s: Session, to: string, text: string, o: { replyTo?: { id: string; text: string }; files?: { abs: string; name: string; size: number }[] } = {}): Promise<string> {
   const t = splitId(to)
   if (!/^[a-z0-9-]{1,40}$/.test(t.machine) || !/^[\w-]{1,40}$/.test(t.id)) throw new Error(`"${to}" is not a session id. A session on another machine has the id <machine>~<id> (list_sessions with machine).`)
   if (!hubAuth()) throw new Error('This machine is not connected to the Codinger hub, so it cannot reach your other machines. The user can connect it in Settings → Remote access.')
   const c = await check(s, to)
   const out: OutMail = { id: `m${randomUUID().slice(0, 7)}`, ts: Date.now(), to, text, ...(c.title ? { toTitle: c.title } : {}), ...(o.replyTo ? { replyTo: o.replyTo } : {}) }
+  // A copy of the files waits with the message (server/mailfiles.ts), as you may change yours.
+  const files = stage((o.files ?? []).map((f) => ({ name: f.name, src: f.abs })))
+  if (files.length) out.files = files
   if (c.may || allowed(s.meta)) return deliver(s, out, !c.may)
   s.meta.outbox = [...s.meta.outbox ?? [], out]
   ctx.changed()
@@ -95,10 +100,13 @@ async function deliver(s: Session, out: OutMail, approved: boolean): Promise<str
   try {
     const r = await hubFetch(`/m/${t.machine}/api/sessions/${encodeURIComponent(t.id)}/inbox`, {
       method: 'POST',
-      body: { from: s.meta.id, title: s.meta.title, text: out.text, ...(out.replyTo ? { replyTo: out.replyTo } : {}), ...(approved ? { approved: true } : {}) },
+      body: {
+        from: s.meta.id, title: s.meta.title, text: out.text, ...(out.replyTo ? { replyTo: out.replyTo } : {}), ...(approved ? { approved: true } : {}),
+        ...(out.files?.length ? { files: out.files.map((f) => ({ name: f.name, data: fs.readFileSync(f.path).toString('base64') })) } : {}),
+      },
     })
     const j = await r.json().catch(() => ({})) as { text?: string; error?: string }
-    if (r.ok && j.text) return `On ${t.machine}: ${j.text}`
+    if (r.ok && j.text) { discard(out.files); return `On ${t.machine}: ${j.text}` }
     throw new Error(j.error ? `${t.machine}: ${j.error}` : `${t.machine} answered ${r.status}`)
   } catch (e) {
     if (fresh) { s.meta.channels = s.meta.channels?.filter((x) => x !== out.to); ctx.changed() }
@@ -116,6 +124,7 @@ export async function decideRemote(s: Session, id: string, choice: 'once' | 'ses
   if (choice === 'all') ctx.setAllowAll(true)
   const to = label(out.to, out.toTitle), words = note.trim()
   let said = '', sent = false
+  if (choice === 'no') discard(out.files)
   if (choice === 'no') said = `The user said no to your message \`${id}\` to ${to}: it did not go. Do not send it again unless the user asks.`
   else {
     try {

@@ -21,7 +21,7 @@ import { shortPath } from './DirPicker.tsx'
 import { ArtifactIcon, ArtifactLine, SHOW_ARTIFACT, showArtifactIn } from './Artifacts.tsx'
 import { revealArtifactNote } from './ArtifactNotes.tsx'
 import { MediaLine, SHOW_FILE } from './MediaLine.tsx'
-import { WithPastes } from './Paste.tsx'
+import { FileChip, WithPastes } from './Paste.tsx'
 import { openFile } from './FileBrowser.tsx'
 import { baseName } from './FileView.tsx'
 
@@ -745,6 +745,8 @@ function UserTurn({ sid, e }: { sid: string; e: Extract<Event, { t: 'user' }> })
             : p.kind === 'mail' && sid ? <MailText sid={sid} msg={`${e.seq}.${e.parts.indexOf(p)}`} text={p.text} />
             : <WithPastes text={p.text} render={renderText} sid={sid} />)}
           <Thumbs images={p.images} />
+          {/* The files that came with a message from another session: copies in this session's directory (server/mailfiles.ts). */}
+          {p.kind === 'mail' && !!p.files?.length && <div className="mail-files">{p.files.map((f) => <FileChip key={f.path} sid={sid} name={f.name} path={f.path} />)}</div>}
         </div>
       ))}
       </div></div>

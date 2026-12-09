@@ -44,6 +44,7 @@ import { forgetIcon, setIcon } from './icons.ts'
 import { previewOf, searchTranscripts } from './search.ts'
 import { MAIL_TOOLS, flushMail, mailTools, noteTo, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey } from './mail.ts'
 import { decideRemote, inboxList, mayWrite, startRemoteMail } from './remotemail.ts'
+import { fromBody } from './mailfiles.ts'
 import { AUTOPILOT_MODES, amount, nudge, startAutopilot, usedOf, verdict } from './autopilot.ts'
 import { blame, initFileHistory, noteEdit, record as recordVersion, versions } from './filehistory.ts'
 import { claim, refresh, toolEnded, toolStarted, whoChanged } from './changes.ts'
@@ -1774,7 +1775,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (!mayWrite(who, s.meta, from) && body.approved !== true) throw new HttpError(403, `${remoteName()} does not let ${caller.name} write there without the user's OK on ${caller.name}`)
       const r = body.replyTo && typeof body.replyTo.id === 'string' ? { id: String(body.replyTo.id).slice(0, 40), text: String(body.replyTo.text ?? '').slice(0, 400) } : undefined
       try {
-        const text = postRemote(s, from, String(body.title ?? '').slice(0, 200), String(body.text ?? ''), { machine: { name: caller.name, key: caller.id }, replyTo: r })
+        const text = postRemote(s, from, String(body.title ?? '').slice(0, 200), String(body.text ?? ''), { machine: { name: caller.name, key: caller.id }, replyTo: r, files: fromBody(body.files) })
         return send(res, 200, { text })
       } catch (e) { throw new HttpError(409, (e as Error).message) }
     }

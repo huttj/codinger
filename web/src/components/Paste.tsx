@@ -64,9 +64,10 @@ export function PasteChip({ text }: { text: string }) {
 }
 
 // A file attached to a message (shared/files.ts), as a pill with its type; a click opens it in the Files tab.
-export function FileChip({ sid, name }: { sid?: string; name: string }) {
+// path: where the file is, when the pill shows only its name (a file that came with a message from another session).
+export function FileChip({ sid, name, path }: { sid?: string; name: string; path?: string }) {
   return (
-    <button className="ri-file paste-chip file-chip" disabled={!sid} onClick={(e) => { e.stopPropagation(); if (sid) openFile(sid, name) }}>
+    <button className="ri-file paste-chip file-chip" disabled={!sid} onClick={(e) => { e.stopPropagation(); if (sid) openFile(sid, path ?? name) }}>
       <FileTypeIcon name={name} /><span className="ri-file-name">{name}</span>
     </button>
   )
