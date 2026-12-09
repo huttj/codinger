@@ -293,6 +293,13 @@ export function tokensByDay(): Record<string, number> {
   return out
 }
 
+// Claude's weekly window from claude.ai's last report (surfaces): when it started and when it
+// resets, in ms. The page rolls it on by whole weeks when a reset passed since that report.
+export function weekWindow(): { start: number; resets: number } | undefined {
+  const sf = saved.surfaces, start = Date.parse(sf?.windowStart ?? ''), resets = Date.parse(sf?.resetsAt ?? '')
+  return start && resets ? { start, resets } : undefined
+}
+
 // When the first pass over the copy ends (at once if one ended already).
 let scanned: () => void = () => {}
 export const firstPass = new Promise<void>((r) => { scanned = r })

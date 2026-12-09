@@ -364,9 +364,21 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .limits-menu button.lm-item { display: flex; align-items: center; gap: 8px; }
 .limits-menu button.lm-agent { align-items: flex-start; }
 .limits-menu .lm-logo { margin-top: 2px; flex: none; }
+/* Whole-pixel heights above and in the segment bars, so that their 1px lines fall on whole pixels.
+   The menu's rows keep their height when the window is short: the menu scrolls. */
+.limits-menu > * { flex-shrink: 0; }
+.limits-menu .ctx-head { line-height: 16px; }
+.lm-segs { display: flex; flex-direction: column; gap: 6px; padding: 2px 6px 6px; }
+.limits-menu .lm-seg { display: flex; }
+.limits-menu .lm-seg .lm-seg-val { line-height: 14px; }
+.limits-menu .lm-seg button { flex: 1 1 0; min-width: 0; background: var(--card); padding: 5px 4px; line-height: 16px; justify-content: center; text-align: center; font-size: calc(12px * var(--fs, 1)); white-space: nowrap; }
+.limits-menu .lm-seg button:hover:not(:disabled) { background: color-mix(in srgb, var(--card) 88%, rgb(127, 127, 127)); }
+.limits-menu .lm-seg button.on, .limits-menu .lm-seg button.on:hover { background: var(--accent); color: var(--on-accent); }
+.limits-menu [data-pid="limits-span"] button { flex-direction: column; gap: 1px; }
+.lm-seg-val { font-size: calc(11px * var(--fs, 1)); color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.lm-seg button.on .lm-seg-val { color: inherit; opacity: .85; }
 .lm-check { width: 13px; flex: none; display: inline-flex; }
 .lm-agent .lm-check { margin-top: 2px; }
-.lm-val { margin-left: auto; padding-left: 10px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lm-agent-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .lm-plan, .lm-sub { color: var(--muted); }
 .lm-sub { font-size: calc(11.5px * var(--fs, 1)); }
@@ -2321,8 +2333,17 @@ mark.pv-mark { background: var(--hl-draft); color: inherit; border-radius: 2px; 
 .version-picker .version-row { flex: 1; }
 /* As wide as its longest note, up to 400px, so that most notes stay on one line. */
 .version-picker .picker-menu { width: max-content; max-width: min(400px, calc(100vw - 16px)); }
-/* The agents' logos in the sidebar footer's limits sit 1px higher, in line with the text. */
-.usage-each .agent-logo, .usage-logos .agent-logo { position: relative; top: -1px; }
+/* The agents' logos in the sidebar footer's limits stand on the text's baseline and move down
+   by 5px (half their 10px height) less .3em, which puts the middle of each logo at the middle of
+   the digits (measured at scales 1, 2 and 4: 0.1-0.4px lower; Chrome moves it in whole pixels).
+   Inline layout, not flex: the baseline of an empty inline block is its bottom edge, while flex
+   made up a baseline 0.8px higher. A logo centered in the line box moved with the font and the
+   browser. */
+.side-foot-mid .usage { align-items: baseline; }
+.usage-each, .usage-logos { display: inline-block; white-space: nowrap; }
+.usage-each .agent-logo, .usage-logos .agent-logo { display: inline-block; vertical-align: baseline; position: relative; top: calc(5px - .3em); }
+.usage-each .agent-logo { margin-right: 3px; }
+.usage-logos .agent-logo + .agent-logo { margin-left: 2px; }
 /* Select.tsx: a select in place of the native one. The button looks like an input; its label
    stacks all the options in one cell, so it is as wide as the longest one. */
 .dropdown { display: inline-flex; min-width: 0; max-width: 100%; vertical-align: middle; }
