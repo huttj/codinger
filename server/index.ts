@@ -63,7 +63,7 @@ import { MEDIA_MAX, MEDIA_PART, keepMedia, mediaFile } from './media.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, touchedBy, uncommitted } from './files.ts'
 import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
-import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, archiveArtifact, listArtifacts, renameArtifact, noteTool, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
+import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import { linkPreview } from './linkpreview.ts'
@@ -996,7 +996,7 @@ function artifactTool(id: string): Tool {
   return {
     name: 'show_artifact',
     description: 'Show an artifact (a page in the artifacts folder) in the preview pane next to this session, and get the script errors of its load. Call it after you make or change one. Or give url to show a page that a dev server on this machine serves.',
-    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'The artifact\'s folder name' }, url: { type: 'string', description: 'Instead: http://localhost:<port>/...' } } },
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'The artifact\'s folder name' }, url: { type: 'string', description: 'Instead: http://localhost:<port>/...' }, change: { type: 'string', description: 'What this version changed since the version before, in 3 to 8 words ("Adds a filter by country"). The version menu shows it.' } } },
     run: async (args) => {
       const s = get(id)
       if (args?.url) {
@@ -1012,7 +1012,7 @@ function artifactTool(id: string): Tool {
       // This call's place in the conversation, for its line there and the artifact's history.
       const ev = s.getEvents().findLast((e) => e.t === 'assistant' && e.blocks.some((b) => b.type === 'tool_use' && b.name.endsWith('show_artifact')))
       const call = ev?.t === 'assistant' ? ev.blocks.findLast((b) => b.type === 'tool_use' && b.name.endsWith('show_artifact')) : undefined
-      const v = showArtifact(name, { sid: id, seq: ev?.seq ?? 0, ts: Date.now(), show: true, ws: wsOf(sessions.get(id)?.meta), tool: call?.type === 'tool_use' ? call.id : undefined, turn: ev ? turnOf(s.getEvents(), ev.seq) : undefined })
+      const v = showArtifact(name, { sid: id, seq: ev?.seq ?? 0, ts: Date.now(), show: true, ws: wsOf(sessions.get(id)?.meta), tool: call?.type === 'tool_use' ? call.id : undefined, turn: ev ? turnOf(s.getEvents(), ev.seq) : undefined }, typeof args?.change === 'string' ? args.change : undefined)
       artifactsChanged()
       broadcast({ type: 'preview', sessionId: id, target: { artifact: name }, at: Date.now() })
       return `Shown in the preview pane (http://127.0.0.1:${artifactsPort}/${name}/), version ${v}. To show this version in a message, write ![caption](artifact:${name}@${v}) on a line of its own. ${await reportOf(name)}`
@@ -1229,6 +1229,14 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     }
     if (id && b === 'title' && method === 'POST') {
       try { renameArtifact(id, String((await json(req)).title ?? '')) } catch (e) { throw new HttpError(400, (e as Error).message) }
+      artifactsChanged()
+      return send(res, 200, { ok: true })
+    }
+    // What versions changed: { notes: { <version>: "a few words" } }.
+    if (id && b === 'notes' && method === 'POST') {
+      const notes = (await json(req)).notes
+      if (!notes || typeof notes !== 'object') throw new HttpError(400, 'Send { notes: { <version>: "what it changed" } }.')
+      try { noteVersions(id, notes) } catch (e) { throw new HttpError(400, (e as Error).message) }
       artifactsChanged()
       return send(res, 200, { ok: true })
     }

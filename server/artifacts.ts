@@ -37,7 +37,8 @@ fs.mkdirSync(BLOBS, { recursive: true })
 
 // versions: what its files were (path -> sha256 of a blob in artifact-versions/) at each change.
 // turn: "<session>:<seq>" of the turn that made it; later changes in that turn update it.
-type Version = { n: number; at: number; files: Record<string, string>; turn?: string }
+// note: what changed since the version before, in a few words (the agent's show_artifact change).
+type Version = { n: number; at: number; files: Record<string, string>; turn?: string; note?: string }
 // starred: when the user starred it (the star shows on every device that connects here).
 // archived: when the user archived it (archiveArtifact). A new version takes it out of the archive.
 type Rec = { created?: ArtifactTouch; edits: ArtifactTouch[]; published?: ArtifactPublished; versions?: Version[]; starred?: number; archived?: number }
@@ -180,7 +181,7 @@ export function listArtifacts(): Artifact[] {
   for (const e of fs.readdirSync(ARTIFACTS, { withFileTypes: true })) {
     if (!e.isDirectory() || !NAME_RE.test(e.name) || !fs.existsSync(path.join(dirOf(e.name), 'index.html'))) continue
     const r = record[e.name] ?? { edits: [] }
-    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, archived: r.archived, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at }) => ({ n, at })), workspaces: workspacesOf(r) }
+    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, archived: r.archived, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at, note }) => ({ n, at, ...(note ? { note } : {}) })), workspaces: workspacesOf(r) }
     try { const m = manifest(e.name); a.title = m.title || e.name; a.description = m.description; if (!r.published && m.isle) a.isle = m.isle } catch (err) { a.error = `artifact.json: ${(err as Error).message}` }
     if (publishing[e.name]) a.publishing = publishing[e.name]
     out.push(a)
@@ -285,6 +286,7 @@ The page reads its data by slot name: \`const rows = await prolifica.data('rows'
 - Make the page work at any width and in light and dark (prefers-color-scheme). Size charts from their container, and draw them again on resize.
 - Put \`data-pid="a-stable-name"\` on each chart, card and control.
 - After you make or change an artifact, call show_artifact with its name. It shows the page to the user and returns the script errors of the load. Fix them until it loads clean.
+- Give show_artifact \`change\` too: what this version changed since the version before, in 3 to 8 words, like "Adds a filter by country" or "Fixes the dark-mode colors". The version menu shows it. When you show the same version again in the same turn, give the change for the whole version, not only the last edit. Leave it out when nothing changed.
 - Codinger keeps one version of an artifact for each of your turns: all your changes in one turn update that version. A change to the data alone (the files in \`data/\` and the files artifact.json binds) does not make a new version: it updates the last one. So the versions are the steps of the page. Keep the data in \`data/\`, not in the page, and do not keep a log or a cache that changes at each run elsewhere in the artifact folder.
 - To show an artifact in a message too, write \`![caption](artifact:<name>@<n>)\` on a line of its own, with the version n that show_artifact returned. The message shows a card with the caption: a click opens that version in the preview pane, and a button opens it in a new window. Put the card where the artifact comes up in your message. Do not put its index.html in a message as a markdown image: that copy has no data and no \`prolifica\`.
 - To change an artifact, edit it in place, even one another session made: Codinger records which session changed what.
@@ -305,10 +307,27 @@ export function checkArtifact(name: string): string | null {
   return null
 }
 
-// The version shown.
-export function showArtifact(name: string, t: ArtifactTouch): number {
+// The version shown. change: what that version changed, from the agent; a later show in the same
+// turn says it again for the whole version, so it takes the place of the one before.
+export function showArtifact(name: string, t: ArtifactTouch, change?: string): number {
   reports.delete(name)
-  return touch(name, t)
+  const v = touch(name, t)
+  if (change) noteVersions(name, { [v]: change })
+  return v
+}
+
+// Set what versions changed (version number -> a few words). An empty note removes it.
+export function noteVersions(name: string, notes: Record<number, string>) {
+  const r = record[name]
+  if (!r) throw new Error(`There is no artifact "${name}".`)
+  for (const [n, text] of Object.entries(notes)) {
+    const ver = r.versions?.find((x) => x.n === Number(n))
+    if (!ver) continue
+    const note = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
+    if (note) ver.note = note
+    else delete ver.note
+  }
+  saveRecord()
 }
 
 // ![caption](artifact:<name>) in a message, with no @<n>: the version its files are now, so

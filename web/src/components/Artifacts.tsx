@@ -318,19 +318,17 @@ export function Picker<T>({ value, choices, onPick, label, className }: { value:
 }
 
 // Which version shows: the latest (the artifact as it is now) or any one kept, newest first,
-// each with when and which session left it.
+// each with when and what it changed.
 function VersionPicker({ a, v, onPick }: { a: Artifact; v?: number; onPick(v?: number): void }) {
-  const st = useStore()
   if (!a.versions?.length) return null
   const on = (n: number) => { const h = a.published?.history?.find((x) => x.local === n); return h && `Prolifica v${h.version}` }
-  const who = (n: number) => { const t = a.edits.find((e) => e.v === n); return t && st.sessions.find((x) => x.id === here(t.sid))?.title }
   const choices = [...a.versions].reverse().map((x) => ({
     value: x.n === a.latest ? 0 : x.n,
-    // "v37 · 46m" at the left, the age in gray, and the cost at the right edge. Then the session that made
-    // it. The newest is at the top: it needs no word.
+    // "v37 · 46m" at the left, the age in gray, and the cost at the right edge. Then what it changed.
+    // The newest is at the top: it needs no word.
     label: <span className="version-row"><span>v{x.n}<span className="version-age">· {timeAgo(x.at).replace(/^just /, '').replace(/ ago$/, '')}</span></span><span>{a.cost?.versions[x.n] ? costLabel(a.cost.versions[x.n]) : ''}</span></span>,
     short: `v${x.n}`,
-    sub: [who(x.n), on(x.n)].filter(Boolean).join(' · '),
+    sub: [x.note, on(x.n)].filter(Boolean).join(' · '),
   }))
   return <Picker label="Version" className="version-picker" value={v != null && v !== a.latest ? v : 0} choices={choices} onPick={(n) => onPick(n || undefined)} />
 }

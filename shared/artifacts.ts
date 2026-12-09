@@ -24,7 +24,7 @@ export type Artifact = {
   starred?: number        // when the user starred it
   archived?: number       // when the user archived it: the Artifacts page lists it only in archive mode
   latest?: number         // its newest version
-  versions?: { n: number; at: number }[]   // every version kept, oldest first
+  versions?: { n: number; at: number; note?: string }[]   // every version kept, oldest first; note: what it changed
   error?: string          // its artifact.json could not be read
   isle?: string           // the isle it is ("isle" in artifact.json), while it is not published from here yet
   cost?: ArtifactCost      // what the work on it cost, once Codinger has read its sessions' transcripts
