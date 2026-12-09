@@ -42,13 +42,14 @@ import { backfillClaudeTokens } from './claudetokens.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { forgetIcon, setIcon } from './icons.ts'
 import { previewOf, searchTranscripts } from './search.ts'
-import { MAIL_TOOLS, flushMail, mailTools, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey } from './mail.ts'
+import { MAIL_TOOLS, flushMail, mailTools, noteTo, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey } from './mail.ts'
+import { decideRemote, inboxList, mayWrite, startRemoteMail } from './remotemail.ts'
 import { AUTOPILOT_MODES, amount, nudge, startAutopilot, usedOf, verdict } from './autopilot.ts'
 import { blame, initFileHistory, noteEdit, record as recordVersion, versions } from './filehistory.ts'
 import { claim, refresh, toolEnded, toolStarted, whoChanged } from './changes.ts'
 import { CLAUDE, authState, cancelLogin, childEnv, initAuth, needed as authNeeded, startLogin, submitCode } from './auth.ts'
 import { deviceType, findDevice } from './device.ts'
-import { onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote } from './remote.ts'
+import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote } from './remote.ts'
 import { accessNote, artifactAllowed, checkApi, Denied, filterArtifacts, filterMsg, filterTasks, levelIn, sharingDeps, whoIs, type Who } from './sharing.ts'
 import { startUpdates, updateModeChanged, updateNow, updatePrompt, updateStatus } from './update.ts'
 import {
@@ -551,6 +552,13 @@ startTasks({ changed: (tasks) => broadcast({ type: 'tasks', tasks }), ended: tas
 startModelCheck()
 void providers()
 startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify, cacheGuard: () => settings.cacheGuard ?? DEFAULT_CACHE_GUARD })
+// Messages to and from sessions on your other machines (server/remotemail.ts).
+startRemoteMail({
+  allowAll: () => settings.remoteMailAll === true,
+  setAllowAll: (on: boolean) => { settings = { ...settings, remoteMailAll: on }; saveSettings(settings); broadcast({ type: 'settings', settings }) },
+  changed: metaChanged, push: remoteNotify, note: noteTo,
+  workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } },
+})
 // Autopilot goes on in sessions the last server left between turns (a handed-on busy one
 // gets there when its turn ends).
 setTimeout(() => { for (const s of sessions.values()) autopilotTurn(s, false, true) }, 3000)
@@ -1348,6 +1356,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       // One emoji's own tone at a time: { emojiToneFor: { emoji, tone } }; tone null: back to emojiTone.
       ...(body.emojiToneFor ? { emojiTones: setOwnTone(settings.emojiTones ?? {}, body.emojiToneFor.emoji, body.emojiToneFor.tone) } : {}),
       ...(typeof body.mcpStartOff === 'boolean' ? { mcpStartOff: body.mcpStartOff } : {}),
+      ...(typeof body.remoteMailAll === 'boolean' ? { remoteMailAll: body.remoteMailAll } : {}),
       ...(typeof body.mcpClaude === 'boolean' ? { mcpClaude: body.mcpClaude } : {}),
       ...(Array.isArray(body.mcpAlways) ? { mcpAlways: body.mcpAlways.map(String) } : {}),
       ...(body.plan && Number.isFinite(body.plan.usd) && body.plan.usd >= 0 ? { plan: { tier: String(body.plan.tier ?? ''), usd: body.plan.usd, ...(body.plan.yearly ? { yearly: true } : {}) } } : {}),
@@ -1559,6 +1568,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     else throw notFound()
     return send(res, 200, authState())
   }
+  // The sessions here that a caller may see, for an agent on another machine (list_sessions with machine).
+  if (a === 'inbox' && !id && method === 'GET') return send(res, 200, inboxList(who, metas()))
   if (a !== 'sessions') throw notFound()
 
   if (!id && method === 'POST') {
@@ -1707,6 +1718,14 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       ...(type === 'application/octet-stream' ? { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}` } : {}),
     })
   }
+  // Before a message from another machine (server/remotemail.ts): may it go in without the
+  // sender's user's OK? No text comes with this. The name only to a caller that sees the session.
+  if (b === 'inbox' && method === 'GET') {
+    const caller = callerOf(req.headers)
+    if (!who.remote || !who.machine || caller?.kind !== 'machine') throw new HttpError(403, 'Only another of your machines asks this')
+    const sees = !!levelIn(who, s.meta.workspace)
+    return send(res, 200, { may: mayWrite(who, s.meta, `${caller.name}~${url.searchParams.get('from') ?? ''}`), ...(sees ? { title: s.meta.title } : {}) })
+  }
   if (b === 'notes' && !c && method === 'GET') return send(res, 200, { path: notesPath(s.meta), text: readNotes(s.meta) })
   if (b === 'autopilot' && method === 'DELETE') { endAutopilot(s, 'you turned it off'); return send(res, 200, s.meta) }
   if (method !== 'POST') throw notFound()
@@ -1742,6 +1761,29 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     case 'mail':
       try { release(s, String(c), body.send !== false, String(body.note ?? '')) } catch (e) { throw new HttpError(404, (e as Error).message) }
       return send(res, 200, { ok: true })
+    // A message from a session on another of your machines (server/remotemail.ts). Only a machine
+    // sends it. It is from "<machine>~<id>", with the machine's name as the hub says it, so the
+    // receiver can answer. It goes in when this machine lets that one write in the session's
+    // workspace, when the session has a channel to the sender, or when you said yes to it in the
+    // sender's session (approved). checkApi lets it through to here for that.
+    case 'inbox': {
+      const caller = callerOf(req.headers)
+      if (!who.remote || !who.machine || caller?.kind !== 'machine') throw new HttpError(403, 'Only another of your machines sends messages here')
+      if (!/^[\w-]{1,40}$/.test(String(body.from ?? ''))) throw new HttpError(400, 'from must be a session id')
+      const from = `${caller.name}~${body.from}`
+      if (!mayWrite(who, s.meta, from) && body.approved !== true) throw new HttpError(403, `${remoteName()} does not let ${caller.name} write there without the user's OK on ${caller.name}`)
+      const r = body.replyTo && typeof body.replyTo.id === 'string' ? { id: String(body.replyTo.id).slice(0, 40), text: String(body.replyTo.text ?? '').slice(0, 400) } : undefined
+      try {
+        const text = postRemote(s, from, String(body.title ?? '').slice(0, 200), String(body.text ?? ''), { machine: { name: caller.name, key: caller.id }, replyTo: r })
+        return send(res, 200, { text })
+      } catch (e) { throw new HttpError(409, (e as Error).message) }
+    }
+    // Your answer to this session's message to another machine: once, session, all, or no.
+    case 'outbox': {
+      const choice = ['once', 'session', 'all', 'no'].includes(body.choice) ? body.choice : 'no'
+      try { await decideRemote(s, String(c), choice, String(body.note ?? '')) } catch (e) { throw new HttpError(404, (e as Error).message) }
+      return send(res, 200, { ok: true })
+    }
     case 'rewind': {
       // Delete from a message on; with parts, send them in its place (an edit).
       try { s.rewind(Number(body.seq)) } catch (e) { throw new HttpError(400, (e as Error).message) }

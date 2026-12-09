@@ -774,7 +774,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
   const { sessions, artifacts } = useStore()
   const parent = sessions.find((x) => x.id === s.parentId)
   const made = artifactsOf(artifacts, s.id)
-  const asks = sendAsksOf(sessions, s.id).length
+  const asks = sendAsksOf(sessions, s.id).length + (s.outbox?.length ?? 0)
   return (
     // A link to the session, so a Cmd+click or a middle click opens it in a new tab in the background, as the browser does.
     <a href={sessionUrl(s.id, s)} draggable={false} className={`row${active ? ' active' : ''}${s.unread ? ' unread' : ''}${alertOf(s) ? ' alert' : ''}${s.status === 'error' ? ' error' : ''}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={(e) => { if (!newTab(e)) { e.preventDefault(); select(s.id) } }} onPointerDown={onPointerDown} onContextMenu={onMenu && ((e) => onMenu(e, rowItems(s)))}>

@@ -13,7 +13,7 @@
 import { imageToken, splitImages } from '../../shared/images.ts'
 import { fileToken, splitFiles } from '../../shared/files.ts'
 import { pasteLabel, pasteToken, splitPastes } from '../../shared/pastes.ts'
-import { currentMachine, localId, machineOf, media, state } from './store.ts'
+import { currentMachine, idFrom, localId, machineOf, media, state } from './store.ts'
 import { critterUrl } from './critterIcon.tsx'
 import { highlight } from './highlight.ts'
 
@@ -148,13 +148,15 @@ const INLINE: [RegExp, string, number, number][] = [
   [/\[[^\]\n]+\]\([^)\s]*\)/y, 'md-link', 1, 0],
 ]
 
-// The session an @ mention names: an id of 8 hex digits, on the current machine first.
+// The session an @ mention names: an id of 8 hex digits, on the current machine first; or
+// "<machine>~<id>" for a session on another machine (Mentions.tsx).
 export function mentioned(id: string) {
+  if (id.includes('~')) { const g = idFrom(currentMachine(), id); return state.sessions.find((x) => x.id === g) }
   const all = state.sessions.filter((x) => x.kind === 'worker' && localId(x.id) === id)
   return all.find((x) => machineOf(x.id) === currentMachine()) ?? all[0]
 }
 // A mention is a link with a kind ([name](session:<id>), from the @ menu), or @<id> in older text.
-const MENTION = /\[([^\]\n]*)\]\(session:([0-9a-f]{8})\)|@([0-9a-f]{8})(?![\w-])/y
+const MENTION = /\[([^\]\n]*)\]\(session:((?:[a-z0-9-]{1,40}~)?[0-9a-f]{8})\)|@([0-9a-f]{8})(?![\w-])/y
 // The pill draws the critter and the name with CSS (styles.css: .md-mention), so they are not text.
 // It says the name in the link, as the message does (util.ts: sessionLink), or the session's name.
 function mention(text: string, i: number): [Node, number] | null {

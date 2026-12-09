@@ -93,6 +93,9 @@ function MachinePanel() {
         ))}
       </>}
       <SharingPanel self={r.label ?? r.name} name={r.name} />
+      {/* server/remotemail.ts: "Allow for all sessions" on a held message turns this on. */}
+      <label className="toggle" data-pid="remote-mail-all"><input type="checkbox" checked={st.machines[LOCAL]?.settings.remoteMailAll === true} onChange={(e) => void api('/api/settings', 'PUT', { remoteMailAll: e.target.checked }, LOCAL)} /> Agents here send messages to your other machines without asking</label>
+      <p className="muted">When it is off, a message to a machine that does not let this one write there waits for your OK in the session that sends it.</p>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect } from 'react'
-import { api, artifactIn, changed, globalId, opened, select, start, state, useStore, currentMachine, currentWorkspace, labelOf, localId, machineOf, setSideHidden, sideHidden, workspaces, wsOf } from './store.ts'
+import { api, artifactIn, changed, globalId, idFrom, opened, select, start, state, useStore, currentMachine, currentWorkspace, labelOf, localId, machineOf, setSideHidden, sideHidden, workspaces, wsOf } from './store.ts'
 import type { SessionMeta } from '../../shared/types.ts'
 import { useState } from 'react'
 import { Sidebar } from './components/Sidebar.tsx'
@@ -257,7 +257,7 @@ document.addEventListener('click', (e) => {
   e.preventDefault()
   const id = a.dataset.session!, from = a.closest<HTMLElement>('[data-sid]')?.dataset.sid
   const machine = from ? machineOf(from) : currentMachine()
-  const s = state.sessions.find((x) => x.id === globalId(machine, id))
+  const s = state.sessions.find((x) => x.id === idFrom(machine, id))
     ?? state.sessions.find((x) => machineOf(x.id) === machine && localId(x.id).startsWith(id) && id.length >= 6)
   if (s) openSession(s.id, e)
 })

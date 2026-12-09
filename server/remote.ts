@@ -378,6 +378,20 @@ export async function remoteProxy(req: http.IncomingMessage, res: http.ServerRes
   else res.end()
 }
 
+// A request from this server to one of your other machines (/m/<name>/…) or to the hub itself
+// (/_remote/…), with this machine's token: for messages between sessions on two machines
+// (server/remotemail.ts). It needs the token only, not the switch: a machine whose remote access
+// is off can still reach the others, as its page can.
+export async function hubFetch(target: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
+  if (!saved.token) throw new Error(`This machine is not connected to ${hubName(hubUrl())}. Connect it in Settings → Remote access.`)
+  return fetch(hubUrl() + target, {
+    method: init.method ?? 'GET',
+    headers: { authorization: `Bearer ${saved.token}`, ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    signal: AbortSignal.timeout(30_000),
+  }).catch((e: Error & { cause?: Error }) => { throw new Error(`Could not reach ${hubName(hubUrl())}: ${e.cause?.message ?? e.message}`) })
+}
+
 // A push notification to each browser that subscribed (remote/src/push.ts), if this machine is connected.
 // Why no notification went, or null when one did. A hub from before October 2026 does not say how
 // many browsers took it: then a push it took counts as sent.

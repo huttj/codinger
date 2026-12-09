@@ -72,6 +72,10 @@ export function checkApi(who: Who, method: string, [a, id, b]: string[], notFoun
   // The usage ledger goes to each of your machines whatever this machine shares, so that the cost
   // totals are the same everywhere. The route leaves out the titles of sessions the caller does not see.
   if (who.machine && a === 'usage' && id === 'ledger' && method === 'GET') return
+  // A message from a session on another machine, and the question before it: the route decides,
+  // by what this machine shares, the session's channels, and your OK on the sender's machine
+  // (server/remotemail.ts).
+  if (who.machine && a === 'sessions' && id && b === 'inbox' && (method === 'POST' || method === 'GET')) return
   const acc = who.access
   if (!acc) throw denied(who, 'see or use anything here')
   if (acc.all) return
@@ -79,6 +83,7 @@ export function checkApi(who: Who, method: string, [a, id, b]: string[], notFoun
   // Content-addressed images and media, and the model list: nothing that names a workspace.
   if (read && (a === 'models' || a === 'providers' || a === 'agent-logos' || a === 'images' || a === 'media')) return
   if (a === 'remote' && read && !id) return
+  if (a === 'inbox' && read && !id) return // only the sessions of its workspaces: in the route (server/remotemail.ts)
   if (a === 'sessions') {
     if (!id && method === 'POST') { if (anyWrite(acc)) return; throw denied(who, 'start sessions') } // the workspace: in the route
     if (id === 'order' && method === 'PUT' && anyWrite(acc)) return                                   // only its sessions: in the route

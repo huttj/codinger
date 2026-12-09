@@ -4,7 +4,7 @@ import { highlight } from './highlight.ts'
 import DOMPurify from 'dompurify'
 import type { ImageRef } from '../../shared/types.ts'
 import { MEDIA_URL, embedOf, mediaKind } from '../../shared/media.ts'
-import { api, localId, media, state } from './store.ts'
+import { api, here, localId, media, state } from './store.ts'
 import { mentioned } from './mdlive.ts'
 import { critterUrl } from './critterIcon.tsx'
 import { sessionUrl } from './url.ts'
@@ -75,10 +75,14 @@ function urlCode({ text }: { text: string }): string | false {
 // the link says the session's name; with a title that is not its name, a tip says the name.
 // A link to a session that this machine knows has its critter before the name, as an @ mention has.
 const critterSpan = (url: string) => `<span class="session-link-critter" style="background-image: url('${url}')"></span>`
+// "<machine>~<id>": a session on another machine (server/remotemail.ts).
+const SESSION_HREF = /^session:((?:[a-z0-9-]{1,40}~)?[\w.-]+)$/
+const linkedSession = (id: string) => id.includes('~') ? state.sessions.find((x) => x.id === here(id))
+  : state.sessions.find((x) => localId(x.id) === id) ?? (id.length >= 6 ? state.sessions.find((x) => localId(x.id).startsWith(id)) : undefined)
 function sessionLink(href: string, html: string): string | false {
-  const id = /^session:([\w.-]+)$/.exec(href)?.[1]
+  const id = SESSION_HREF.exec(href)?.[1]
   if (!id) return false
-  const s = state.sessions.find((x) => localId(x.id) === id) ?? (id.length >= 6 ? state.sessions.find((x) => localId(x.id).startsWith(id)) : undefined)
+  const s = linkedSession(id)
   const said = html.replace(/<[^>]*>/g, '').trim()
   const tip = s && said && said !== s.title ? ` data-tip="${escapeHtml(s.title).replace(/"/g, '&quot;')}"` : ''
   // The session's own address, so that Cmd+click and a middle click open it in a new tab, as on any link.

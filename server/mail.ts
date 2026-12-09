@@ -17,6 +17,8 @@ import type { Session } from './session.ts'
 import type { Tool } from './mcp.ts'
 import { knownProviders } from './providers.ts'
 import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
+import { isRemoteId, otherMachines, ownId, remoteSessions, sendRemote } from './remotemail.ts'
+import { remoteName } from './remote.ts'
 
 export const MAX_DEPTH = 2      // a top session, its children, and theirs
 export const MAX_CHILDREN = 8   // children of one session that are not archived
@@ -79,7 +81,8 @@ function isAncestor(id: string, m: SessionMeta): boolean {
 }
 
 // A session id as a tool got it: with or without the @ the header shows (@7ef1aff9).
-export const sessionKey = (id: unknown) => String(id ?? '').trim().replace(/^@/, '')
+// An id with this machine's name in front ("<machine>~<id>") is a session here too.
+export const sessionKey = (id: unknown) => ownId(String(id ?? '').trim().replace(/^@/, ''))
 
 function session(id: unknown): Session {
   const s = ctx.sessions.get(sessionKey(id))
@@ -102,7 +105,8 @@ function refusal(from: SessionMeta, to: SessionMeta, reply = false): string | nu
 }
 
 // reply: an answer to a message the receiver sent, which goes to another workspace without your OK.
-function post(to: Session, m: Omit<Mail, 'id' | 'ts'>, reply = false): Mail {
+// remote: from a session on another machine, whose user said yes on that machine already.
+function post(to: Session, m: Omit<Mail, 'id' | 'ts'>, reply = false, remote = false): Mail {
   const mail: Mail = { ...m, id: `m${randomUUID().slice(0, 7)}`, ts: Date.now() }
   // A message to an archived session, to another workspace, or to an expired cache waits for your
   // yes or no, in the sender's session too.
@@ -113,7 +117,7 @@ function post(to: Session, m: Omit<Mail, 'id' | 'ts'>, reply = false): Mail {
     // To another workspace: it waits for your yes or no, in the sender's session too.
     mail.held = mail.cross = true
     void ctx.push({ title: m.title, body: `Asks to write to "${excerpt(to.meta.title, 40)}" in workspace ${ctx.workspace(to.meta).name}: ${excerpt(m.text, 90)}`, session: m.from })
-  } else if (!m.decided && isCold(to.meta)) {
+  } else if (!m.decided && !remote && isCold(to.meta)) {
     // An idle note waits too: it would also write the parent's whole context to the cache again.
     mail.held = mail.cold = true
     void ctx.push({ title: m.title, body: m.idle ? `Is idle. The note to "${excerpt(to.meta.title, 40)}" waits: its cache expired.` : `Asks to write to "${excerpt(to.meta.title, 40)}", whose cache expired: ${excerpt(m.text, 80)}`, session: m.from })
@@ -124,6 +128,21 @@ function post(to: Session, m: Omit<Mail, 'id' | 'ts'>, reply = false): Mail {
   flushMail(to)
   return mail
 }
+
+// A message from a session on another machine (server/remotemail.ts): from is "<machine>~<its id>";
+// machine: its name and its key in the sharing settings. The route checked that it may go in.
+// What the sender hears of it; an error when the receiver does not take it.
+export function postRemote(to: Session, from: string, title: string, text: string, o: { machine: { name: string; key: string }; replyTo?: { id: string; text: string } }): string {
+  if (to.meta.kind !== 'worker') throw new Error(`No session ${to.meta.id}`)
+  if (!text.trim()) throw new Error('The message is empty')
+  if (to.meta.archived) throw new Error(`"${to.meta.title}" is archived. The user can take it out of the archive on that machine.`)
+  const why = refusal({ id: from, parentId: null } as unknown as SessionMeta, to.meta)
+  if (why) throw new Error(why)
+  return sent(to, post(to, { from, title: title || o.machine.name, text, machine: o.machine, ...(o.replyTo ? { replyTo: o.replyTo } : {}) }, true, true))
+}
+
+// Codinger's note to a session (server/remotemail.ts: your answer about its message to another machine).
+export const noteTo = (s: Session, text: string) => { post(s, { from: s.meta.id, title: s.meta.title, text, decided: true }) }
 
 // What the sender hears of its message.
 // A child's prompt cache: a message after it expires writes the whole context to the cache again.
@@ -273,10 +292,12 @@ export function mailTools(id: string): Tool[] {
     {
       name: 'list_sessions',
       description: 'The other Codinger sessions (each a full Claude Code session with a name): id, title, directory, status, workspace, parent and children, what each is to you, its context use and its prompt cache, and whether it takes messages from you (every session does, unless it closed its inbox with set_inbox; a message to a session in another workspace waits for the user\'s OK). It also lists your archived children. A message to a session whose cache expired writes its whole context to the cache again, at full price, and with a large context it waits for the user\'s OK: write to such a session only when you have something it needs, not only to thank it or to say that you got its message.',
-      inputSchema: { type: 'object', properties: {} },
-      run: () => {
+      inputSchema: { type: 'object', properties: { machine: { type: 'string', description: 'The name of another of the user\'s machines (the last entry lists them): the sessions there that this machine may see. Their ids are <machine>~<id>; send_message takes them. Omit it for the sessions on this machine.' } } },
+      run: async ({ machine }) => {
         const m = me().meta
-        return workers().filter((x) => !x.archived || x.parentId === m.id).map((x) => ({
+        if (machine && String(machine) !== remoteName()) return remoteSessions(String(machine))
+        const others = await otherMachines()
+        const list: Record<string, unknown>[] = workers().filter((x) => !x.archived || x.parentId === m.id).map((x) => ({
           id: x.id, title: x.title, cwd: x.cwd, status: x.status, workspace: ctx.workspace(x).name,
           ...(x.archived ? { archived: true } : {}),
           ...(x.id === m.id ? { you: true } : { is: relation(m, x) ?? (x.parentId && x.parentId === m.parentId ? 'sibling' : 'other') }),
@@ -286,6 +307,8 @@ export function mailTools(id: string): Tool[] {
           ...(x.id === m.id ? {} : { takes_messages_from_you: !refusal(m, x) }),
           ...(x.id !== m.id && apart(m, x) ? { needs_user_ok: 'in another workspace' } : {}),
         }))
+        if (others.length) list.push({ other_machines: others, note: 'Call list_sessions with machine to see the sessions there. messages: yes (it goes in at once), asks (it waits for the user\'s OK in your session first), closed (its inbox is closed).' })
+        return list
       },
     },
     {
@@ -316,9 +339,14 @@ export function mailTools(id: string): Tool[] {
     },
     {
       name: 'send_message',
-      description: 'Send a message to another session. It goes in at once if the session is between turns, or when its turn ends. A session with an item marked critical for the user takes nothing before the user\'s next message there: yours goes in with it. Any session takes your messages, unless it closed its inbox with set_inbox (see list_sessions); your parent and your children always do. A message to an archived session waits for the user\'s OK: after a yes it takes the session out of the archive, and after a no you hear that it did not go. A message to a session in another workspace (not your parent or your child) also waits for the user\'s OK, as does a message to a session whose prompt cache expired, with a large context. To answer a message you got, use reply.',
-      inputSchema: { type: 'object', required: ['to', 'message'], properties: { to: { type: 'string', description: 'The session id' }, message: { type: 'string' } } },
+      description: 'Send a message to another session. It goes in at once if the session is between turns, or when its turn ends. A session with an item marked critical for the user takes nothing before the user\'s next message there: yours goes in with it. Any session takes your messages, unless it closed its inbox with set_inbox (see list_sessions); your parent and your children always do. A message to an archived session waits for the user\'s OK: after a yes it takes the session out of the archive, and after a no you hear that it did not go. A message to a session in another workspace (not your parent or your child) also waits for the user\'s OK, as does a message to a session whose prompt cache expired, with a large context. A session on another of the user\'s machines has the id <machine>~<id> (from list_sessions with machine, or from a link the user gave): it goes in at once when that machine\'s sharing settings let this machine write in the receiver\'s workspace, or when the receiver wrote to you first; else it waits for the user\'s OK in your session, and goes after a yes. To answer a message you got, use reply.',
+      inputSchema: { type: 'object', required: ['to', 'message'], properties: { to: { type: 'string', description: 'The session id; <machine>~<id> for a session on another machine' }, message: { type: 'string' } } },
       run: ({ to, message }) => {
+        const key = sessionKey(to)
+        if (isRemoteId(key)) {
+          if (!String(message ?? '').trim()) throw new Error('Give a message')
+          return sendRemote(me(), key, String(message))
+        }
         const m = me().meta, s = session(to)
         const why = refusal(m, s.meta)
         if (why) throw new Error(why)
@@ -336,6 +364,10 @@ export function mailTools(id: string): Tool[] {
         for (const e of me().getEvents()) if (e.t === 'user') for (const p of e.parts) if (p.kind === 'mail' && p.id === mid) orig = p
         if (!orig) throw new Error(`You got no message \`${mid}\`.`)
         if (isNote(orig)) throw new Error('That is a note from Codinger. Use send_message to write to the session.')
+        if (isRemoteId(orig.from)) {
+          if (!String(message ?? '').trim()) throw new Error('Give a message')
+          return sendRemote(me(), orig.from, String(message), { replyTo: { id: mid, text: excerpt(orig.text) } })
+        }
         const m = me().meta, s = session(orig.from)
         const why = refusal(m, s.meta, true)
         if (why) throw new Error(why)
@@ -352,7 +384,7 @@ export function mailTools(id: string): Tool[] {
         if (mode === 'any') m.mailFilter = undefined
         else if (mode === 'only') {
           const list = (Array.isArray(ids) ? ids : []).map(sessionKey)
-          const unknown = list.filter((x) => !metaOf(x))
+          const unknown = list.filter((x) => !metaOf(x) && !isRemoteId(x))
           if (unknown.length) throw new Error(`No sessions ${unknown.join(', ')}. Call list_sessions.`)
           if (!list.length) throw new Error('Give the ids')
           m.mailFilter = { mode: 'only', ids: list }

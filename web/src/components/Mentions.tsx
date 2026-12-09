@@ -4,26 +4,32 @@
 // can have "@<its id>", which shows the same), and Escape or the right arrow
 // closes the menu; it closes by itself when nothing matches. The field shows the id as a pill
 // with the session's critter and name (mdlive.ts: mention). The sessions are those of the field's
-// machine, since an id names a session on one machine; archived ones come last.
+// machine, and, while the sidebar shows remote sessions (the Remote switch), those of your other
+// machines, with a cloud: their link has the id "<machine>~<id>", which an agent can send messages
+// to (server/remotemail.ts). Archived ones come last.
 
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { SessionMeta } from '../../../shared/types.ts'
-import { currentMachine, localId, machineOf, state } from '../store.ts'
+import { currentMachine, idOn, labelOf, localId, machineOf, machineShown, state } from '../store.ts'
+import { CloudIcon } from './Icons.tsx'
 import { fatigue, timeAgo } from '../util.ts'
 import { Mascot } from './Mascot.tsx'
 import { baseName } from './FileView.tsx'
 
 const MAX = 8
 
-// What the menu puts in the text for a session. Brackets in the name would end the link text.
-export const mentionText = (s: SessionMeta) => `[${s.title.replace(/\[/g, '(').replace(/\]/g, ')').trim() || localId(s.id)}](session:${localId(s.id)})`
+// What the menu puts in the text for a session, for a field on `machine`. Brackets in the name would end the link text.
+export const mentionText = (s: SessionMeta, machine = currentMachine()) => `[${s.title.replace(/\[/g, '(').replace(/\]/g, ')').trim() || localId(s.id)}](session:${idOn(machine, s.id)})`
 
 // The sessions for what follows the @: a name that starts with it, then a word in the name that
 // does, then a name or folder that has it, then an id that starts with it. The most recent first in each.
 export function mentionMatches(q: string, machine = currentMachine()): SessionMeta[] {
-  const all = state.sessions.filter((s) => s.kind === 'worker' && machineOf(s.id) === machine)
-    .sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || b.lastActivity - a.lastActivity)
+  // Sessions on the field's machine first, then the other machines' ones that take a message at
+  // once, then those where it waits for the user's OK (this machine may only read there: readOnly).
+  const away = (s: SessionMeta) => machineOf(s.id) === machine ? 0 : s.readOnly ? 2 : 1
+  const all = state.sessions.filter((s) => s.kind === 'worker' && (machineOf(s.id) === machine || (machineShown(machineOf(s.id)) && !s.archived)))
+    .sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || away(a) - away(b) || b.lastActivity - a.lastActivity)
   const w = q.toLowerCase().trim(), words = w.split(/\s+/).filter(Boolean)
   if (!w) return all.slice(0, MAX)
   const escape = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -40,13 +46,13 @@ export function mentionMatches(q: string, machine = currentMachine()): SessionMe
     return -1
   }
   return all.map((s) => [s, rank(s)] as const).filter(([, r]) => r >= 0)
-    .sort((a, b) => a[1] - b[1] || Number(!!a[0].archived) - Number(!!b[0].archived) || b[0].lastActivity - a[0].lastActivity)
+    .sort((a, b) => a[1] - b[1] || Number(!!a[0].archived) - Number(!!b[0].archived) || away(a[0]) - away(b[0]) || b[0].lastActivity - a[0].lastActivity)
     .slice(0, MAX).map(([s]) => s)
 }
 
 // The menu, over the page at the caret: above it when there is more room above (the message box
 // is at the bottom of the screen), else below it.
-export function MentionMenu({ list, index, at, onPick, onMark }: { list: SessionMeta[]; index: number; at: DOMRect; onPick(s: SessionMeta): void; onMark(i: number): void }) {
+export function MentionMenu({ list, index, at, machine = currentMachine(), onPick, onMark }: { list: SessionMeta[]; index: number; at: DOMRect; machine?: string; onPick(s: SessionMeta): void; onMark(i: number): void }) {
   const box = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   useLayoutEffect(() => {
@@ -63,17 +69,17 @@ export function MentionMenu({ list, index, at, onPick, onMark }: { list: Session
     <div ref={box} className="mention-menu" data-pid="mention-menu" role="listbox"
       style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden', left: 0, top: 0 }}
       onMouseDown={(e) => e.preventDefault()}>
-      {list.map((s, i) => (
+      {list.map((s, i) => { const far = machineOf(s.id) !== machine ? machineOf(s.id) : null; return (
         <button key={s.id} role="option" aria-selected={i === index} className={`mention-row${i === index ? ' on' : ''}`}
           onMouseMove={() => { if (i !== index) onMark(i) }} onClick={() => onPick(s)}>
           <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={18} child={!!s.parentId} />
           <span className="mention-main">
             <span className="mention-title">{s.title}</span>
-            <span className="mention-sub">{baseName(s.cwd)} · {s.archived ? 'archived · ' : ''}{timeAgo(s.lastActivity)}</span>
+            <span className="mention-sub">{far != null && <><CloudIcon size={11} className="mention-cloud" /> {far ? labelOf(far) : 'this machine'} · {s.readOnly ? 'asks first · ' : ''}</>}{baseName(s.cwd)} · {s.archived ? 'archived · ' : ''}{timeAgo(s.lastActivity)}</span>
           </span>
           <span className="mention-id mono">@{localId(s.id)}</span>
         </button>
-      ))}
+      ) })}
     </div>,
     document.body,
   )

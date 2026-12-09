@@ -1107,6 +1107,9 @@ button.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); w
 .perm-head { margin-bottom: 4px; }
 .perm-actions { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .perm-actions input { flex: 1; font-size: calc(12.5px * var(--fs, 1)); }
+/* A message to another machine (HoldCard.tsx RemoteHold): three ways to allow it; the row wraps. */
+.perm-actions.wrap { flex-wrap: wrap; }
+.perm-actions.wrap input { min-width: 140px; }
 .perm.resolved { border: none; background: none; padding: 0 4px; margin: 2px 0; font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .notice { text-align: center; font-size: calc(12px * var(--fs, 1)); color: var(--muted); margin: 8px 0; white-space: pre-wrap; }
@@ -1327,6 +1330,7 @@ h1.rename { cursor: text; border-radius: 5px; } h1.rename:hover { background: rg
 .mail-pop .inbox-on { white-space: normal; }
 .mail-pop.held .inbox-on { color: var(--warn); }
 .mail-pop .mail-text { max-height: 40vh; margin-top: 4px; }
+.mention-cloud { vertical-align: -1px; }
 /* When the field would get narrower than 240px beside Stop and Send, the buttons go to a line of their own, under it at the right. */
 .composer-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: flex-end; }
 /* A long attachment name must not keep the field wide and push Stop and Send off the screen. */

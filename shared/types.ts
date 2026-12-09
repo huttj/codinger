@@ -103,6 +103,13 @@ export type SessionMeta = {
   // sendAnswers: what became of this session's messages that waited for your OK, by mail id:
   // true when it went (your yes, or the receiver's cache got warm again), false after your no.
   sendAnswers?: Record<string, boolean>
+  // channels: sessions on your other machines ("<machine>~<id>") that may write to it whatever this
+  // machine shares with theirs: the ones it wrote to (server/remotemail.ts). The latest 50.
+  // outbox: its messages to sessions on other machines that wait for your OK, here, before they go.
+  // remoteMailOk: you let it send them without asking.
+  channels?: string[]
+  outbox?: OutMail[]
+  remoteMailOk?: boolean
   parentWaits?: boolean
   share?: Published       // its transcript, published read-only (server/share.ts)
 }
@@ -119,11 +126,17 @@ export type MailFilter = { mode: 'any' | 'only' | 'none'; ids?: string[] }
 // cross: held because the sender is in another workspace; your OK lets it go.
 // read: not a message but the sender's request to read this session's last turns (read_session
 // from another workspace). It never goes in here: your yes sends the transcript to the sender.
+// machine: from a session on another machine: that machine's name, and its key in the sharing settings.
 export type Mail = {
   id: string; from: string; title: string; text: string; ts: number
   replyTo?: { id: string; text: string }; idle?: boolean; held?: boolean; reopens?: boolean; cross?: boolean; cold?: boolean; decided?: boolean; step?: boolean; endTurn?: boolean
   read?: { turns: number; maxChars: number }
+  machine?: { name: string; key: string }
 }
+
+// A message to a session on another of your machines that waits for your OK in the sender's
+// session (server/remotemail.ts). to: "<machine>~<its id there>"; toTitle: its name there.
+export type OutMail = { id: string; ts: number; to: string; toTitle?: string; text: string; replyTo?: { id: string; text: string } }
 
 // Autopilot (server/autopilot.ts): after each turn Codinger tells Claude to go on, until the
 // budget is spent or Claude stops. unit: dollars at API prices, or a share (0–1) of the 5-hour
@@ -269,6 +282,8 @@ export type Settings = {
   emojiTones?: Record<string, string>  // the emoji with a tone of their own, in place of emojiTone; keys with no tone
   // The elements of attention data this machine keeps (server/attention.ts); only true: on (unset: off).
   attention?: Partial<Record<AttentionEl, boolean>>
+  // Agents may send messages to sessions on your other machines without asking (server/remotemail.ts).
+  remoteMailAll?: boolean
 }
 export type AttentionEl = 'parts' | 'views' | 'input' | 'reading'
 

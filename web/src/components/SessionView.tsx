@@ -5,7 +5,7 @@ import { useProviders } from '../providers.ts'
 import type { Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
-import { api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, globalId, machineOf, labelOf, localId, quietly, panelOf, panelLeft, setPanel, setPanelLarge, typing, type PanelTab } from '../store.ts'
+import { api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, idFrom, machineOf, labelOf, localId, quietly, panelOf, panelLeft, setPanel, setPanelLarge, typing, type PanelTab } from '../store.ts'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { dragToGroup } from './Sidebar.tsx'
@@ -400,7 +400,7 @@ function Mailbox({ m }: { m: SessionMeta }) {
   // session that asks (ReadAsk), not here.
   const mail = (m.mail ?? []).filter((y) => !y.read)
   if (!mail.length) return null
-  const name = (x: Mail) => sessions.find((s) => s.id === globalId(machineOf(m.id), x.from))?.title ?? x.title
+  const name = (x: Mail) => sessions.find((s) => s.id === idFrom(machineOf(m.id), x.from))?.title ?? x.title
   const act = (id: string, send: boolean) => { setOpen(null); void api(`/api/sessions/${m.id}/mail/${id}`, 'POST', { send }) }
   const x = mail.find((y) => y.id === open)
   return (

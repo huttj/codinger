@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import type { Mail, SessionMeta } from '../../../shared/types.ts'
-import { api, select, workspaces, wsOf, here, useStore } from '../store.ts'
+import type { Mail, OutMail, SessionMeta } from '../../../shared/types.ts'
+import { api, select, workspaces, wsOf, here, useStore, labelOf } from '../store.ts'
 import { kTokens } from '../util.ts'
 import { cacheOf, moneyLong } from '../cache.ts'
 import { CheckIcon, MailIcon, XIcon } from './Icons.tsx'
@@ -43,6 +43,38 @@ function MessageHold({ to, x }: { to: SessionMeta; x: Mail }) {
         <button className="primary" disabled={busy} onClick={() => answer(true)}>Send</button>
         {!x.idle && <input placeholder="Note to this session" value={note} onChange={(e) => setNote(e.target.value)} />}
         <button className="danger" disabled={busy} onClick={() => answer(false)}>Do not send</button>
+      </div>
+    </div>
+  )
+}
+
+// A message to a session on another machine that waits for your OK here, in the sender's session,
+// before anything of it goes there (server/remotemail.ts): that machine does not let this one
+// write to the receiver. Each Allow sends it at once; for this session and for all sessions, the
+// next ones go without asking too (Settings → Remote access takes the second back).
+export function RemoteHold({ sid, x }: { sid: string; x: OutMail }) {
+  const { sessions } = useStore()
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const machine = x.to.slice(0, x.to.indexOf('~'))
+  const target = sessions.find((s) => s.id === here(x.to))
+  const answer = async (choice: 'once' | 'session' | 'all' | 'no') => {
+    setBusy(true)
+    try { await api(`/api/sessions/${sid}/outbox/${x.id}`, 'POST', { choice, note }) } finally { setBusy(false) }
+  }
+  return (
+    <div className="ask-card hold-card" data-hold={x.id} data-pid="remote-hold">
+      <div className="ask-head">
+        <span className="ask-tag"><MailIcon size={11} /> Message</span>
+        <span className="hold-to">to {target ? <button className="link" onClick={() => select(target.id)}>{target.title}</button> : <b>{x.toTitle ?? x.to}</b>} <span className="muted">· on {labelOf(machine)}, which does not let this machine write there</span></span>
+      </div>
+      {x.text && <div className="mail-text">{x.text}</div>}
+      <div className="perm-actions wrap">
+        <button className="primary" disabled={busy} onClick={() => answer('once')}>Allow once</button>
+        <button disabled={busy} onClick={() => answer('session')}>Allow for this session</button>
+        <button disabled={busy} onClick={() => answer('all')}>Allow for all sessions</button>
+        <input placeholder="Note to this session" value={note} onChange={(e) => setNote(e.target.value)} />
+        <button className="danger" disabled={busy} onClick={() => answer('no')}>Do not send</button>
       </div>
     </div>
   )

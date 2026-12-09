@@ -199,8 +199,21 @@ const SEP = '~'
 export const machineOf = (id: string) => id.includes(SEP) ? id.slice(0, id.indexOf(SEP)) : LOCAL
 export const localId = (id: string) => id.includes(SEP) ? id.slice(id.indexOf(SEP) + 1) : id
 export const globalId = (machine: string, id: string) => machine ? `${machine}${SEP}${id}` : id
+// A session id that a machine's server or agent wrote, as this page names it: one of that machine's
+// own ("abc"), or one on another machine ("laptop~abc", server/remotemail.ts), which may be this page's own.
+const selfName = () => state.self || state.machines[LOCAL]?.remote?.name || ''
+export function idFrom(machine: string, id: string): string {
+  if (!id.includes(SEP)) return globalId(machine, id)
+  const m = id.slice(0, id.indexOf(SEP))
+  return m === selfName() && !state.web ? localId(id) : id
+}
+// The other way: a session's id as `machine`'s server and agents name it.
+export function idOn(machine: string, id: string): string {
+  const m = machineOf(id)
+  return m === machine ? localId(id) : m === LOCAL ? `${selfName()}${SEP}${id}` : id
+}
 // A session id that a server sent (in a message, a task, a tool call): on the current machine.
-export const here = (id: string) => globalId(currentMachine(), id)
+export const here = (id: string) => idFrom(currentMachine(), id)
 // The messages a session wants to send to archived sessions, to sessions in another
 // workspace or to sessions with an expired cache: each waits for your yes or no.
 export const sendAsksOf = (sessions: SessionMeta[], id: string) =>

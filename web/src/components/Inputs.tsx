@@ -159,7 +159,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
     if (!men || !sel) return
     // A link with the session's name ([name](session:<id>)), so the text says who it names (in logs and
     // to the agent), and a kind (session:) that other kinds of mention (people, plugins) can join.
-    const v = fromDom(el), t = mentionText(x)
+    const v = fromDom(el), t = mentionText(x, machine)
     setMen(null)
     edit(v.slice(0, men.start) + t + v.slice(sel[1]), men.start + t.length)
   }
@@ -511,7 +511,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
           {uploadDir == null ? <ImageIcon /> : <ClipIcon />}
         </label>
       </div>
-      {men && menList.length > 0 && <MentionMenu list={menList} index={Math.min(menIndex, menList.length - 1)} at={men.at} onPick={pickMention} onMark={setMenIndex} />}
+      {men && menList.length > 0 && <MentionMenu list={menList} index={Math.min(menIndex, menList.length - 1)} at={men.at} machine={machine} onPick={pickMention} onMark={setMenIndex} />}
       {shown && <PasteDialog text={pasteText.get(shown) ?? ''} onClose={() => setShown(null)} onUnfold={() => { unfold(shown); setShown(null) }} />}
       {noDir && <div className="ri-uploads muted">Choose a directory first: attached files go there.</div>}
     </div>

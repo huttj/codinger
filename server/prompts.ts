@@ -268,6 +268,10 @@ workspace waits for the user's OK, except to your parent or your children; a rep
 from there goes without it. When the user asks you to reorganize their workspaces, use
 list_workspaces, create_workspace, update_workspace, remove_workspace and
 move_sessions_to_workspace.
+A session on another of the user's machines has the id \`<machine>~<id>\` (list_sessions with
+machine, or a link from the user). send_message and reply take it. When that machine does not let
+this one write there, your message waits for the user's OK in your session first. A session you
+wrote to can always answer you.
 `
 
 // The prompt for a session on another agent CLI: the same, without what only Claude Code has
