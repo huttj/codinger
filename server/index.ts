@@ -55,7 +55,7 @@ import {
   DATA, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, resolveModel, aliasModels, foundModels, loadSessions, keptPrompt, promptFile, promptHash, loadSettings, saveImage, saveSessions, saveSettings,
 } from './store.ts'
 import { startModelCheck } from './models.ts'
-import { customLogos, knownProviders, providers, removeLogos } from './providers.ts'
+import { claudeVersion, customLogos, knownProviders, providers, removeLogos } from './providers.ts'
 import { isProvider, LIVE_EFFORT, providerOf, PROVIDER_NAMES, type ProviderId } from '../shared/providers.ts'
 import { mergeVersions } from '../shared/models.ts'
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
@@ -379,7 +379,7 @@ function adopt(meta: SessionMeta): Session {
 // The model a session will run before Claude Code says: what its alias (or the
 // default) resolved to last time, else the model the newest session ran.
 function expectModel(model: string | null | undefined): string | null {
-  const known = resolveModel(model)
+  const known = resolveModel(model, claudeVersion())
   if (known?.includes('-')) return known
   if (model) return model
   // Claude Code sessions only: another agent's model says nothing about Claude's default.
@@ -1169,7 +1169,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   }
 
   // What the default model ('') and each alias ran last time, for the model picker.
-  if (a === 'models' && method === 'GET' && !id) return send(res, 200, { ran: aliasModels(), versions: mergeVersions(foundModels().ids) })
+  if (a === 'models' && method === 'GET' && !id) return send(res, 200, { ran: aliasModels((await providers()).find((p) => p.id === 'claude')?.version), versions: mergeVersions(foundModels().ids) })
   // The agent CLIs found on this machine (server/providers.ts); ?fresh=1 looks again at once.
   if (a === 'providers' && method === 'GET' && !id) return send(res, 200, await providers(url.searchParams.get('fresh') === '1'))
   if (a === 'agent-logos' && method === 'GET' && !id) return send(res, 200, customLogos())

@@ -241,6 +241,8 @@ export function providers(fresh = false): Promise<ProviderInfo[]> {
 
 // The last list found, without a new look: for code that cannot wait (a tool description).
 export const knownProviders = (): ProviderInfo[] => last?.list ?? []
+// The installed Claude Code's version, from the last look.
+export const claudeVersion = (): string | undefined => knownProviders().find((p) => p.id === 'claude')?.version
 
 // Logos you add yourself, in place of Codinger's own marks: ~/.codinger/agent-logos/<name>.svg
 // (or .png, .jpg, .webp), where <name> is an agent's id or its name: claude, chatgpt or codex,

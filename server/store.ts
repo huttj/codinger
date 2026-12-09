@@ -173,17 +173,29 @@ export function learnWindow(model: string, w: number) {
 
 // What the default model ('') and each alias (opus, sonnet...) turned out to be, as
 // Claude Code reported when a session started, so a new session can show it at once.
+// cc: the version of Claude Code that ran it. A new Claude Code can map an alias to a
+// newer model, so an alias learned with another version (or none: older files) is not
+// used; the default ('') is, as there is no better guess for it.
 const MODELS = path.join(DATA, 'models.json')
-const models: Record<string, string> = readSafe(MODELS) ?? {}
+type Learned = { model: string; cc?: string }
+const models: Record<string, Learned> = Object.fromEntries(Object.entries(readSafe<Record<string, string | Learned>>(MODELS) ?? {})
+  .map(([k, v]) => [k, typeof v === 'string' ? { model: v } : v]))
 const isAlias = (model: string | null | undefined) => !model || !model.includes('-')
-export function resolveModel(model: string | null | undefined): string | null {
-  return isAlias(model) ? models[model ?? ''] ?? model ?? null : model!
+// cc: the installed Claude Code's version; undefined when not known yet, then all count.
+const current = (alias: string, cc: string | undefined) => alias === '' || !cc || models[alias]?.cc === cc
+export function resolveModel(model: string | null | undefined, cc?: string): string | null {
+  if (!isAlias(model)) return model!
+  const alias = model ?? ''
+  return (current(alias, cc) ? models[alias]?.model : undefined) ?? model ?? null
 }
-export function aliasModels(): Record<string, string> { return { ...models } }
-export function learnModel(asked: string | null | undefined, got: string) {
+export function aliasModels(cc?: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(models).filter(([alias]) => current(alias, cc)).map(([alias, v]) => [alias, v.model]))
+}
+export function learnModel(asked: string | null | undefined, got: string, cc?: string) {
   addModels([got])
-  if (!isAlias(asked) || !got || models[asked ?? ''] === got) return
-  models[asked ?? ''] = got
+  const alias = asked ?? ''
+  if (!isAlias(asked) || !got || (models[alias]?.model === got && models[alias]?.cc === cc)) return
+  models[alias] = { model: got, cc }
   writeSafeQuiet(MODELS, JSON.stringify(models, null, 1))
 }
 

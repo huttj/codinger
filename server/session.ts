@@ -27,7 +27,7 @@ import { Proc } from './proc.ts'
 import { adoptBridge, fromClaudeArgs, spawnBridge, type BridgeState, type Channel } from './bridge.ts'
 import './acp.ts'
 import './codex.ts'
-import { findBin } from './providers.ts'
+import { claudeVersion, findBin, providers } from './providers.ts'
 import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
 import { keepMediaIn } from './media.ts'
 import { fileOfTool, touch } from './touched.ts'
@@ -568,7 +568,7 @@ export class Session {
           // /clear starts a new conversation under a new id, and so does a fork after a rewind; resume that one next time.
           if (msg.session_id) { m.claudeSessionId = msg.session_id; m.resumeAt = null }
           if (Array.isArray(msg.terminal_slash_commands)) this.terminalOnly = new Set(msg.terminal_slash_commands)
-          if (msg.model && msg.model !== m.model) { if (this.claude) { learnModel(m.model, msg.model); m.context.window = knownWindow(msg.model) } m.model = msg.model }
+          if (msg.model && msg.model !== m.model) { if (this.claude) { const asked = m.model, got = msg.model; void providers().then(() => learnModel(asked, got, claudeVersion())); m.context.window = knownWindow(msg.model) } m.model = msg.model }
           if (this.claude && msg.apiKeySource && msg.apiKeySource !== 'none') this.notice(`Claude is authenticating with ${msg.apiKeySource}, which may bill per token.`, 'warn')
           this.refresh()
         } else if (msg.subtype === 'background_tasks_changed') {
