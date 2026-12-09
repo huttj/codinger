@@ -191,6 +191,17 @@ export function noChangesLeft(sid: string, key: string): boolean {
   return g.files.every((f) => f.startsWith(cwd + '/') && !git.has(f.slice(cwd.length + 1)))
 }
 
+// A review the agent asked for that a newer review replaces: a later <review> tag names all its files
+// again. The key of the newest such review, or null.
+export function replacedBy(sid: string, key: string): string | null {
+  const cwd = state.sessions.find((s) => s.id === sid)?.cwd ?? ''
+  const asked = groupsOf(sid, cwd, false).filter((g) => g.asked)   // newest first
+  const i = asked.findIndex((g) => g.key === key)
+  const files = asked[i]?.files ?? []
+  if (!files.length) return null
+  return asked.slice(0, i).find((g) => files.every((f) => g.files.includes(f)))?.key ?? null
+}
+
 // The same for an item of the Issues tab (items.ts), by its key: its group of the session's reviews.
 export function reviewDone(sid: string, key: string): boolean {
   const cwd = state.sessions.find((s) => s.id === sid)?.cwd ?? ''

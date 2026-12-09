@@ -26,9 +26,10 @@ const RECENT = 5   // outside a git repository, the files of the newest turns sh
 // asked for counts as one decision, and each file of a turn as one. n: your verdicts not sent yet, and
 // what is left; asked: the reviews the agent asked for that wait for your decision.
 // A review the agent asked for that is set aside: you dismissed it, or its work was committed or
-// thrown away (items.ts 'settled'). It goes with what you decided.
-const ASIDE = new Set<ItemStatus>(['dismissing', 'dismissed', 'settled'])
-export const asideWord = (s?: ItemStatus) => s === 'settled' ? 'no changes left' : s === 'dismissing' || s === 'dismissed' ? 'dismissed' : null
+// thrown away (items.ts 'settled'), or a newer review names all its files ('outdated'). It goes with
+// what you decided.
+const ASIDE = new Set<ItemStatus>(['dismissing', 'dismissed', 'settled', 'outdated'])
+export const asideWord = (s?: ItemStatus) => s === 'settled' ? 'no changes left' : s === 'outdated' ? 'outdated' : s === 'dismissing' || s === 'dismissed' ? 'dismissed' : null
 
 export function useReview(m: SessionMeta, decided = false) {
   const st = useStore()

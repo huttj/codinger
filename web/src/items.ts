@@ -6,7 +6,7 @@ import type { Event, Part } from '../../shared/types.ts'
 import { itemsOf, type Item } from '../../shared/blocks.ts'
 import { fromUser } from '../../shared/inbox.ts'
 import { draftsOf, hasContent, useStore } from './store.ts'
-import { noChangesLeft, reviewDone } from './review.ts'
+import { noChangesLeft, replacedBy, reviewDone } from './review.ts'
 
 export type ItemStatus =
   | 'open'        // in Claude's latest turn, nothing done yet
@@ -20,6 +20,7 @@ export type ItemStatus =
   | 'raised'      // the agent raised it again in a later message
   | 'skipped'     // an earlier turn moved on without it
   | 'settled'     // a review you moved on from, whose files have no changes left (review.ts noChangesLeft)
+  | 'outdated'    // a review that a newer review replaces: it names all its files again (review.ts replacedBy)
 
 // raisedTo: the newest copy of a raised item (or of the item it sits in).
 export type TrackedItem = Item & { key: string; msg: string; status: ItemStatus; reply?: Part; raisedTo?: string }
@@ -103,8 +104,12 @@ export function trackItems(sid: string, events: Event[], fold: ItemFold): Tracke
           : fold.pending.has(key) ? draftStatus(sid, key, critical) ?? 'pending'
           : idx < lastUser ? 'skipped'
           : draftStatus(sid, key, critical) ?? 'open'
-        // A review left behind closes once its work was committed or thrown away.
-        const status: ItemStatus = it.kind === 'review' && (was === 'pending' || was === 'skipped') && noChangesLeft(sid, key) ? 'settled' : was
+        // A review left behind closes once its work was committed or thrown away, and a review you did
+        // not decide on closes when the agent asks again for all its files in a newer one.
+        const status: ItemStatus = it.kind !== 'review' ? was
+          : (was === 'pending' || was === 'skipped') && noChangesLeft(sid, key) ? 'settled'
+          : (was === 'open' || was === 'pending' || was === 'skipped') && replacedBy(sid, key) ? 'outdated'
+          : was
         const from = raised.has(key) ? key : it.parent && raised.has(`${msg}:${it.parent}`) ? `${msg}:${it.parent}` : ''
         out.push({ ...it, key, msg, status, reply, ...(status === 'raised' && from ? { raisedTo: newest(from) } : {}) })
       }
