@@ -382,10 +382,10 @@ export function RemoteToggle({ labeled = false }: { labeled?: boolean }) {
 
 // A small cloud at the corner of the critter of a session on another machine.
 // tip: false in a critter of the dock, whose own tooltip names the machine.
-function RemoteMark({ s, tip = true }: { s: SessionMeta; tip?: boolean }) {
+export function RemoteMark({ s, tip = true, size = 12 }: { s: SessionMeta; tip?: boolean; size?: number }) {
   const m = machineOf(s.id)
   if (!m || !state.machines[LOCAL]) return null
-  return <span className="remote-mark" data-tip={tip ? `On ${labelOf(m)}` : undefined} data-tip-at="right"><CloudIcon size={12} /></span>
+  return <span className="remote-mark" data-tip={tip ? `On ${labelOf(m)}` : undefined} data-tip-at="right"><CloudIcon size={size} /></span>
 }
 
 // Does a session match the text of the archived view's filter? The full path of a folder that

@@ -605,6 +605,21 @@ export const knownMachines = () => known
 // What the sidebar calls a machine: its display name, else its name.
 export const labelOf = (name: string) => known.find((m) => m.name === name)?.label ?? name
 
+// After a reload, the list of this machine comes before the lists of the other machines (they
+// connect after refreshMachines). The open session of another machine stays selected while its
+// list comes; if it has not come in 10 seconds (the machine is off line), the latest session instead.
+let waitTimer = 0
+function waitForSelected() {
+  if (waitTimer) return
+  const id = state.selected
+  waitTimer = window.setTimeout(() => {
+    waitTimer = 0
+    if (state.selected !== id || state.sessions.some((s) => s.id === id && s.kind === 'worker')) return
+    state.selected = fallback()
+    changed()
+  }, 10_000)
+}
+
 function onServer(m: ServerMsg, machine: string) {
   const M = state.machines[machine]
   if (!M) return
@@ -620,7 +635,9 @@ function onServer(m: ServerMsg, machine: string) {
       if (state.restarting === machine) state.restarting = null
       if (!machine) onRemote(m.remote)
       // A selected session that is gone, or an old lead: the latest one instead. No session (after a close) stays so.
-      if ((state.selected || neverSelected) && !state.sessions.some((s) => s.id === state.selected && s.kind === 'worker')) state.selected = fallback()
+      // A session of another machine whose list has not come yet stays selected (waitForSelected).
+      if (state.selected && machineOf(state.selected) !== machine && !state.machines[machineOf(state.selected)]?.loaded) waitForSelected()
+      else if ((state.selected || neverSelected) && !state.sessions.some((s) => s.id === state.selected && s.kind === 'worker')) state.selected = fallback()
       if (!state.selected) state.sideOpen = true  // nothing to show: on a phone, the sessions
       break
     case 'sessions': M.sessions = own(m.sessions); break

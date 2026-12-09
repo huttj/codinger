@@ -8,7 +8,7 @@ import { sendItems } from './Workspaces.tsx'
 import { api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, idFrom, machineOf, labelOf, localId, quietly, panelOf, panelLeft, setPanel, setPanelLarge, typing, type PanelTab } from '../store.ts'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
-import { dragToGroup } from './Sidebar.tsx'
+import { dragToGroup, RemoteMark } from './Sidebar.tsx'
 import { RichInput } from './Inputs.tsx'
 import { Transcript } from './Transcript.tsx'
 import { ItemCount } from './AttentionPanel.tsx'
@@ -160,6 +160,7 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
       {/* Drag it onto a group in the sidebar to move the session there. */}
       <span className="head-critter" onPointerDown={(e) => dragToGroup(e, m)}>
         <Mascot status={m.status} look={m.look} fatigue={fatigue(m.context.used, m.context.window)} size={44} title={STATUS_LABEL[m.status]} child={!!m.parentId} review={!!m.pendingReviews} starred={m.starred} />
+        <RemoteMark s={m} size={14} />
       </span>
       <div className="head-main">
         {/* The star and the archive button come right after the title, as in the head of an artifact. */}
@@ -546,11 +547,14 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
   const cache = cacheOf(m, now)
   const costly = cache.blocked && (!isCommand || /^\/compact\b/.test(c.text.trim()))
   const [nudge, setNudge] = useState(0)
-  const send = async (force = false) => {
+  // all: three presses of Send in a row send past the cache guard and the open-items warning.
+  // An item marked critical still stops the send.
+  const send = async (force = false, all = false) => {
     if (critical.length) { revealItem(critical[0].key); return }
     if (!n || sending) return
     if (costly && !force) { setNudge((x) => x + 1); return }
-    if (!isCommand && open.length && !warned) { setWarned(true); revealItem(open[0].key); return }
+    if (!isCommand && open.length && !warned && !all) { setWarned(true); revealItem(open[0].key); return }
+    presses.current = []
     setSending(true)
     try {
       if (isCommand) {
@@ -559,6 +563,14 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
         setComposer(m.id, { text: '' })
       } else await sendQueued(m.id, open.map((i) => ({ key: i.key, label: i.label })))
     } finally { setSending(false) }
+  }
+  // Cmd+Enter or a click on Send: the third press within 2.5 seconds is "Send anyway".
+  const presses = useRef<number[]>([])
+  const submit = () => {
+    const t = Date.now()
+    presses.current = [...presses.current.filter((x) => t - x < 2500), t]
+    if (presses.current.length >= 3) void send(true, true)
+    else void send()
   }
   return (
     <div className="composer">
@@ -597,7 +609,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
           placeholder={`Message ${PROVIDER_NAMES[m.provider ?? 'claude'].name}`}
           // A session you open is ready to type in; on a touch screen the keyboard would cover it.
           autoFocus={!matchMedia('(pointer: coarse)').matches}
-          onSubmit={() => send()}
+          onSubmit={submit}
           onKey={slash.onKey}
           minRows={1}
           machine={machineOf(m.id)}
@@ -605,7 +617,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
           attachRef={attachRef}
         />
         {busy && <button className="stop danger" aria-label="Stop" onClick={() => void api(`/api/sessions/${m.id}/interrupt`)}><StopIcon size={12} /><span className="not-phone not-narrow">Stop</span></button>}
-        <button className={`primary send${critical.length ? ' critical' : ''}`} disabled={(!n && !critical.length) || sending} onClick={() => send()} title={costly ? 'Prompt cache expired: use Send anyway above' : undefined}>
+        <button className={`primary send${critical.length ? ' critical' : ''}`} disabled={(!n && !critical.length) || sending} onClick={submit} title={costly ? 'Prompt cache expired: use Send anyway above' : undefined}>
           {/* In a narrow main area, plain Send is a paper airplane (styles.css, @container main). */}
           {sending ? 'Sending…' : critical.length ? resolve(critical.length) : isCommand ? 'Run' : open.length && n ? (warned ? 'Send anyway' : resolve(open.length)) : <><SendIcon className="send-icon" size={15} /><span className="not-narrow">Send</span>{n > 1 && <span>{n}</span>}</>}
         </button>
