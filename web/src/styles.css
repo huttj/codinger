@@ -853,6 +853,8 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .md p { margin: .55em 0; }
 .md li { margin-bottom: .35em; } .md li > p { margin: .2em 0; }
 .md ul, .md ol { margin: .55em 0; padding-left: 1.5em; }
+/* A thin line in the text colour at low opacity, so it is soft on any bubble or card behind it. */
+.md hr { border: 0; height: 1px; margin: .9em 0; background: color-mix(in srgb, currentColor 16%, transparent); }
 .md pre { background: var(--panel); padding: 10px 12px; border-radius: 8px; overflow-x: auto; }
 .md :not(pre) > code { background: var(--panel); padding: 1px 4px; border-radius: 4px; }
 /* A click copies inline code in Claude's replies (AssistantMessage.tsx): a hand with a copy mark. */
