@@ -575,6 +575,10 @@ export function activate(el: HTMLElement) {
     }
   }
   for (const x of el.querySelectorAll('.md-quote')) x.classList.toggle('md-at-mark', at.has(x))
+  // The browser does not paint the selection on a file or paste pill (user-select: none) or on the
+  // name of a mention pill (drawn by CSS): one in the selection gets ri-selected (styles.css).
+  const sel = s?.rangeCount && !s.isCollapsed && el.contains(s.anchorNode) ? s.getRangeAt(0) : null
+  for (const x of el.querySelectorAll('.ri-file, .md-mention')) x.classList.toggle('ri-selected', !!sel && sel.intersectsNode(x))
 }
 
 // ---- markdown keys ----------------------------------------------------------------

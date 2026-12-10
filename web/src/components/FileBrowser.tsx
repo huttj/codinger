@@ -160,6 +160,11 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
   }, [m.id])
 
   // A path to show (a link in a reply, or a pick in the list): a folder opens in the tree, a file in the viewer.
+  // Until the server says what it is (pending), the pane is laid out as with a file open (the list
+  // hidden), so the list does not show and then hide again while a file loads. A folder shows the
+  // list once it is known.
+  const [known, setKnown] = useState<number | null>(null)
+  const pending = !!want && known !== want.at
   useEffect(() => {
     if (!want) { setFile(null); setErr(null); return }
     if (!root) return
@@ -176,7 +181,8 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
       // A file shows alone: the list hides (the strip at the left shows it again).
       if (n.kind === 'file' && panelOf(m.id).list !== false) { setPanel(m.id, { list: false }); changed() }
       setFile(n.kind === 'file' ? { path: n.path, named: want.group ? want.path : n.path, size: n.size, line: want.line, changes: !!want.changes, group: want.group, at: want.at } : null)
-    }).catch((e: Error) => { setFile(null); setErr(`${want.path}: ${e.message}`) })
+      setKnown(want.at)
+    }).catch((e: Error) => { setFile(null); setErr(`${want.path}: ${e.message}`); setKnown(want.at) })
   }, [want?.at, root])
 
   // When the agent works, the folders and the file on view load again.
@@ -332,13 +338,13 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
     <div ref={el} className={`file-browser${split ? ' split' : ''}`}>
       {err && !file && <div className="fb-note error-text">{err}</div>}
       <div className="fb-body">
-        {(split ? !file || listOn : !file) && list}
-        {split && (!file || listOn
+        {!pending && (split ? !file || listOn : !file) && list}
+        {split && (!pending && (!file || listOn)
           ? <Splitter width={treeW} setWidth={setTreeW} min={160} max={Math.max(200, w - 280)} initial={240} tip={file ? 'Drag to resize · click to hide' : 'Drag to resize'} onClick={file ? toggleList : undefined} />
           : <Reveal side="left" label="Show the list of files" pid="file-list-reveal" onClick={toggleList} />)}
-        {/* Side by side, the list keeps its width with no file open: the place of the file stays
-            empty, so the list does not fill the pane while a file loads. */}
-        {split && !file && <div className="fb-empty" data-pid="file-empty" />}
+        {/* With no file on view, its place stays empty: side by side the list keeps its width, and
+            while a file loads the list is hidden, as it is once a file opens. */}
+        {!file && (split || pending) && <div className="fb-empty" data-pid="file-empty" />}
         {file && <FileView key={file.path} sid={m.id} review={review} path={file.path} size={file.size} line={file.line} at={file.at} stamp={stamp} rel={rel(file.path)}
           changes={file.changes} edits={fileEdits} url={fileUrl}
           tabUrl={media(`${base}/file/${encodeURIComponent(baseName(file.path))}?${q(file.path)}&run=1`, machine)}

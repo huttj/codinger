@@ -491,7 +491,7 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .file-browser.split .fb-body { flex-direction: row; }
 .fb-side { flex: 1; min-height: 0; display: flex; flex-direction: column; min-width: 0; }
 .file-browser.split .fb-side { flex: none; width: 240px; }
-.file-browser.split .fb-empty { flex: 1; min-width: 0; }
+.fb-empty { flex: 1; min-width: 0; }
 /* The line between the list and the file shows at all times; it takes the accent colour while you drag it. */
 .file-browser.split > .fb-body > .splitter { margin: 0; }
 .file-browser.split > .fb-body > .splitter::after { background: var(--line); }
@@ -1276,6 +1276,9 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
 /* No wider than the field: Chrome breaks the line between a gap (mdlive.ts) and a pill wider than the line, so the pill shows under an empty line. */
 .ri-file { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; margin: -4px 1px -2px; padding: 1px 4px 1px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: .9em; line-height: 1.4; cursor: grab; user-select: none; -webkit-user-select: none; white-space: nowrap; max-width: min(260px, calc(100% - 2px)); }
 .ri-file .icon { flex: none; opacity: .6; }
+/* In the selection (mdlive.ts activate): the browser paints no selection on a pill, so it takes the
+   selection's colour. */
+.ri-edit .ri-file.ri-selected, .ri-edit .md-mention.ri-selected:not(.md-active)::before { background-color: Highlight; }
 .ri-file-name { overflow: hidden; text-overflow: ellipsis; }
 .ri-file-x { flex: none; width: 16px; text-align: center; border-radius: 4px; color: var(--muted); cursor: pointer; }
 .ri-file.loading { cursor: default; }
