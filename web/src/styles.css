@@ -1849,6 +1849,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .head-actions .children-pop button { display: flex; align-items: center; gap: 8px; }
 .children-pop .child-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .children-pop button.archived .child-title { opacity: .6; }
+.children-pop .child-cost { min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.children-total { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin-top: 4px; padding: 8px 10px 4px; border-top: 1px solid var(--line); border-radius: 0; font-size: calc(13px * var(--fs, 1)); }
+.children-total .grand { font-weight: 600; }
 .autopilot-pop { width: 320px; gap: 8px; padding: 10px; font-size: calc(12.5px * var(--fs, 1)); }
 .autopilot-pop textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
 .autopilot-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

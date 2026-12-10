@@ -20,7 +20,7 @@ import { ArchiveBoxIcon, ArchiveRestoreIcon, BrainIcon, CheckIcon, ChevronIcon, 
 import { renderInline } from '../util.ts'
 import { isReaction } from '../emoji.ts'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
-import { cacheOf, isShare, limitLeft, minutes, moneyLong, ofFresh, pct, shareOf, toggleMoney, useNow, usd } from '../cache.ts'
+import { cacheOf, isShare, limitLeft, minutes, moneyLong, ofFresh, pct, shareOf, spendOf, spendOfAll, toggleMoney, useNow, usd } from '../cache.ts'
 import { ttlLabel } from '../../../shared/cache.ts'
 import { effectiveRate, useCosts } from './CostPanel.tsx'
 import { NotesDialog, notesItem } from './NotesDialog.tsx'
@@ -244,11 +244,18 @@ function CompactDialog({ m, onClose }: { m: SessionMeta; onClose(): void }) {
   )
 }
 
-// The sessions this one started, archived ones last. Hover shows them, a click keeps them open,
-// and a click on one shows it.
+// The sessions this one started, archived ones last, each with what it cost. Hover shows them, a
+// click keeps them open, and a click on one shows it. Under them: what this session and all the
+// sessions under it cost (their children too), this session alone, both together, and, for a child,
+// that with the sessions above it.
 function ChildrenButton({ m }: { m: SessionMeta }) {
-  const kids = useStore().sessions.filter((x) => x.parentId === m.id)
+  const all = useStore().sessions
+  const kids = all.filter((x) => x.parentId === m.id)
     .sort((a, b) => Number(a.archived) - Number(b.archived) || a.createdAt - b.createdAt)
+  const tree = [m]
+  for (let i = 0; i < tree.length; i++) tree.push(...all.filter((x) => x.parentId === tree[i].id && !tree.includes(x)))
+  const above: SessionMeta[] = []
+  for (let p = all.find((x) => x.id === m.parentId); p && p !== m && !above.includes(p); p = all.find((x) => x.id === p!.parentId)) above.push(p)
   const [hover, setHover] = useState(false)
   const [pinned, setPinned] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -273,8 +280,15 @@ function ChildrenButton({ m }: { m: SessionMeta }) {
               <Mascot status={k.status} look={k.look} fatigue={fatigue(k.context.used, k.context.window)} size={18} child />
               <span className="child-title">{k.title}</span>
               <span className="muted">{k.archived ? 'archived' : STATUS_LABEL[k.status]}</span>
+              <span className="muted child-cost">{spendOf(k)?.label ?? ''}</span>
             </button>
           ))}
+          <div className="children-total" data-pid="children-total">
+            <span className="muted">All children</span><span className="muted child-cost">{spendOfAll(tree.slice(1)) ?? '–'}</span>
+            <span className="muted">This session</span><span className="muted child-cost">{spendOfAll([m]) ?? '–'}</span>
+            <span className="grand">Grand total</span><span className="grand child-cost">{spendOfAll(tree) ?? '–'}</span>
+            {above.length > 0 && <><span>Total with all parents</span><span className="child-cost">{spendOfAll([...above, ...tree]) ?? '–'}</span></>}
+          </div>
         </div>
       )}
     </div>

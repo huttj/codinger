@@ -144,6 +144,24 @@ export function spendOf(m: SessionMeta) {
   return { label, tip }
 }
 
+// What some sessions cost together, as a label in the chosen form (state.money). Dollars and
+// tokens count every session; your effective rate and the shares of the limits count only
+// Claude sessions, as only those use your Claude plan. null: none of them cost anything yet.
+export function spendOfAll(ms: SessionMeta[]): string | null {
+  const tok = (m: SessionMeta) => m.tokens ? m.tokens.input + m.tokens.read + m.tokens.write + m.tokens.output : 0
+  const sum = (f: (m: SessionMeta) => number, list = ms) => list.reduce((a, m) => a + f(m), 0)
+  const claude = ms.filter((m) => !m.provider)
+  const all = sum((m) => m.spend?.usd ?? 0), tokens = sum(tok)
+  if (!all && !tokens) return null
+  if (state.money === 'tokens' && tokens) return kTokens(tokens)
+  const mode = dollarMode()
+  if (mode === 'usd') return usd(all)
+  if (mode === 'eff') return usd(sum((m) => m.spend?.usd ?? 0, claude) * effRate()!)
+  const r = state.usage.rate?.[limitOf(mode).key]
+  const spent = sum((m) => recentSpend(m, mode === 'pct' ? 5 * 3_600_000 : WEEK), claude)
+  return r == null ? '…%' : pct(spent * r * 100)
+}
+
 // A session on another agent CLI: its tokens, as its CLI reported them (server/agentusage.ts).
 // Codinger has no prices for those models, so no dollars; its plan limits count the whole account.
 function tokensOf(m: SessionMeta) {
