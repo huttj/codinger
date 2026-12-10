@@ -7,13 +7,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { mediaKind } from '../../../shared/media.ts'
 import type { Verdict } from '../../../shared/review.ts'
 import { highlight, langOfPath } from '../highlight.ts'
-import { renderMd } from '../util.ts'
 import { BackIcon, FolderIcon, OpenIcon } from './Icons.tsx'
 import { globalId, localId, machineOf, select, type LineDraft } from '../store.ts'
 import { attribute, mineOf, othersOf, parseDiff, type Author, type Hunk, type Who } from '../authors.ts'
 import { addLine, linesOf } from '../review.ts'
 import { VerdictButtons } from './Review.tsx'
-import { fixLinks, MdDoc } from './MdDoc.tsx'
+import { fixLinks, inDir, MdDoc, renderDoc } from './MdDoc.tsx'
 import { FileNotes } from './FileNotes.tsx'
 
 const TEXT_MAX = 512 * 1024       // the first part of a long text file
@@ -340,11 +339,13 @@ function MarkdownChanges({ chunks, edits, url, dir, onLink, notes }: { chunks: C
   )
 }
 
-// Images and links with a path relative to the file come from its folder.
+// Images and links with a path relative to the file come from its folder. Its HTML gets the
+// document's limits (MdDoc.tsx docHtml).
 function Markdown({ text, url, dir, onLink }: { text: string; url(p: string): string; dir: string; onLink(href: string): void }) {
   const el = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (el.current) fixLinks(el.current, url, dir, onLink) }, [text])
-  return <div ref={el} className="md fb-md" dangerouslySetInnerHTML={{ __html: renderMd(text) }} />
+  const html = useMemo(() => renderDoc(text, (p) => url(inDir(dir, p))), [text, dir])
+  useEffect(() => { if (el.current) fixLinks(el.current, onLink) }, [text])
+  return <div ref={el} className="md fb-md" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 // CSV with quoted fields; the first 2,000 rows.

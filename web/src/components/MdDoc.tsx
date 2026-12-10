@@ -5,22 +5,24 @@
 // the passage. Each top-level block of the file renders on its own, so each knows its lines.
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { lexer } from 'marked'
-import { renderMd } from '../util.ts'
+import { lexer, type Token } from 'marked'
+import DOMPurify from 'dompurify'
+import { marked } from '../util.ts'
 import { FileNotes } from './FileNotes.tsx'
 
-// Images and links with a path relative to the file come from its folder; a link to a heading
-// (#name) scrolls to it in the file, not the page.
-export function fixLinks(root: HTMLElement, url: (p: string) => string, dir: string, onLink: (href: string) => void) {
+// A path that a document names: a full one (/…, ~/…, C:\…) as it is, else from the document's folder.
+export function inDir(dir: string, p: string): string {
   const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/'
+  return /^[/~]/.test(p) || /^[a-z]:[\\/]/i.test(p) ? p : dir + sep + p
+}
+
+// Links with a path relative to the file open that file in the Files tab; a link to a heading
+// (#name) scrolls to it in the file, not the page. (docHtml already gave images their addresses.)
+export function fixLinks(root: HTMLElement, onLink: (href: string) => void) {
   const local = (u: string | null) => !!u && !/^([a-z][a-z0-9+.-]*:|\/\/|#|\/api\/)/i.test(u)
-  for (const img of root.querySelectorAll('img')) {
-    const src = img.getAttribute('src')
-    if (local(src)) img.src = url(dir + sep + decodeURI(src!))
-  }
   for (const a of root.querySelectorAll('a')) {
     const href = a.getAttribute('href')
-    if (a.dataset.fixed) continue
+    if (a.dataset.fixed || a.dataset.session) continue
     a.dataset.fixed = '1'
     if (local(href)) a.addEventListener('click', (e) => { e.preventDefault(); onLink(decodeURI(href!.split('#')[0])) })
     else if (href?.startsWith('#')) a.addEventListener('click', (e) => {
@@ -30,8 +32,74 @@ export function fixLinks(root: HTMLElement, url: (p: string) => string, dir: str
   }
 }
 
-// items: the lines of each item of a list, which the gutter takes one by one.
-type Block = { line: number; end: number; html: string; items?: [number, number][] }
+// The HTML of a markdown document. Anyone can write a document (an agent, or a file you downloaded),
+// and it shows in Codinger's own page, which can call Codinger's API. So it gets less than a message.
+// DOMPurify removes scripts, event handlers, javascript: links and frames for all markdown (util.ts).
+// Here it also removes forms and their controls (a task list keeps its checkboxes, which do nothing),
+// <style>, and each address of Codinger's API in src, href and CSS, so the document sends no request
+// to the API, except for the files that it shows (src: the Files tab's address of a file, with the
+// checks of that route). An image, a video or audio with a path (in markdown or in HTML) gets that address.
+// The ids and names of the HTML get "user-content-" before them, so they do not change window's names.
+let docSrc: ((p: string) => string) | null = null
+let docFiles = ''
+const DOC_CONFIG = {
+  FORBID_TAGS: ['form', 'button', 'select', 'textarea', 'option', 'optgroup', 'datalist', 'output', 'style', 'link', 'meta', 'base', 'object', 'embed', 'dialog', 'template'],
+  FORBID_ATTR: ['srcset', 'action', 'formaction', 'ping', 'background', 'autofocus', 'form'],
+  SANITIZE_NAMED_PROPS: true,
+}
+const MEDIA_TAGS = new Set(['IMG', 'VIDEO', 'AUDIO', 'SOURCE', 'TRACK'])
+const SCHEME = /^([a-z][a-z0-9+.-]*:|\/\/|#)/i
+// An address of Codinger's API on this page's own origin (also /m/<machine>/api/… on the hub).
+function toApi(v: string): boolean {
+  try {
+    const u = new URL(v, location.href)
+    return u.origin === location.origin && /(^|\/)api\//i.test(u.pathname)
+  } catch { return false }
+}
+const fileRoute = (v: string) => !!docFiles && new URL(v, location.href).href.startsWith(docFiles)
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (!docSrc) return
+  const el = node as Element
+  if (el.tagName === 'INPUT') {
+    if (el.getAttribute('type') !== 'checkbox') { el.remove(); return }
+    el.setAttribute('disabled', '')
+  }
+  if (el.tagName === 'A' && el.hasAttribute('data-session')) return
+  for (const name of ['src', 'href', 'poster', 'xlink:href']) {
+    let v = el.getAttribute(name)?.trim()
+    if (v == null) continue
+    if ((name === 'src' || name === 'poster') && MEDIA_TAGS.has(el.tagName) && !SCHEME.test(v) && !fileRoute(v)) {
+      let p = v
+      try { p = decodeURI(v) } catch { /* as written */ }
+      v = docSrc(p)
+      el.setAttribute(name, v)
+    }
+    if (toApi(v) && !(name !== 'href' && fileRoute(v))) el.removeAttribute(name)
+  }
+  // CSS that loads an address (url(), image-set()).
+  const style = (el as HTMLElement).style
+  if (style?.length) {
+    for (let i = style.length - 1; i >= 0; i--) if (/url\(|image-set\(|image\(/i.test(style.getPropertyValue(style[i]))) style.removeProperty(style[i])
+    if (!style.length) el.removeAttribute('style')
+  }
+})
+function docHtml(md: string, src: (p: string) => string): string {
+  const probe = src('/'), at = probe.indexOf('path=')
+  docFiles = at < 0 ? '' : new URL(probe.slice(0, at + 5), location.href).href
+  docSrc = src
+  try { return DOMPurify.sanitize(marked.parse(md, { async: false }) as string, DOC_CONFIG) }
+  finally { docSrc = null; docFiles = '' }
+}
+
+// Markdown of a document as HTML: its changes in the Files tab (FileView.tsx). src: the address of a
+// file that it names (from its folder: inDir).
+export function renderDoc(md: string, src: (p: string) => string): string {
+  return docHtml(lexer(md).map((t) => t.type === 'code' ? t.raw : withImages(t.raw, src)).join(''), src)
+}
+
+// items: the lines of each item of a list, which the gutter takes one by one. table: a markdown table,
+// with a row on each line. raw: it has HTML of its own.
+type Block = { line: number; end: number; html: string; items?: [number, number][]; table?: true; raw?: true }
 type Heading = { depth: number; text: string; id: string }
 
 // GitHub's names for headings: lower case, no punctuation, a hyphen for each space; a second one gets -1.
@@ -40,7 +108,7 @@ const slug = (t: string) => t.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu
 const plain = (t: string) => t.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, '').replace(/<[^>]+>/g, '')
 
 // Images with a path (relative to the file's folder, or full): the Files tab's address of that file,
-// so they show (renderMd draws a local image path as missing: in a message that is a file not kept yet).
+// so they show (marked in util.ts draws a local image path as missing: in a message that is a file not kept yet).
 const IMG = /!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))((?:\s+"[^"\n]*")?\s*)\)/g
 function withImages(md: string, src: (p: string) => string): string {
   return md.replace(IMG, (m, alt: string, angled?: string, bare?: string, title = '') => {
@@ -51,6 +119,16 @@ function withImages(md: string, src: (p: string) => string): string {
     return `![${alt}](<${src(f)}>${title})`
   })
 }
+
+// How many tags the HTML of a block leaves open (less those it closes), without code spans and void tags.
+const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/i
+function depth(raw: string): number {
+  let d = 0
+  for (const m of raw.replace(/`[^`\n]*`/g, '').matchAll(/<(\/?)([a-z][\w-]*)\b[^>]*?(\/?)>/gi)) if (!VOID.test(m[2]) && !m[3]) d += m[1] ? -1 : 1
+  return d
+}
+const hasHtml = (x: unknown): boolean => Array.isArray(x) ? x.some(hasHtml)
+  : !!x && typeof x === 'object' && ((x as Token).type === 'html' || Object.values(x).some((v) => typeof v === 'object' && hasHtml(v)))
 
 function parse(src: string, img: (p: string) => string): { front: [string, string][] | null; blocks: Block[]; headings: Heading[] } {
   let text = src.replace(/\r\n?/g, '\n')
@@ -70,14 +148,28 @@ function parse(src: string, img: (p: string) => string): { front: [string, strin
   const blocks: Block[] = []
   const headings: Heading[] = []
   const used = new Map<string, number>()
-  for (const t of lexer(text)) {
-    const nl = t.raw.split('\n').length - 1
+  const tokens = lexer(text)
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]
     const start = line
-    line += nl
-    if (t.type === 'space' || t.type === 'def') continue
-    const raw = t.type === 'code' ? t.raw : withImages(t.raw, img)
-    let html = renderMd(defs && raw.includes('[') ? `${raw}\n\n${defs}` : raw)
-    if (t.type === 'heading') {
+    if (t.type === 'space' || t.type === 'def') { line += t.raw.split('\n').length - 1; continue }
+    // An HTML block that opens a tag and closes it after a blank line (a <details> with markdown in
+    // it) is one block with what is between: each block renders on its own, so a part would close the tag.
+    let last = i
+    if (t.type === 'html') for (let j = i, open = 0; j < tokens.length; j++) {
+      if (tokens[j].type !== 'code') open += depth(tokens[j].raw)
+      if (j === i && open <= 0) break
+      if (open <= 0) { last = j; break }
+    }
+    const part = tokens.slice(i, last + 1)
+    const all = part.map((x) => x.raw).join('')
+    line += all.split('\n').length - 1
+    i = last
+    const raw = part.map((x) => x.type === 'code' ? x.raw : withImages(x.raw, img)).join('')
+    let html = docHtml(defs && raw.includes('[') ? `${raw}\n\n${defs}` : raw, img)
+    // HTML that the sanitizer removed whole (a <script>, a <form>) leaves nothing to show.
+    if (!html.replace(/<\/?(p|div|span)\b[^>]*>/gi, '').trim()) continue
+    if (part.length === 1 && t.type === 'heading') {
       const name = plain(t.text)
       const base = slug(name) || 'section'
       const n = used.get(base) ?? 0
@@ -88,11 +180,14 @@ function parse(src: string, img: (p: string) => string): { front: [string, strin
     }
     const lastOf = (from: number, raw: string) => from + Math.max(0, raw.split('\n').length - 1 - (raw.endsWith('\n') ? 1 : 0))
     let items: [number, number][] | undefined
-    if (t.type === 'list') {
+    if (part.length === 1 && t.type === 'list') {
       let l = start
       items = t.items.map((it: { raw: string }) => { const a = l; l += it.raw.split('\n').length - 1; return [a, lastOf(a, it.raw)] as [number, number] })
     }
-    blocks.push({ line: start, end: lastOf(start, t.raw), html, ...(items ? { items } : {}) })
+    blocks.push({
+      line: start, end: lastOf(start, all), html, ...(items ? { items } : {}),
+      ...(part.length === 1 && t.type === 'table' ? { table: true } : {}), ...(part.some(hasHtml) ? { raw: true } : {}),
+    })
   }
   return { front, blocks, headings }
 }
@@ -104,9 +199,8 @@ type Props = {
 
 export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink }: Props) {
   const el = useRef<HTMLElement>(null)
-  const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/'
-  const { front, blocks, headings } = useMemo(() => parse(text, (p) => url(/^[/~]/.test(p) || /^[a-z]:[\\/]/i.test(p) ? p : dir + sep + p)), [text, dir])
-  useEffect(() => { if (el.current) fixLinks(el.current, url, dir, onLink) }, [text])
+  const { front, blocks, headings } = useMemo(() => parse(text, (p) => url(inDir(dir, p))), [text, dir])
+  useEffect(() => { if (el.current) fixLinks(el.current, onLink) }, [text])
   // Each item of a list and each row of a table knows its lines, for comments and reactions on it alone.
   useLayoutEffect(() => {
     const set = (x: HTMLElement, a: number, b: number) => { x.dataset.line = String(a); x.dataset.end = String(b) }
@@ -115,7 +209,7 @@ export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink 
       if (!blk) return
       b.querySelectorAll<HTMLElement>(':scope > ul > li, :scope > ol > li').forEach((li, j) => { if (blk.items?.[j]) set(li, ...blk.items[j]) })
       // The head row is the first line of a table, the line under it is the rule, then a row on each line.
-      const t = b.querySelector<HTMLElement>(':scope > table')
+      const t = blk.table && b.querySelector<HTMLElement>(':scope > table')
       if (!t) return
       const head = t.querySelector<HTMLElement>('thead tr')
       if (head) set(head, blk.line, blk.line)
@@ -170,7 +264,7 @@ export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink 
         )}
         {blocks.map((b, i) => (
           <Fragment key={`${i}:${b.line}`}>
-            <div className="fb-blk" data-line={b.line} data-end={b.end} dangerouslySetInnerHTML={{ __html: b.html }} />
+            <div className={b.raw ? 'fb-blk fb-raw' : 'fb-blk'} data-line={b.line} data-end={b.end} dangerouslySetInnerHTML={{ __html: b.html }} />
           </Fragment>
         ))}
         {!blocks.length && !front?.length && <p className="muted">This file is empty.</p>}
