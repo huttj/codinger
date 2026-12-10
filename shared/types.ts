@@ -51,6 +51,13 @@ export type SessionMeta = {
   pendingAsks: number
   pendingCritical?: number   // of pendingAsks: the items marked critical
   pendingReviews?: number    // of pendingAsks: the reviews the agent asked for (<review>)
+  // For the blockers popup (web/src/components/Blockers.tsx), which lists them over all sessions:
+  // the open items marked critical, keyed "<seq>.<block>:<id>" as the page keys them; and the tool
+  // calls that wait for your Allow or Deny. detail: the command, the file, the URL, or the input as
+  // JSON, cut to 2000 characters. criticalTold: the critical items its parent heard of (server/mail.ts).
+  criticalItems?: { key: string; label: string }[]
+  pendingPermissions?: { requestId: string; toolName: string; detail: string; description?: string; canAlways: boolean; ts: number }[]
+  criticalTold?: string[]
   lastText: string        // the tail of the last thing Claude said, for overviews
   error: string | null
   archived: boolean

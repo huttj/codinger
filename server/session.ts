@@ -115,9 +115,12 @@ export class Session {
       || last?.t === 'user' || last?.t === 'assistant' || last?.t === 'tool_result'
     meta.running = false
     meta.compacting = false
+    meta.pendingPermissions = undefined  // the process that asked is gone
     if (meta.status === 'working' || meta.status === 'permission') meta.status = 'idle'
     // A status saved by an older version can disagree with what it rests on (an old reset once left 'asking' with no asks).
     if (meta.status === 'asking' && !meta.pendingAsks) meta.status = meta.unread ? 'waiting' : 'idle'
+    // Saved before criticalItems existed (December 2026): find them in the log.
+    if (meta.pendingCritical && !meta.criticalItems) meta.criticalItems = this.openAsks().criticalItems
     if (meta.status === 'waiting' && !meta.unread) meta.status = 'idle'
   }
 
@@ -164,6 +167,8 @@ export class Session {
   private refresh() {
     const m = this.meta
     let s: Status
+    // The tool calls that wait, for the blockers popup (web/src/components/Blockers.tsx).
+    m.pendingPermissions = this.pending.size ? this.waitingTools() : undefined
     if (this.pending.size) s = 'permission'
     else if (this.outstanding > 0 || m.compacting) s = 'working'
     else if (m.error) s = 'error'
@@ -463,6 +468,7 @@ export class Session {
     this.meta.unread = false
     this.meta.pendingAsks = 0
     this.meta.pendingCritical = 0
+    this.meta.criticalItems = undefined
     this.meta.pendingReviews = 0
     this.meta.error = null
     this.record('user', { parts, uuid, csid: this.meta.claudeSessionId, ...(from ? { from } : {}), ...(tasks?.length ? { tasks } : {}), ...(via ? { via } : {}) })
@@ -528,7 +534,7 @@ export class Session {
     this.seqFrom = this.nextSeq()
     this.events = []
     writeEvents(m.id, [])
-    Object.assign(m, { claudeSessionId: randomUUID(), started: false, resumeAt: null, context: { used: 0, window: m.context.window }, error: null, unread: false, pendingAsks: 0, pendingCritical: 0, pendingReviews: 0, lastText: '' })
+    Object.assign(m, { claudeSessionId: randomUUID(), started: false, resumeAt: null, context: { used: 0, window: m.context.window }, error: null, unread: false, pendingAsks: 0, pendingCritical: 0, criticalItems: undefined, pendingReviews: 0, lastText: '' })
     this.hooks.truncate(this, 0)
     this.notice(note)
     this.refresh()
@@ -749,6 +755,7 @@ export class Session {
         m.context.used = 0
         m.pendingAsks = 0
         m.pendingCritical = 0
+        m.criticalItems = undefined
         m.pendingReviews = 0
         this.notice('Conversation cleared. Claude starts fresh from here.')
         // A new conversation: a new system prompt costs little now.
@@ -860,16 +867,38 @@ export class Session {
     }
   }
 
-  // Questions and items to consider in Claude's text since the user last spoke.
-  private openAsks(): { pendingAsks: number; pendingCritical: number; pendingReviews: number } {
+  // Questions and items to consider in Claude's text since the user last spoke. criticalItems:
+  // the items marked critical, with the key the page gives them ("<seq>.<block>:<id>").
+  private openAsks(): { pendingAsks: number; pendingCritical: number; pendingReviews: number; criticalItems: SessionMeta['criticalItems'] } {
     const ev = this.getEvents()
-    let n = 0, critical = 0, reviews = 0
+    let n = 0, reviews = 0
+    const critical: { key: string; label: string }[] = []
     for (let i = ev.length - 1; i >= 0; i--) {
       const e = ev[i]
       if (fromUser(e)) break
-      if (e.t === 'assistant') for (const b of e.blocks) if (b.type === 'text') for (const it of itemsOf(b.text)) { n++; if (it.kind === 'consider' && it.critical) critical++; if (it.kind === 'review') reviews++ }
+      if (e.t === 'assistant') e.blocks.forEach((b, j) => {
+        if (b.type === 'text') for (const it of itemsOf(b.text)) {
+          n++
+          if (it.kind === 'consider' && it.critical) critical.push({ key: `${e.seq}.${j}:${it.id}`, label: it.label })
+          if (it.kind === 'review') reviews++
+        }
+      })
     }
-    return { pendingAsks: n, pendingCritical: critical, pendingReviews: reviews }
+    return { pendingAsks: n, pendingCritical: critical.length, pendingReviews: reviews, criticalItems: critical.length ? critical : undefined }
+  }
+
+  // The tool calls that wait for the user's Allow or Deny, from their permission events.
+  private waitingTools(): NonNullable<SessionMeta['pendingPermissions']> {
+    const out: NonNullable<SessionMeta['pendingPermissions']> = []
+    const ev = this.getEvents()
+    for (let i = ev.length - 1; i >= 0 && out.length < this.pending.size; i--) {
+      const e = ev[i]
+      if (e.t !== 'permission' || !this.pending.has(e.requestId)) continue
+      const input = e.input ?? {}
+      const raw = typeof input.command === 'string' ? input.command : typeof input.file_path === 'string' ? input.file_path : typeof input.url === 'string' ? input.url : JSON.stringify(input, null, 2)
+      out.unshift({ requestId: e.requestId, toolName: e.toolName, detail: (raw ?? '').slice(0, 2000), ...(e.description ? { description: e.description } : {}), canAlways: e.canAlways, ts: e.ts })
+    }
+    return out
   }
 
   // A plain-text rendering of the recent transcript, for read_session.

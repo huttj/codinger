@@ -12,6 +12,7 @@ import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { NewSession } from './NewSession.tsx'
 import { ArchiveIcon, ChevronIcon, ChildIcon, CloudIcon, DesktopIcon, GearIcon, LaptopIcon, PlusIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
 import { TasksDialog } from './TasksDialog.tsx'
+import { BlockersButton } from './Blockers.tsx'
 import { ArtifactIcon } from './Artifacts.tsx'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import { SettingsDialog } from './SettingsDialog.tsx'
@@ -351,6 +352,7 @@ export function Sidebar({ width }: { width: number }) {
         <div className="side-foot-mid">
           <LimitsRollUp u={u} openSettings={() => setSettings('cost')} />
         </div>
+        <BlockersButton />
         {st.tasks.length > 0 && (() => {
           const running = st.tasks.filter((t) => !t.ended).length
           return <button className="link side-tasks" title={`Tasks: ${running} running`} onClick={() => setTasks(true)}><TerminalIcon size={14} />{running > 0 && <span>{running}</span>}</button>

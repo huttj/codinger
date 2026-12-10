@@ -212,25 +212,41 @@ export function stepped(s: Session, toolNames: string[]) {
 }
 
 // A turn ended and nothing started another: its parent hears it is idle, in its last message
-// to the parent if there is one, else in a note if the parent sent it work.
+// to the parent if there is one, else in a note if the parent sent it work. An item marked
+// critical stops the child until the user answers it, so its parent hears of each new one even
+// when it sent the child no work.
 export function turnEnded(s: Session) {
   const { parent, waiting } = stepping(s)
+  const critical = parent && !parent.meta.archived && !busy(s.meta) ? criticalNews(s.meta) : null
   if (parent && waiting.length) {
     for (const m of waiting) delete m.step
     if (!busy(s.meta)) {
       const last = waiting.at(-1)!
       last.endTurn = true
-      if (s.meta.pendingAsks) last.text += '\n\n(It left questions for the user.)'
+      if (critical) last.text += `\n\n(${critical})`
+      else if (s.meta.pendingAsks) last.text += '\n\n(It left questions for the user.)'
       s.meta.parentWaits = false
     }
     ctx.changed()
     flushMail(parent)
     return
   }
-  if (!s.meta.parentWaits || busy(s.meta)) return
+  if ((!s.meta.parentWaits && !critical) || busy(s.meta)) return
   s.meta.parentWaits = false
-  if (parent && !parent.meta.archived) post(parent, { from: s.meta.id, title: s.meta.title, text: s.meta.pendingAsks ? 'It left questions for the user.' : '', idle: true })
+  if (parent && !parent.meta.archived) post(parent, { from: s.meta.id, title: s.meta.title, text: critical ?? (s.meta.pendingAsks ? 'It left questions for the user.' : ''), idle: true })
   else ctx.changed()
+}
+
+// The note to a parent about the child's items marked critical that it did not hear of yet,
+// and marks them as told; null when there is none.
+function criticalNews(m: SessionMeta): string | null {
+  const items = m.criticalItems ?? []
+  const told = new Set(m.criticalTold ?? [])
+  const fresh = items.filter((i) => !told.has(i.key))
+  if (!fresh.length) return null
+  m.criticalTold = [...told, ...fresh.map((i) => i.key)].slice(-50)
+  const names = items.map((i) => `"${excerpt(i.label, 100)}"`).join(', ')
+  return `It left ${items.length === 1 ? 'an item' : `${items.length} items`} marked critical for the user: ${names}. It stops there, and takes no messages before the user answers.`
 }
 
 // You wrote in a session: messages between it and any other start a new run.
