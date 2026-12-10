@@ -612,8 +612,18 @@ const atomRanges = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('im
   const start = nodeOffset(el, a)
   return [start, start + textOf(a, false).length] as const
 })
+// The text ranges of the @ mentions. Backspace just after one, or Delete just before one, takes the
+// whole mention, as the browser does with an image or a file pill. Before, it took one hidden
+// character (the ")" of "[name](session:id)"), and the pill turned into its text. A mention that shows
+// its text (md-active: the caret went into it with an arrow key) loses one character, to edit it.
+const mentionRanges = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('.md-mention:not(.md-active)')].map((m) => {
+  const start = nodeOffset(el, m)
+  return [start, start + textOf(m, false).length] as const
+})
 export function deleteKey(el: HTMLElement, value: string, s: number, t: number, back: boolean): { value: string; start: number; end: number } | null {
   if (s !== t || el.querySelector('img.loading')) return null
+  const m = mentionRanges(el).find(([a, b]) => back ? b === s : a === s)
+  if (m) return { value: value.slice(0, m[0]) + value.slice(m[1]), start: m[0], end: m[0] }
   const n = charAt(value, s, back)
   if (!n) return null
   const from = back ? s - n : s, to = from + n
