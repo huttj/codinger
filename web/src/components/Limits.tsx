@@ -223,7 +223,6 @@ export function LimitsRollUp({ u, openSettings }: { u: Usage; openSettings(): vo
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLDivElement>(null)
   const all = plansOf(u, st.settings, c?.plan?.usd ?? null)
-  if (!all.length) return null
   const plans = all.filter((p) => !hidden.includes(p.id))
   const ok = (s: Show) => measure(s, plans, u, c).length > 0
   const shows = ok(show) ? show : TOTAL
@@ -235,6 +234,20 @@ export function LimitsRollUp({ u, openSettings }: { u: Usage; openSettings(): vo
     state.money = m === 'pct' && u.noFiveHour ? 'week' : m
     localStorage.setItem('codinger.money', JSON.stringify(state.money)); changed()
   }
+  // The footer's choice and how costs show (state.money) are one choice. On load, the footer's sets
+  // it. When something else sets it (the cost settings, a click on a cost), the footer follows.
+  const loaded = useRef(false)
+  useEffect(() => {
+    if (!all.length) return
+    const m = state.money, want = moneyOf(shows)
+    const first = !loaded.current
+    loaded.current = true
+    if (want === m || (want === 'pct' && m === 'week' && u.noFiveHour)) return
+    if (first) pick(shows)
+    else pick(m === 'pct' ? { ...shows, kind: 'pct', span: 'five' } : m === 'week' ? { ...shows, kind: 'pct', span: shows.span === 'five' ? 'week' : shows.span }
+      : { ...shows, kind: m === 'usd' ? 'usd' : m === 'eff' ? 'plan' : 'tokens' })
+  }, [st.money, shows.kind, shows.span, all.length])
+  if (!all.length) return null
   const toggle = (id: ProviderId) => {
     const next = hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id]
     setHidden(next); localStorage.setItem('codinger.limitsHidden', JSON.stringify(next))
