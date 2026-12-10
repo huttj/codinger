@@ -38,7 +38,7 @@ function mention(): TokenizerAndRendererExtension {
       return { type: 'mention', raw: m[0], id: m[1], title: s.title, icon: critterUrl(s.look), href: sessionUrl(s.id, s) }
     },
     renderer(token) {
-      return `<a class="session-link has-critter" href="${escapeHtml(token.href)}" data-session="${token.id}">${critterSpan(token.icon)}${escapeHtml(token.title)}</a>`
+      return `<a class="session-link has-critter" href="${escapeHtml(token.href)}" data-session="${token.id}">${critterAnd(token.icon, escapeHtml(token.title))}</a>`
     },
   }
 }
@@ -75,6 +75,24 @@ function urlCode({ text }: { text: string }): string | false {
 // the link says the session's name; with a title that is not its name, a tip says the name.
 // A link to a session that this machine knows has its critter before the name, as an @ mention has.
 const critterSpan = (url: string) => `<span class="session-link-critter" style="background-image: url('${url}')"></span>`
+// The critter and the first word of the name, in a span that does not wrap: a line can break
+// in the name, but never between the critter and the name. The first word ends at the first
+// space that is outside every tag of the name's HTML.
+function critterAnd(url: string, html: string): string {
+  let depth = 0, i = 0
+  for (; i < html.length; i++) {
+    const c = html[i]
+    if (c === '<') {
+      const end = html.indexOf('>', i)
+      if (end < 0) break
+      const tag = html.slice(i, end + 1)
+      if (tag.startsWith('</')) depth--
+      else if (!tag.endsWith('/>') && !/^<(br|wbr|img)\b/i.test(tag)) depth++
+      i = end
+    } else if (depth === 0 && /\s/.test(c)) break
+  }
+  return `<span class="session-link-lead">${critterSpan(url)}${html.slice(0, i)}</span>${html.slice(i)}`
+}
 // "<machine>~<id>": a session on another machine (server/remotemail.ts).
 const SESSION_HREF = /^session:((?:[a-z0-9-]{1,40}~)?[\w.-]+)$/
 const linkedSession = (id: string) => id.includes('~') ? state.sessions.find((x) => x.id === here(id))
@@ -86,7 +104,7 @@ function sessionLink(href: string, html: string): string | false {
   const said = html.replace(/<[^>]*>/g, '').trim()
   const tip = s && said && said !== s.title ? ` data-tip="${escapeHtml(s.title).replace(/"/g, '&quot;')}"` : ''
   // The session's own address, so that Cmd+click and a middle click open it in a new tab, as on any link.
-  return `<a class="session-link${s ? ' has-critter' : ''}" href="${s ? escapeHtml(sessionUrl(s.id, s)) : '#'}" data-session="${id}"${tip}>${s ? critterSpan(critterUrl(s.look)) : ''}${said ? html : escapeHtml(s?.title ?? id)}</a>`
+  return `<a class="session-link${s ? ' has-critter' : ''}" href="${s ? escapeHtml(sessionUrl(s.id, s)) : '#'}" data-session="${id}"${tip}>${s ? critterAnd(critterUrl(s.look), said ? html : escapeHtml(s.title)) : said ? html : escapeHtml(id)}</a>`
 }
 
 // So is a web URL in a code block: in the text between the highlighter's tags, up to a
