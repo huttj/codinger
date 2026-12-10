@@ -34,6 +34,9 @@ import { fileOfTool, touch } from './touched.ts'
 import { addSpend, costOf } from '../shared/prices.ts'
 import { appendEvent, flushEvents, imageFile, keptPrompt, knownWindow, learnModel, learnWindow, promptFile, promptHash, readEvents, writeEvents } from './store.ts'
 import { countTokens, usageTokens } from './claudetokens.ts'
+import { baseGap, gapOf, lastCostState, see, startGap, tokOf, totalsOf, usageOf, type Gap, type Tok } from './hiddenspend.ts'
+import { spend } from './meter.ts'
+import { offTranscript } from './usage.ts'
 
 export type Hooks = {
   meta(s: Session): void
@@ -86,6 +89,14 @@ export class Session {
   private costSeen = new Map<string, number>()  // message id → dollars counted, as its lines come in
   private seqFrom = 1  // the first number for an empty transcript
   private tokSeen = new Map<string, AgentTokens>()  // message id → tokens counted (server/claudetokens.ts)
+  // The calls that send no assistant message (a compaction's), from the totals of each result
+  // (server/hiddenspend.ts). gapStart: how the process's first result starts the gap: from the
+  // cost-state a resumed process starts from (read at spawn), or, for a process picked up after a
+  // restart with no gap handed on ('base'), from its own total.
+  private gap: Gap = { seen: {}, added: {} }
+  private useSeen = new Map<string, Tok>()  // message id → tokens seen
+  private gapStart: { from?: Record<string, Tok> | null } | 'base' | null = null
+  private compacted = false  // a compaction since the last result
   private hooks: Hooks
   private launch: () => Launch
   // The last server stopped mid-turn without handing the process on (a crash, a forced stop).
@@ -220,6 +231,12 @@ export class Session {
     if (!fs.existsSync(m.cwd)) throw new Error(`Directory not found: ${m.cwd}`)
     const p = Proc.spawn(CLAUDE, full, { cwd: m.cwd, env: childEnv() })
     this.proc = p
+    this.gap = { seen: {}, added: {} }
+    this.useSeen.clear()
+    this.compacted = false
+    const start: { from?: Record<string, Tok> | null } = {}
+    this.gapStart = start
+    void lastCostState(m.claudeSessionId).then((f) => { start.from = f }, () => { start.from = null })
     this.listen(p)
     // Ask for the command list (with descriptions) the way the Agent SDK does.
     p.write(JSON.stringify({ type: 'control_request', request_id: `init-${m.id}`, request: { subtype: 'initialize' } }) + '\n')
@@ -262,6 +279,26 @@ export class Session {
     })
   }
 
+  // A result's totals hold the calls that sent no assistant message (a compaction's summary): add
+  // them to the spend (server/hiddenspend.ts). A compaction's go to the usage meter and ledger too,
+  // which read the transcripts, where those calls are not.
+  private countHidden(mu: any) {
+    const m = this.meta, totals = totalsOf(mu)
+    if (!Object.keys(totals).length) return
+    const st = this.gapStart
+    this.gapStart = null
+    if (st === 'base' || (st && st.from === undefined)) { baseGap(this.gap, totals); return }
+    if (st) startGap(this.gap, totals, st.from ?? null)
+    const compacted = this.compacted
+    this.compacted = false
+    for (const [model, t] of gapOf(this.gap, totals)) {
+      const u = usageOf(t), usd = costOf(u, model)
+      if (usd) addSpend(m, usd)
+      countTokens(m, usageTokens(u))
+      if (compacted) { spend(u, model); offTranscript(m.claudeSessionId, m.cwd, u, model) }
+    }
+  }
+
   // The server is stopping: a busy process keeps running for the next server; an idle one ends.
   handoff() {
     const p = this.proc
@@ -270,6 +307,8 @@ export class Session {
     p.handoff(this.meta.id, {
       outstanding: this.outstanding, background: this.background, interrupted: this.interrupted,
       compacting: this.meta.compacting, pending: [...this.pending], callFrom: this.callFrom, callStart: this.callStart,
+      gap: this.gap, compacted: this.compacted,
+      gapStart: this.gapStart === null ? null : this.gapStart !== 'base' && this.gapStart.from !== undefined ? this.gapStart : 'base',
     })
     this.proc = null
   }
@@ -280,7 +319,7 @@ export class Session {
     const r = Proc.adopt(this.meta.id)
     if (!r) return null
     this.cut = false
-    const st = r.state as { outstanding: number; background: number; interrupted: boolean; compacting: boolean; pending: [string, { input: any; suggestions: any[] }][]; callFrom: number; callStart: number; bridge?: BridgeState }
+    const st = r.state as { outstanding: number; background: number; interrupted: boolean; compacting: boolean; pending: [string, { input: any; suggestions: any[] }][]; callFrom: number; callStart: number; bridge?: BridgeState; gap?: Gap; gapStart?: { from?: Record<string, Tok> | null } | 'base' | null; compacted?: boolean }
     if (this.claude) this.proc = r.proc
     else {
       try { this.proc = st.bridge ? adoptBridge(providerOf(this.meta), r.proc, st.bridge, this.bridgeOpts()) : null } catch { this.proc = null }
@@ -293,6 +332,9 @@ export class Session {
     this.callFrom = st.callFrom
     this.callStart = st.callStart
     this.meta.compacting = st.compacting
+    this.gap = st.gap ?? { seen: {}, added: {} }
+    this.gapStart = st.gap ? st.gapStart ?? null : 'base'
+    this.compacted = !!st.compacted
     this.listen(this.proc)
     this.refresh()
     return r.proc.key
@@ -580,6 +622,7 @@ export class Session {
         } else if (msg.subtype === 'compact_boundary') {
           const c = msg.compact_metadata ?? {}
           if (c.post_tokens != null) m.context.used = c.post_tokens
+          this.compacted = true
           this.notice(`Context compacted${c.pre_tokens ? `: ${k(c.pre_tokens)} → ${k(c.post_tokens ?? 0)}` : ''} (${c.trigger ?? 'manual'})`)
           this.refresh()
         }
@@ -603,6 +646,8 @@ export class Session {
             this.costSeen.set(id, usd); addSpend(m, usd - prev)
             const tok = usageTokens(a.usage)
             countTokens(m, tok, this.tokSeen.get(id)); this.tokSeen.set(id, tok)
+            const t = tokOf(a.usage)
+            see(this.gap, a.model ?? m.model ?? '', t, this.useSeen.get(id)); this.useSeen.set(id, t)
           }
         }
         if (msg.parent_tool_use_id) {
@@ -671,6 +716,7 @@ export class Session {
         for (const [model, u] of Object.entries(mu)) if ((u as any)?.contextWindow) learnWindow(model, (u as any).contextWindow)
         const win = (mu[m.model ?? ''] ?? Object.values(mu)[0] as any)?.contextWindow
         if (win) m.context.window = win
+        if (this.claude) this.countHidden(msg.modelUsage)
         if (msg.is_error && this.interrupted) {
           msg.is_error = false
           this.notice('Interrupted.')

@@ -39,6 +39,7 @@ import { agentLimits, agentSpendText, forgetTokens, pollCopilot, tokensSince, wa
 import { pricesStatus, refreshPrices, startPrices } from './agentprices.ts'
 import { backfillSubagentSpend } from './subspend.ts'
 import { backfillClaudeTokens } from './claudetokens.ts'
+import { backfillCompactSpend } from './hiddenspend.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { forgetIcon, setIcon } from './icons.ts'
 import { previewOf, searchTranscripts } from './search.ts'
@@ -419,6 +420,8 @@ setInterval(checkPrompts, 60_000).unref()
 // Costs saved before October 22, 2026 left out the subagents' calls: add them, once.
 backfillSubagentSpend([...sessions.values()].map((s) => s.meta), metaChanged).catch((e) => console.error('subagent spend:', e))
 backfillClaudeTokens(() => [...sessions.values()].map((s) => s.meta), metaChanged).catch((e) => console.error('claude tokens:', e))
+// Compactions from before this server counted them: from now on, the sessions count them (server/hiddenspend.ts).
+backfillCompactSpend([...sessions.values()].map((s) => s.meta), metaChanged, Date.now()).catch((e) => console.error('compact spend:', e))
 // Auto mode became the default: move sessions still on the old defaults over, once.
 if (!settings.autoModeMigrated) {
   for (const s of sessions.values()) if (s.meta.permissionMode === 'default') s.meta.permissionMode = 'auto'
