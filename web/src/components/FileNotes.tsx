@@ -6,7 +6,7 @@
 // before it): the markdown document (MdDoc.tsx), its changes and the code with line numbers (FileView.tsx).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import type { LineComment } from '../../../shared/review.ts'
 import { setHighlights } from '../anchoring.ts'
 import { addLine, linesOf } from '../review.ts'
@@ -226,6 +226,43 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
     wrap.addEventListener('mouseleave', leave)
     return () => { wrap.removeEventListener('mousemove', move); wrap.removeEventListener('mouseleave', leave) }
   }, [row, search, deps])
+
+  // A finger makes no hover, so on a touch screen the button never showed. A press where the button
+  // will be (left of the text, level with the first line of a passage) shows it and works as a
+  // press on it at once, as in the chat (AssistantMessage.tsx): a tap adds your last emoji, or on a
+  // passage with reactions opens a comment; a hold or a drag up opens the row. Not within 20px of
+  // the screen's left edge, where a swipe opens the sessions.
+  const pressAt = useRef<(t: Target, e: PointerEvent) => void>(() => {})
+  pressAt.current = (t, e) => press(t, () => marked.has(keyOf(t.el)) ? comment(t) : toggle(lastEmoji(), t))(e as unknown as React.PointerEvent)
+  useEffect(() => {
+    const root = doc.current, wrap = root?.closest<HTMLElement>('.fb-content') ?? root?.parentElement
+    if (!root || !wrap) return
+    const skip = (at: EventTarget | null) => !!(at as Element | null)?.closest?.('.rail-row, .ack-pop, button, a, input, textarea, .note-card')
+    const hit = (x: number, y: number): Target | null => {
+      const r = root.getBoundingClientRect(), left = r.left + parseFloat(getComputedStyle(root).paddingLeft)
+      if (x < Math.max(20, left - 44) || x > left - 2) return null
+      let best: Target | null = null, h = Infinity
+      for (const el of targets()) {
+        const b = el.getBoundingClientRect()
+        if (y < b.top - 14 || y > b.top + 40 || b.height >= h) continue
+        const t = targetOf(el)
+        if (Math.abs(y - r.top - t.top) <= 14) { best = t; h = b.height }
+      }
+      return best
+    }
+    const down = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch' || skip(e.target)) return
+      const t = hit(e.clientX, e.clientY)
+      if (!t) return
+      flushSync(() => setTarget(t))
+      pressAt.current(t, e)
+    }
+    // No scroll from there, as from the button itself.
+    const hold = (e: TouchEvent) => { if (e.touches.length === 1 && !skip(e.target) && hit(e.touches[0].clientX, e.touches[0].clientY)) e.preventDefault() }
+    wrap.addEventListener('pointerdown', down)
+    wrap.addEventListener('touchstart', hold, { passive: false })
+    return () => { wrap.removeEventListener('pointerdown', down); wrap.removeEventListener('touchstart', hold) }
+  }, [deps])
 
   const mine = (t: { line: number; end: number; old?: boolean }) => draftsOf(sid).filter((d): d is LineDraft => d.kind === 'line' && !!d.reaction && d.path === path && d.line === t.line && d.end === t.end && !!d.old === !!t.old)
   const toggle = (emoji: string, t: Target) => {
