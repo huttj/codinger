@@ -2097,8 +2097,15 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 /* The buttons stay on the first line; the gauges and the mode open on lines below. */
 .narrow .head-side, .narrow .head-actions { display: contents; }
 /* They start at the title, not under the mascot (30px wide, then the 6px gap). */
-.narrow .head-gauges { order: 3; flex-basis: calc(100% - 36px); margin-left: 36px; justify-content: flex-start; gap: 6px; }
-.session-head.narrow.head-open .head-mode { display: flex; order: 4; flex-basis: calc(100% - 36px); margin-left: 36px; gap: 6px; }
+/* Open, the title, the line under it and the gauges are items of the head, so the line under the
+   title uses the full width, not the space between the critter and the buttons. The gauges and the
+   mode share the last line. The critter goes 8px into the second line, beside its indent. */
+.session-head.narrow.head-open .head-main { display: contents; }
+.session-head.narrow.head-open .head-title { flex: 1 1 0; min-width: 0; }
+.session-head.narrow.head-open .head-critter { margin-bottom: -8px; }
+.session-head.narrow.head-open .title-before, .session-head.narrow.head-open .head-sub { order: 2; flex-basis: calc(100% - 36px); margin-left: 36px; }
+.narrow .head-gauges { order: 3; align-self: center; margin-left: 36px; justify-content: flex-start; gap: 6px; }
+.session-head.narrow.head-open .head-mode { display: flex; order: 4; align-self: center; gap: 6px; }
 .session-head.narrow:not(.head-open) .head-gauges, .session-head.narrow:not(.head-open) .head-mode { display: none; }
 .narrow .head-actions .head-more { display: inline-flex; }
 .narrow .head-more .icon { transform: rotate(90deg); transition: transform .15s; }
