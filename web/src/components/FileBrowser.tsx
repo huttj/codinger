@@ -285,7 +285,7 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
     changed()
   }
   const list = (
-    <div className="fb-side" style={split && file ? { width: treeW } : undefined}>
+    <div className="fb-side" style={split ? { width: treeW } : undefined}>
       <div className="fb-searchrow">
         <input className="fb-search" type="search" placeholder="Search files" value={search} data-pid="file-search"
           onChange={(e) => setSearch(e.target.value)}
@@ -333,9 +333,12 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
       {err && !file && <div className="fb-note error-text">{err}</div>}
       <div className="fb-body">
         {(split ? !file || listOn : !file) && list}
-        {split && file && (listOn
-          ? <Splitter width={treeW} setWidth={setTreeW} min={160} max={Math.max(200, w - 280)} initial={240} tip="Drag to resize · click to hide" onClick={toggleList} />
+        {split && (!file || listOn
+          ? <Splitter width={treeW} setWidth={setTreeW} min={160} max={Math.max(200, w - 280)} initial={240} tip={file ? 'Drag to resize · click to hide' : 'Drag to resize'} onClick={file ? toggleList : undefined} />
           : <Reveal side="left" label="Show the list of files" pid="file-list-reveal" onClick={toggleList} />)}
+        {/* Side by side, the list keeps its width with no file open: the place of the file stays
+            empty, so the list does not fill the pane while a file loads. */}
+        {split && !file && <div className="fb-empty" data-pid="file-empty" />}
         {file && <FileView key={file.path} sid={m.id} review={review} path={file.path} size={file.size} line={file.line} at={file.at} stamp={stamp} rel={rel(file.path)}
           changes={file.changes} edits={fileEdits} url={fileUrl}
           tabUrl={media(`${base}/file/${encodeURIComponent(baseName(file.path))}?${q(file.path)}&run=1`, machine)}

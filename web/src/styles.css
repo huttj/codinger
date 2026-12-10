@@ -491,7 +491,7 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .file-browser.split .fb-body { flex-direction: row; }
 .fb-side { flex: 1; min-height: 0; display: flex; flex-direction: column; min-width: 0; }
 .file-browser.split .fb-side { flex: none; width: 240px; }
-.file-browser.split .fb-side:only-child { flex: 1; width: auto !important; }
+.file-browser.split .fb-empty { flex: 1; min-width: 0; }
 /* The line between the list and the file shows at all times; it takes the accent colour while you drag it. */
 .file-browser.split > .fb-body > .splitter { margin: 0; }
 .file-browser.split > .fb-body > .splitter::after { background: var(--line); }
