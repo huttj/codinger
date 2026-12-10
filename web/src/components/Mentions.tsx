@@ -8,12 +8,12 @@
 // machines, with a cloud: their link has the id "<machine>~<id>", which an agent can send messages
 // to (server/remotemail.ts). Archived ones come last.
 
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { SessionMeta } from '../../../shared/types.ts'
 import { currentMachine, idOn, labelOf, localId, machineOf, machineShown, state } from '../store.ts'
 import { CloudIcon } from './Icons.tsx'
-import { fatigue, timeAgo } from '../util.ts'
+import { fatigue, timeAgo, visibleBox } from '../util.ts'
 import { Mascot } from './Mascot.tsx'
 import { baseName } from './FileView.tsx'
 
@@ -51,23 +51,40 @@ export function mentionMatches(q: string, machine = currentMachine()): SessionMe
 }
 
 // The menu, over the page at the caret: above it when there is more room above (the message box
-// is at the bottom of the screen), else below it.
+// is at the bottom of the screen), else below it. The room is the part of the page you see
+// (visibleBox): on a phone the keyboard covers the bottom of the page and iOS pans the page, so
+// window.innerHeight put the menu under the keyboard.
 export function MentionMenu({ list, index, at, machine = currentMachine(), onPick, onMark }: { list: SessionMeta[]; index: number; at: DOMRect; machine?: string; onPick(s: SessionMeta): void; onMark(i: number): void }) {
   const box = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  const [pos, setPos] = useState<{ left: number; top: number; max: number } | null>(null)
+  // The keyboard opens, closes and pans the page after the menu shows: place it again then.
+  const [moved, setMoved] = useState(0)
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+    const again = () => setMoved((n) => n + 1)
+    vv.addEventListener('resize', again)
+    vv.addEventListener('scroll', again)
+    return () => { vv.removeEventListener('resize', again); vv.removeEventListener('scroll', again) }
+  }, [])
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    const w = el.offsetWidth, h = el.offsetHeight
-    const above = at.top > window.innerHeight - at.bottom
+    const v = visibleBox(), w = el.offsetWidth
+    const roomAbove = at.top - v.top - 14, roomBelow = v.bottom - at.bottom - 14
+    const above = roomAbove > roomBelow
+    const max = Math.max(80, Math.min(420, above ? roomAbove : roomBelow))
+    el.style.maxHeight = `${max}px`
+    const h = el.offsetHeight
     setPos({
-      left: Math.max(8, Math.min(at.left - 10, window.innerWidth - w - 8)),
-      top: above ? Math.max(8, at.top - h - 6) : Math.min(window.innerHeight - h - 8, at.bottom + 6),
+      left: Math.max(v.left + 8, Math.min(at.left - 10, v.right - w - 8)) - v.fixed.left,
+      top: (above ? Math.max(v.top + 8, at.top - h - 6) : Math.min(v.bottom - h - 8, at.bottom + 6)) - v.fixed.top,
+      max,
     })
-  }, [at.left, at.top, at.bottom, list.length])
+  }, [at.left, at.top, at.bottom, list.length, moved])
   return createPortal(
     <div ref={box} className="mention-menu" data-pid="mention-menu" role="listbox"
-      style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden', left: 0, top: 0 }}
+      style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.max } : { visibility: 'hidden', left: 0, top: 0 }}
       onMouseDown={(e) => e.preventDefault()}>
       {list.map((s, i) => { const far = machineOf(s.id) !== machine ? machineOf(s.id) : null; return (
         <button key={s.id} role="option" aria-selected={i === index} className={`mention-row${i === index ? ' on' : ''}`}

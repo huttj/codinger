@@ -2096,15 +2096,14 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .session-head.narrow:not(.head-open) .head-sub > :not(.status-pill):not(.path) { display: none; }
 /* The buttons stay on the first line; the gauges and the mode open on lines below. */
 .narrow .head-side, .narrow .head-actions { display: contents; }
-/* They start at the title, not under the mascot (30px wide, then the 6px gap). */
-/* Open, the title, the line under it and the gauges are items of the head, so the line under the
-   title uses the full width, not the space between the critter and the buttons. The gauges and the
-   mode share the last line. The critter goes 8px into the second line, beside its indent. */
+/* Open, the title, the line under it and the gauges are items of the head, so the lines under the
+   title use the full width: from the left edge of the head (under the critter, and on a phone under
+   the button that shows the sidebar: --head-lift) to its right edge. The gauges and the mode share
+   the last line. */
 .session-head.narrow.head-open .head-main { display: contents; }
 .session-head.narrow.head-open .head-title { flex: 1 1 0; min-width: 0; }
-.session-head.narrow.head-open .head-critter { margin-bottom: -8px; }
-.session-head.narrow.head-open .title-before, .session-head.narrow.head-open .head-sub { order: 2; flex-basis: calc(100% - 36px); margin-left: 36px; }
-.narrow .head-gauges { order: 3; align-self: center; margin-left: 36px; justify-content: flex-start; gap: 6px; }
+.session-head.narrow.head-open .title-before, .session-head.narrow.head-open .head-sub { order: 2; flex-basis: calc(100% + var(--head-lift, 0px)); margin-left: calc(-1 * var(--head-lift, 0px)); }
+.narrow .head-gauges { order: 3; align-self: center; margin-left: calc(-1 * var(--head-lift, 0px)); justify-content: flex-start; gap: 6px; }
 .session-head.narrow.head-open .head-mode { display: flex; order: 4; align-self: center; gap: 6px; }
 .session-head.narrow:not(.head-open) .head-gauges, .session-head.narrow:not(.head-open) .head-mode { display: none; }
 .narrow .head-actions .head-more { display: inline-flex; }
@@ -2149,8 +2148,9 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   /* At least 48px high (and the 1px border): a banner with no buttons, "Restarting Codinger…",
      then centers its line 24px down, level with that button. */
   .signin { padding-left: 48px; min-height: 49px; }
-  .signin ~ .session .session-head, .signin ~ .artifacts-view .artifacts-head { padding-left: 12px; }
-  .session-head.narrow { padding-left: 48px; }
+  .signin ~ .session .session-head, .signin ~ .artifacts-view .artifacts-head { padding-left: 12px; --head-lift: 0px; }
+  /* The lines under the first line go back under the button (to 12px from the edge). */
+  .session-head.narrow { padding-left: 48px; --head-lift: 36px; }
   .transcript-inner, .transcript-inner.gutter { padding: 14px 12px 30px 40px; }
   .rail-row { right: calc(100% + 2px); }
   .composer { padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
