@@ -1130,7 +1130,9 @@ button.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); w
 /* The line runs down from the middle of the activity row's chevron (4px padding + half of 18px). */
 .activity-items { margin-left: 12.5px; padding-left: 8px; border-left: 1px solid var(--line); }
 
-.perm { border: 1px solid var(--warn); background: rgba(245, 180, 0, .07); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+.perm { border: 1px solid var(--hot); background: color-mix(in srgb, var(--hot) 7%, var(--card)); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+/* Approvals are orange, held requests yellow (as in the blockers popup, Blockers.tsx): a read request is held. */
+.perm.read-ask { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 7%, var(--card)); }
 .perm-head { margin-bottom: 4px; }
 .perm-actions { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .perm-actions input { flex: 1; font-size: calc(12.5px * var(--fs, 1)); }
@@ -2434,27 +2436,24 @@ mark.pv-mark { background: var(--hl-draft); color: inherit; border-radius: 2px; 
 .seg.blockers-seg button { flex: 1 1 auto; justify-content: center; padding: 3px 8px; font-size: calc(12px * var(--fs, 1)); gap: 4px; }
 .seg.blockers-seg button:not(.on) { color: var(--muted); }
 .seg.blockers-seg button .icon { position: relative; top: -0.04em; }
-.seg.blockers-seg button:not(.on).tab-critical .icon, .seg.blockers-seg button:not(.on).tab-approvals .icon { color: var(--bad); }
-.seg.blockers-seg button:not(.on).tab-held .icon { color: var(--warn); }
+.seg.blockers-seg button:not(.on) .icon { color: var(--tone); }
 .seg.blockers-seg .n { opacity: .75; font-variant-numeric: tabular-nums; }
 .blockers-body { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 6px; }
 .blockers-grp { display: flex; align-items: center; gap: 6px; padding: 8px 14px 4px; color: var(--muted); font-size: calc(11px * var(--fs, 1)); text-transform: uppercase; letter-spacing: .05em; }
-.blockers-grp .sw { width: 7px; height: 7px; border-radius: 50%; }
-.blockers-grp .sw.red { background: var(--bad); }
-.blockers-grp .sw.amber { background: var(--warn); }
+.blockers-grp .icon { color: var(--tone); position: relative; top: -0.04em; }
+.blockers-grp .hint { text-transform: none; letter-spacing: 0; font-size: calc(11.5px * var(--fs, 1)); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blockers-grp .hint::before { content: "· "; }
 .blockers-empty { padding: 24px 14px; text-align: center; }
 .blocker { margin: 4px 8px; padding: 8px 10px 9px; border: 1px solid var(--line); border-radius: 8px; }
-.blocker.red { background: color-mix(in srgb, var(--bad) 8%, var(--card)); border-color: color-mix(in srgb, var(--bad) 30%, var(--line)); }
-.blocker.amber { background: color-mix(in srgb, var(--warn) 7%, var(--card)); }
+.blocker { background: color-mix(in srgb, var(--tone) 7%, var(--card)); border-color: color-mix(in srgb, var(--tone) 30%, var(--line)); }
 .blocker-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .blocker-k { display: inline-flex; flex: none; }
-.blocker.red .blocker-k { color: var(--bad); }
-.blocker.amber .blocker-k { color: var(--warn); }
+.blocker-k { color: var(--tone); }
 .blocker-name { font-weight: 600; color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 a.blocker-name:hover { text-decoration: underline; }
 .blocker-where { flex-shrink: 4; font-size: calc(11.5px * var(--fs, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .blocker-age { margin-left: auto; flex: none; font-size: calc(11.5px * var(--fs, 1)); white-space: nowrap; }
-.blocker-wait { margin: 4px 0 0 20px; color: var(--bad); font-size: calc(12px * var(--fs, 1)); display: flex; gap: 5px; flex-wrap: wrap; }
+.blocker-wait { margin: 4px 0 0 20px; color: var(--tone); font-size: calc(12px * var(--fs, 1)); display: flex; gap: 5px; flex-wrap: wrap; }
 .blocker-what { margin: 4px 0 0 20px; display: flex; flex-direction: column; gap: 3px; }
 .blocker-what > .muted { font-size: calc(12px * var(--fs, 1)); }
 .blocker-title { font-weight: 600; }
