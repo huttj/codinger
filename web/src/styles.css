@@ -1495,6 +1495,21 @@ label > input[type="checkbox"] { flex: none; margin: 0; }
 .settings-page .settings-check { flex-direction: row; margin: 0; color: var(--text); }
 /* The General page in sections: a heading, then its settings. */
 .settings-group { display: flex; flex-direction: column; gap: 10px; } .settings-group + .settings-group { margin-top: 10px; } .settings-group > .cost-h { margin: 0; }
+.settings-help { margin: 0; font-size: calc(12.5px * var(--fs, 1)); line-height: 1.45; }
+/* Settings → Link previews: one box for each handler of link cards. */
+.link-handlers { display: flex; flex-direction: column; gap: 8px; }
+.lh-row { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: calc(13px * var(--fs, 1)); }
+.lh-row.on { border-color: color-mix(in srgb, var(--blue) 40%, var(--line)); }
+.lh-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lh-top input { margin: 0; }
+.lh-title { font-weight: 600; }
+.lh-tag { padding: 0 6px; border-radius: 9px; background: var(--panel); color: var(--muted); font-size: calc(11.5px * var(--fs, 1)); line-height: 18px; }
+.lh-status { margin-left: auto; font-size: calc(12px * var(--fs, 1)); }
+.lh-status.ok { color: var(--ok); } .lh-status.warn { color: color-mix(in srgb, var(--warn) 70%, var(--text)); }
+.lh-desc { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.45; } .lh-desc.bad { color: var(--bad); }
+.lh-handlers { margin: 2px 0 0; padding-left: 18px; font-size: calc(12.5px * var(--fs, 1)); }
+.lh-dir { font-size: calc(11.5px * var(--fs, 1)); overflow-wrap: anywhere; }
+.lh-dir code { background: none; padding: 0; }
 .settings-page .settings-check .dropdown-btn { padding: 2px 6px; font-size: calc(12.5px * var(--fs, 1)); }
 .settings-page .prefetch-hosts input { flex: 1; min-width: 0; padding: 2px 6px; font-size: calc(12.5px * var(--fs, 1)); }
 .files-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px 1fr; gap: 14px; }
@@ -1593,6 +1608,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .cache-pill.soon { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
 .cache-pill.blocked { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
 .notes-pill { font-size: calc(11.5px * var(--fs, 1)); padding: 1px 8px; border-radius: 9px; white-space: nowrap; border: 1px solid var(--line); color: var(--muted); background: none; cursor: pointer; }
+.appearance-row:has([data-pid="appearance-logos"]) { flex-wrap: wrap; row-gap: 6px; }
+.appearance-row .link.danger { color: var(--bad); font-size: calc(12.5px * var(--fs, 1)); }
 .notes-pill:hover { color: var(--text); }
 .notes-pill.busy { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .notes-pill.big { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
@@ -1608,20 +1625,39 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .row-artifacts { color: var(--muted); }
 .row-spend { color: var(--muted); }
 .tip { position: fixed; z-index: 100; max-width: min(380px, 90vw); padding: 3px 7px; border-radius: 5px; background: light-dark(var(--card), var(--text)); color: light-dark(var(--text), var(--bg)); border: 1px solid light-dark(var(--line), transparent); font-size: calc(12.5px * var(--fs, 1)); line-height: 1.4; white-space: pre-line; pointer-events: none; opacity: 0; transition: opacity .1s; box-shadow: 0 4px 16px light-dark(rgba(0, 0, 0, .12), rgba(0, 0, 0, .25)); }
-.appearance-row:has([data-pid="appearance-logos"]) { flex-wrap: wrap; row-gap: 6px; }
-.appearance-row .link.danger { color: var(--bad); font-size: calc(12.5px * var(--fs, 1)); }
 .tip.on { opacity: 1; }
-.tip.card { max-width: min(360px, calc(100vw - 12px)); padding: 6px 8px; background: var(--card); color: var(--text); border-color: var(--line); white-space: normal; }
+.tip.card { --pad-y: 6px; --pad-x: 8px; max-width: min(360px, calc(100vw - 12px)); padding: var(--pad-y) var(--pad-x); background: var(--card); color: var(--text); border-color: var(--line); white-space: normal; }
+.tip.card.on { pointer-events: auto; }
+.tip.card::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 8px; }
+.tip.card.below::after { top: auto; bottom: 100%; }
 .link-card .lc-head { color: var(--muted); font-size: .92em; }
+/* Turns while the server makes a card that is no longer current again. */
+.link-card .lc-refresh { display: inline-block; width: 10px; height: 10px; margin-left: 5px; position: relative; top: .05em; color: var(--muted); }
+.link-card .lc-refresh svg { display: block; width: 100%; height: 100%; animation: lc-turn 1s linear infinite; }
+@keyframes lc-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .link-card .lc-refresh svg { animation-duration: 3s; } }
 .link-card .lc-title { font-weight: 600; margin-top: 1px; overflow-wrap: anywhere; }
 .link-card .lc-text { margin-top: 4px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
 .link-card.has-image { width: min(320px, calc(100vw - 36px)); }
-.link-card .lc-image { display: block; width: 100%; height: 140px; object-fit: cover; border-radius: 5px; margin-bottom: 8px; background: var(--panel); }
+/* The image goes to the edges of the card: its corners follow the card's (5px), inside its 1px border. */
+.link-card .lc-image { position: relative; margin: calc(-1 * var(--pad-y)) calc(-1 * var(--pad-x)) 8px; }
+.link-card .lc-image img { display: block; width: 100%; height: 140px; object-fit: cover; border-radius: 4px 4px 0 0; background: var(--panel); }
+.link-card .lc-image:last-child { margin-bottom: calc(-1 * var(--pad-y)); }
+.link-card .lc-image:last-child img { border-radius: 4px; }
+.link-card .lc-x { position: absolute; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; line-height: 1; cursor: pointer; }
+.link-card .lc-noimg { top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; font-size: 10px; }
+.link-card .lc-noimg:hover { background: rgba(0, 0, 0, .8); }
+.link-card .lc-body { position: relative; }
+.link-card .lc-body .lc-head { padding-right: 18px; }
+.link-card .lc-notext { top: -2px; right: -4px; width: 16px; height: 16px; border-radius: 4px; background: none; color: var(--muted); font-size: 9px; opacity: .6; }
+.link-card .lc-notext:hover { opacity: 1; color: var(--text); background: var(--panel); }
 .link-card .lc-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; margin-top: 7px; }
 .link-card .lc-label { color: var(--muted); }
 .link-card .lc-value { white-space: pre-line; overflow-wrap: anywhere; }
 .link-card .lc-value .ok { color: var(--ok); }
 .link-card .lc-value .warn { color: color-mix(in srgb, var(--warn) 70%, var(--text)); }
+.seg .font-hyperlegible { font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; }
+.seg .font-dyslexic { font-family: 'OpenDyslexic', system-ui, sans-serif; }
 .link-card .lc-value .bad { color: var(--bad); }
 .emoji-peek { position: fixed; z-index: 101; display: flex; align-items: center; justify-content: center; min-width: calc(1em + 12px); min-height: calc(1em + 12px); padding: 6px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0, 0, 0, .2); font-size: 40px; line-height: 1; pointer-events: none; opacity: 0; }
 .emoji-peek.on { opacity: 1; }
@@ -1654,10 +1690,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .agent-via { display: block; font-size: .85em; margin-top: 4px; }
 .head-agent { display: inline-flex; align-items: center; }
 .head-effort { flex: none; white-space: nowrap; position: relative; display: inline-flex; align-items: center; gap: 3px; font-size: calc(12px * var(--fs, 1)); }
+.agent-pick { width: fit-content; max-width: 100%; }
 .head-effort.live { cursor: pointer; }
 .head-effort.live:hover { color: var(--text); }
-.seg .font-hyperlegible { font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; }
-.seg .font-dyslexic { font-family: 'OpenDyslexic', system-ui, sans-serif; }
 .seg .font-rounded { font-family: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif; }
 .seg .font-serif { font-family: 'Iowan Old Style', Charter, Georgia, serif; }
 .appearance-checks { display: flex; gap: 22px; }
@@ -1690,7 +1725,6 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .mcp-back { display: flex; align-items: center; gap: 6px; } .mcp-back .icon-btn { margin-left: -6px; }
 .mcp-remove a { font-size: calc(12.5px * var(--fs, 1)); }
 .mcp-add textarea { resize: vertical; }
-.agent-pick { width: fit-content; max-width: 100%; }
 /* NewSession: a line across the dialog with "Advanced settings" in its middle. */
 .adv-toggle { display: flex; align-items: center; gap: 10px; width: 100%; border: none; background: none; padding: 2px 0; color: var(--muted); font-size: calc(12.5px * var(--fs, 1)); }
 .adv-toggle::before, .adv-toggle::after { content: ''; flex: 1; height: 1px; background: var(--line); }
@@ -1879,6 +1913,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-top .artifact-alone { margin-left: 3px; }
 .artifact-top .picker-btn { padding-top: 2px; padding-bottom: 2px; }
 /* .artifact-top too: else the hover border of all buttons wins. */
+.artifact-version { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: calc(12.5px * var(--fs, 1)); background: color-mix(in srgb, var(--warn) 14%, transparent); border-bottom: 1px solid var(--line); }
+.artifact-line .tool-sum .muted { color: inherit; opacity: .75; }
 .artifact-top .artifact-picker .picker-btn, .artifact-top .artifact-picker .picker-btn:hover { border-color: transparent; }
 .artifact-top .publish button { padding: 3px 10px; }
 .artifact-pane.wide { flex: 1; min-width: 0; }
@@ -1913,8 +1949,6 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .picker-menu button:hover, .picker-menu button.hot { background: rgba(127, 127, 127, .12); }
 .picker-menu button.on { background: var(--accent-soft); }
 .picker-sub { font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); }
-.artifact-version { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: calc(12.5px * var(--fs, 1)); background: color-mix(in srgb, var(--warn) 14%, transparent); border-bottom: 1px solid var(--line); }
-.artifact-line .tool-sum .muted { color: inherit; opacity: .75; }
 /* Between a choice that is not like the others (New session) and the rest of the menu. */
 .picker-sep { height: 1px; background: var(--line); margin: 4px 2px; }
 .media-line a.tool-line { text-decoration: none; }
@@ -2042,6 +2076,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-chat-btn:hover { opacity: 1; background: var(--card); }
 .artifact-chat-btn.back-to-chat { display: none; }
 .artifact-chat-btn.moving { opacity: 1; cursor: grabbing; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); }
+.artifact-chat-session { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.artifact-chat-session .transcript-inner, .artifact-chat-session .transcript-inner.gutter { padding-left: 40px; padding-right: 12px; }
 .artifact-chat { flex: none; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-left: 1px solid var(--line); }
 .artifact-chat.left { border-left: none; border-right: 1px solid var(--line); }
 .artifact-chat-head { flex: none; display: flex; align-items: center; gap: 2px; padding: 5px 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -2076,8 +2112,6 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 /* The panel is narrow: the field uses its full width, without the transcript's left gutter. */
 .artifact-chat-session .composer { padding: 8px 10px 10px; }
 .artifact-chat-start { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.artifact-chat-session { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.artifact-chat-session .transcript-inner, .artifact-chat-session .transcript-inner.gutter { padding-left: 40px; padding-right: 12px; }
 .artifact-chat-first.composer { flex: none; padding: 8px 10px 10px; }
 /* The tab with only an artifact and its chat (ArtifactWindow). */
 .artifact-window-app main { height: 100vh; height: 100dvh; }
@@ -2356,6 +2390,25 @@ mark.pv-mark { background: var(--hl-draft); color: inherit; border-radius: 2px; 
 .artifact-card-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; border: none; background: none; padding: 6px 8px; border-radius: 6px; text-align: left; color: var(--text); }
 .artifact-card-main:not(:disabled):hover { background: rgba(127, 127, 127, .08); }
 .artifact-card-main:disabled { cursor: default; }
+/* A version in the version menu (Artifacts.tsx VersionPicker): its number and age at the left, the
+   age in gray, and its cost at the right, digits of one width so the decimal points line up. */
+.version-row { display: flex; gap: 16px; justify-content: space-between; min-width: 150px; font-variant-numeric: tabular-nums; }
+.version-age { margin-left: 5px; color: var(--muted); }
+.version-picker .picker-main { display: flex; align-self: stretch; }
+.version-picker .version-row { flex: 1; }
+/* As wide as its longest note, up to 400px, so that most notes stay on one line. */
+.version-picker .picker-menu { width: max-content; max-width: min(400px, calc(100vw - 16px)); }
+/* The agents' logos in the sidebar footer's limits stand on the text's baseline and move down
+   by 5px (half their 10px height) less .3em, which puts the middle of each logo at the middle of
+   the digits (measured at scales 1, 2 and 4: 0.1-0.4px lower; Chrome moves it in whole pixels).
+   Inline layout, not flex: the baseline of an empty inline block is its bottom edge, while flex
+   made up a baseline 0.8px higher. A logo centered in the line box moved with the font and the
+   browser. */
+.side-foot-mid .usage { align-items: baseline; }
+.usage-each, .usage-logos { display: inline-block; white-space: nowrap; }
+.usage-each .agent-logo, .usage-logos .agent-logo { display: inline-block; vertical-align: baseline; position: relative; top: calc(5px - .3em); }
+.usage-each .agent-logo { margin-right: 3px; }
+.usage-logos .agent-logo + .agent-logo { margin-left: 2px; }
 .artifact-card-icon { color: var(--accent); line-height: 0; }
 .artifact-card-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .artifact-card-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2390,25 +2443,6 @@ mark.pv-mark { background: var(--hl-draft); color: inherit; border-radius: 2px; 
 .read-ask.answered.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
 .read-ask.answered .perm-head { color: var(--muted); }
 
-/* A version in the version menu (Artifacts.tsx VersionPicker): its number and age at the left, the
-   age in gray, and its cost at the right, digits of one width so the decimal points line up. */
-.version-row { display: flex; gap: 16px; justify-content: space-between; min-width: 150px; font-variant-numeric: tabular-nums; }
-.version-age { margin-left: 5px; color: var(--muted); }
-.version-picker .picker-main { display: flex; align-self: stretch; }
-.version-picker .version-row { flex: 1; }
-/* As wide as its longest note, up to 400px, so that most notes stay on one line. */
-.version-picker .picker-menu { width: max-content; max-width: min(400px, calc(100vw - 16px)); }
-/* The agents' logos in the sidebar footer's limits stand on the text's baseline and move down
-   by 5px (half their 10px height) less .3em, which puts the middle of each logo at the middle of
-   the digits (measured at scales 1, 2 and 4: 0.1-0.4px lower; Chrome moves it in whole pixels).
-   Inline layout, not flex: the baseline of an empty inline block is its bottom edge, while flex
-   made up a baseline 0.8px higher. A logo centered in the line box moved with the font and the
-   browser. */
-.side-foot-mid .usage { align-items: baseline; }
-.usage-each, .usage-logos { display: inline-block; white-space: nowrap; }
-.usage-each .agent-logo, .usage-logos .agent-logo { display: inline-block; vertical-align: baseline; position: relative; top: calc(5px - .3em); }
-.usage-each .agent-logo { margin-right: 3px; }
-.usage-logos .agent-logo + .agent-logo { margin-left: 2px; }
 /* Select.tsx: a select in place of the native one. The button looks like an input; its label
    stacks all the options in one cell, so it is as wide as the longest one. */
 .dropdown { display: inline-flex; min-width: 0; max-width: 100%; vertical-align: middle; }

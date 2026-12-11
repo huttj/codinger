@@ -22,6 +22,7 @@
 // text already read, or below it when there is no room above.
 
 import { loadPreview, previewCard, previewLink, startPrefetch } from './linkpreview.ts'
+import type { LinkPreview } from '../../shared/linkpreview.ts'
 
 const DELAY = 200
 const HOLD = 500
@@ -39,12 +40,23 @@ export function initTooltips() {
 
   const hide = () => { clearTimeout(timer); target = null; tip.classList.remove('on') }
   const show = (el: HTMLElement, touch = false) => {
-    if (previewLink(el) === el) return void loadPreview((el as HTMLAnchorElement).href).then((p) => {
-      if (!p || target !== el || !el.isConnected) return
-      tip.replaceChildren(previewCard(p, () => placeCard(el)))
-      tip.classList.add('on', 'card')
-      placeCard(el)
-    })
+    if (previewLink(el) === el) {
+      const url = (el as HTMLAnchorElement).href
+      const put = (p: LinkPreview | null, old: boolean) => {
+        if (!p || target !== el || !el.isConnected) return
+        const card = previewCard(p, url, (empty) => empty ? hide() : placeCard(el), old)
+        if (!card) return
+        tip.replaceChildren(card)
+        tip.classList.add('on', 'card')
+        placeCard(el)
+      }
+      // An old card shows at once; the new one takes its place. With no new one, the old one stays, without its refresh icon.
+      return void loadPreview(url, (p) => {
+        if (target !== el) return
+        if (p) put(p, false)
+        else tip.querySelector('.lc-refresh')?.remove()
+      }).then(({ preview, old }) => put(preview, old))
+    }
     const text = el.dataset.tip
     if (!text || !el.isConnected) return
     tip.textContent = text
@@ -86,10 +98,14 @@ export function initTooltips() {
 
   // A preview card: next to the link, above it (the lines above are read already, and a finger on
   // the link does not cover it), or below it when there is no room above.
+  // The pointer can move onto the card (its button); the card's edge toward the link fills the gap
+  // between them (.tip.card::after), so the move does not leave the card.
   const placeCard = (el: HTMLElement) => {
     const r = el.getClientRects()[0] ?? el.getBoundingClientRect(), t = tip.getBoundingClientRect()
+    const above = r.top - 6 - t.height >= 6
     tip.style.left = `${Math.max(6, Math.min(r.left, innerWidth - t.width - 6))}px`
-    tip.style.top = `${r.top - 6 - t.height >= 6 ? r.top - 6 - t.height : r.bottom + 6}px`
+    tip.style.top = `${above ? r.top - 6 - t.height : r.bottom + 6}px`
+    tip.classList.toggle('below', !above)
   }
 
   // The element with a tip at the target, if any. Its title moves over to data-tip.
@@ -116,6 +132,8 @@ export function initTooltips() {
   let touchAt = 0, held: HTMLElement | null = null, start: { x: number; y: number } | null = null
   document.addEventListener('touchstart', (e) => {
     touchAt = Date.now()
+    // A touch on a card that shows (its button) keeps it.
+    if (tip.contains(e.target as Node) && tip.classList.contains('on')) { held = null; return }
     hide()
     held = null
     const el = e.touches.length === 1 ? tipped(e.target, true) : null
@@ -151,6 +169,7 @@ export function initTooltips() {
 
   document.addEventListener('mouseover', (e) => {
     if (Date.now() - touchAt < 1000) return
+    if (tip.contains(e.target as Node)) return
     const el = tipped(e.target)
     if (el && el === quiet) return
     quiet = null

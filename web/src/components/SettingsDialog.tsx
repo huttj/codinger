@@ -23,30 +23,13 @@ import { DEFAULT_CACHE_GUARD } from '../../../shared/cache.ts'
 import { KEEP_WARM } from '../../../shared/notes.ts'
 import { disablePush, enablePush, pushSubscribed, pushSupported } from '../push.ts'
 import { AttentionData } from './AttentionData.tsx'
-import { PREFETCH_HOSTS, PREVIEW_MODES } from '../../../shared/linkpreview.ts'
-
-// The hosts whose link cards the page gets in advance; the other links get theirs on hover.
-// Saved when the field loses focus or on Enter.
-function PrefetchHosts({ hosts }: { hosts: string[] }) {
-  const [text, setText] = useState(hosts.join(', '))
-  useEffect(() => setText(hosts.join(', ')), [hosts.join()])
-  const save = () => {
-    const list = text.split(/[\s,]+/).filter(Boolean)
-    if (list.join() !== hosts.join()) void api('/api/settings', 'PUT', { linkPrefetch: list })
-  }
-  return (
-    <label className="settings-check prefetch-hosts" data-tip="Other links get their card when the pointer is on them. A fetch of some links does an action, for example a one-time sign-in link.">
-      Get the cards in advance for
-      <input value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} placeholder="no hosts" spellCheck={false} />
-    </label>
-  )
-}
+import { LinkSettings } from './LinkSettings.tsx'
 
 const GUARDS = [0, 20_000, 50_000, 100_000, 250_000, 500_000]
 const WARM_HOURS = [0, 1, 2, 4, 6, 8, 12, 16, 24]
 const WARM_MAX = [200_000, 300_000, 500_000, 750_000, 1_000_000]
 const WARM_USAGE = [50, 70, 80, 90, 100]
-const PAGES = [['general', 'General'], ['cost', 'Plan and cost'], ['estimates', 'Estimates'], ['appearance', 'Appearance'], ['context', 'Start-up context'], ['files', 'Notes files'], ['remote', 'Remote access'], ['attention', 'Attention data']] as const
+const PAGES = [['general', 'General'], ['links', 'Link previews'], ['cost', 'Plan and cost'], ['estimates', 'Estimates'], ['appearance', 'Appearance'], ['context', 'Start-up context'], ['files', 'Notes files'], ['remote', 'Remote access'], ['attention', 'Attention data']] as const
 export type Page = typeof PAGES[number][0]
 
 type FileRow = { path: string; builtIn: boolean; exists: boolean; versions: number; last: number | null }
@@ -160,15 +143,6 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
               </label>
             </div>
             <div className="settings-group">
-              <h3 className="cost-h">Link previews</h3>
-              <label className="settings-check">
-                Cards for links in messages:
-                <Select value={st.settings.linkPreviews ?? 'both'} onChange={(v) => void api('/api/settings', 'PUT', { linkPreviews: v })}
-                  options={PREVIEW_MODES.map(([m, label]) => ({ value: m, label }))} />
-              </label>
-              <PrefetchHosts hosts={st.settings.linkPrefetch ?? PREFETCH_HOSTS} />
-            </div>
-            <div className="settings-group">
               <h3 className="cost-h">Prompt cache and notes</h3>
               <label className="settings-check" title="When the prompt cache expires, the next message re-caches the whole context at full price">
                 Ask before re-caching more than
@@ -225,6 +199,7 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
               </label>
             </div>
           </section>}
+          {page === 'links' && <section className="settings-page"><LinkSettings /></section>}
           {page === 'cost' && <section className="settings-page"><CostPanel /></section>}
           {page === 'estimates' && <section className="settings-page"><EstimatesPanel onClose={onClose} /></section>}
           {page === 'appearance' && <section className="settings-page"><AppearancePanel /></section>}

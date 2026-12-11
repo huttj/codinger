@@ -70,7 +70,11 @@ import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged,
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import { linkPreview } from './linkpreview.ts'
+import { extraPrefetchHosts, extrasInfo, setExtras } from './extras.ts'
 import { PREVIEW_MODES } from '../shared/linkpreview.ts'
+
+// A list of host names from a request: lower case, with no duplicates and nothing else in it.
+const hostList = (list: unknown[]) => [...new Set(list.map((h) => String(h).trim().toLowerCase()).filter((h) => /^[a-z0-9.-]+$/.test(h)))]
 import type { ShareOpts } from '../shared/share.ts'
 import { hubOrigins } from '../shared/hub.ts'
 import { readSafe, writeSafeQuiet } from './safefile.ts'
@@ -93,6 +97,7 @@ const MODES: PermissionMode[] = ['auto', 'default', 'acceptEdits', 'plan', 'bypa
 
 const sessions = new Map<string, Session>()
 let settings: Settings = loadSettings()
+setExtras(settings.extras)
 meter.poll()
 setInterval(meter.poll, 60_000).unref()
 costs.start()
@@ -1196,7 +1201,9 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'agent-prices' && method === 'POST' && !id) return send(res, 200, await refreshPrices())
   if (a === 'agent-logos' && method === 'DELETE' && !id) { removeLogos(); return send(res, 200, customLogos()) }
   // The preview card of a link (server/linkpreview.ts); null when it has none.
-  if (a === 'link-preview' && method === 'GET' && !id) return send(res, 200, { preview: await linkPreview(url.searchParams.get('url') ?? '') })
+  if (a === 'link-preview' && method === 'GET' && !id) return send(res, 200, await linkPreview(url.searchParams.get('url') ?? '') ?? { preview: null, at: Date.now(), keep: 60_000 })
+  // The extras (server/extras.ts), for Settings; prefetch: the hosts whose cards the page gets in advance.
+  if (a === 'extras' && method === 'GET' && !id) return send(res, 200, { extras: await extrasInfo(), prefetch: await extraPrefetchHosts() })
 
   if (a === 'images' && method === 'GET') {
     const file = imageFile(url.pathname)
@@ -1358,7 +1365,11 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       ...(typeof body.notes === 'boolean' ? { notes: body.notes } : {}),
       ...(typeof body.estimates === 'boolean' ? { estimates: body.estimates } : {}),
       ...(PREVIEW_MODES.some(([m]) => m === body.linkPreviews) ? { linkPreviews: body.linkPreviews } : {}),
-      ...(Array.isArray(body.linkPrefetch) ? { linkPrefetch: body.linkPrefetch.map((h: unknown) => String(h).trim().toLowerCase()).filter((h: string) => /^[a-z0-9.-]+$/.test(h)) } : {}),
+      ...(Array.isArray(body.linkPrefetch) ? { linkPrefetch: hostList(body.linkPrefetch) } : {}),
+      ...(Array.isArray(body.linkNoImages) ? { linkNoImages: hostList(body.linkNoImages) } : {}),
+      ...(Array.isArray(body.linkNoText) ? { linkNoText: hostList(body.linkNoText) } : {}),
+      // One switch at a time: { extra: { id, on } }.
+      ...(body.extra && typeof body.extra.id === 'string' && typeof body.extra.on === 'boolean' ? { extras: { ...settings.extras, [body.extra.id]: body.extra.on } } : {}),
       ...(Number.isFinite(body.keepWarmHours) && body.keepWarmHours >= 0 ? { keepWarmHours: Math.min(48, body.keepWarmHours) } : {}),
       ...(Number.isFinite(body.keepWarmMax) && body.keepWarmMax > 0 ? { keepWarmMax: Math.round(body.keepWarmMax) } : {}),
       ...(Number.isFinite(body.keepWarmUsage) && body.keepWarmUsage > 0 ? { keepWarmUsage: Math.min(100, body.keepWarmUsage) } : {}),
@@ -1389,6 +1400,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     if (body.wsState && typeof body.wsState === 'object') applyWs(cleanWsState(body.wsState))
     else if (Array.isArray(body.workspaces)) applyWs(listAsChanges(body.workspaces, Number.isFinite(body.workspacesAt) ? body.workspacesAt : Date.now(), body.moveTo && typeof body.moveTo === 'object' ? body.moveTo : {}))
     saveSettings(settings)
+    setExtras(settings.extras)
     broadcast({ type: 'settings', settings })
     if (body.autoUpdate) updateModeChanged()
     return send(res, 200, settings)

@@ -284,8 +284,10 @@ export type Settings = {
   wsState?: WsState
   notes?: boolean; estimates?: boolean; keepWarmHours?: number; keepWarmMax?: number; keepWarmUsage?: number
   // Preview cards for links in messages (shared/linkpreview.ts): what they show (unset: text and
-  // image), and the hosts whose cards the page gets in advance (unset: PREFETCH_HOSTS).
-  linkPreviews?: PreviewMode; linkPrefetch?: string[]
+  // image), the hosts whose cards the page gets in advance (unset: PREFETCH_HOSTS), and the hosts
+  // whose cards show no image, or no text (with neither, no card).
+  linkPreviews?: PreviewMode; linkPrefetch?: string[]; linkNoImages?: string[]; linkNoText?: string[]
+  extras?: Record<string, boolean>   // the extras that are on (server/extras.ts); unset: off
   // MCP servers: new sessions start with them off (default), except those always on;
   // Claude may turn one on itself (default) or must ask you.
   mcpStartOff?: boolean; mcpAlways?: string[]; mcpClaude?: boolean

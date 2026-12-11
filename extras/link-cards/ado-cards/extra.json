@@ -1,0 +1,4 @@
+{
+  "title": "Azure DevOps cards",
+  "description": "Cards for links to Azure DevOps work items, pull requests and pipeline runs, with their state, reviewers, checks and stages. Uses your Azure CLI sign-in (az login)."
+}
