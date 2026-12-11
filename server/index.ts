@@ -43,7 +43,7 @@ import { backfillCompactSpend } from './hiddenspend.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { forgetIcon, setIcon } from './icons.ts'
 import { previewOf, searchTranscripts } from './search.ts'
-import { MAIL_TOOLS, flushMail, mailTools, noteTo, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey } from './mail.ts'
+import { MAIL_TOOLS, flushMail, mailTools, noteTo, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey, userEdit, userNow } from './mail.ts'
 import { decideRemote, inboxList, mayWrite, startRemoteMail } from './remotemail.ts'
 import { fromBody } from './mailfiles.ts'
 import { AUTOPILOT_MODES, amount, nudge, startAutopilot, usedOf, verdict } from './autopilot.ts'
@@ -555,7 +555,7 @@ startNotes({ sessions: () => sessions.values(), settings: () => settings, usage:
 startTasks({ changed: (tasks) => broadcast({ type: 'tasks', tasks }), ended: taskEnded })
 startModelCheck()
 void providers()
-startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify, cacheGuard: () => settings.cacheGuard ?? DEFAULT_CACHE_GUARD })
+startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify, cacheGuard: () => settings.cacheGuard ?? DEFAULT_CACHE_GUARD, interrupts: () => ({ on: !settings.noInterrupts, critical: !!settings.interruptCritical }) })
 // Messages to and from sessions on your other machines (server/remotemail.ts).
 startRemoteMail({
   allowAll: () => settings.remoteMailAll === true,
@@ -1367,6 +1367,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       ...(body.emojiToneFor ? { emojiTones: setOwnTone(settings.emojiTones ?? {}, body.emojiToneFor.emoji, body.emojiToneFor.tone) } : {}),
       ...(typeof body.mcpStartOff === 'boolean' ? { mcpStartOff: body.mcpStartOff } : {}),
       ...(typeof body.remoteMailAll === 'boolean' ? { remoteMailAll: body.remoteMailAll } : {}),
+      ...(typeof body.noInterrupts === 'boolean' ? { noInterrupts: body.noInterrupts } : {}),
+      ...(typeof body.interruptCritical === 'boolean' ? { interruptCritical: body.interruptCritical } : {}),
       ...(typeof body.mcpClaude === 'boolean' ? { mcpClaude: body.mcpClaude } : {}),
       ...(Array.isArray(body.mcpAlways) ? { mcpAlways: body.mcpAlways.map(String) } : {}),
       ...(body.plan && Number.isFinite(body.plan.usd) && body.plan.usd >= 0 ? { plan: { tier: String(body.plan.tier ?? ''), usd: body.plan.usd, ...(body.plan.yearly ? { yearly: true } : {}) } } : {}),
@@ -1768,8 +1770,13 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     }
     // Your OK for a message another session sent, held past the limit, to an archived session or
     // to an expired cache; or send: false to drop it. note: your words to the sender of one of the last two.
+    // text: new text for a message that waits; now: it goes into the session's turn now.
     case 'mail':
-      try { release(s, String(c), body.send !== false, String(body.note ?? '')) } catch (e) { throw new HttpError(404, (e as Error).message) }
+      try {
+        if (typeof body.text === 'string') userEdit(s, String(c), body.text)
+        else if (body.now === true) userNow(s, String(c))
+        else release(s, String(c), body.send !== false, String(body.note ?? ''))
+      } catch (e) { throw new HttpError(404, (e as Error).message) }
       return send(res, 200, { ok: true })
     // A message from a session on another of your machines (server/remotemail.ts). Only a machine
     // sends it. It is from "<machine>~<id>", with the machine's name as the hub says it, so the

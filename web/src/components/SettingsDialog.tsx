@@ -198,6 +198,17 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
               </label>
             </div>
             <div className="settings-group">
+              <h3 className="cost-h">Sessions that work together</h3>
+              <label className="settings-check" data-pid="interrupts" title="A parent session can send a message into the turn of its child, as you do when you send during a turn. The child reads it with its next tool result and loses no work. Only for children on Claude Code">
+                <input type="checkbox" checked={!st.settings.noInterrupts} onChange={(e) => void api('/api/settings', 'PUT', { noInterrupts: !e.target.checked })} />
+                Parents can interrupt the turns of their children
+              </label>
+              <label className="settings-check" data-pid="interrupt-critical" title="With this off, a child with an item marked critical for you takes nothing before your reply there, from its parent too">
+                <input type="checkbox" disabled={!!st.settings.noInterrupts} checked={!!st.settings.interruptCritical} onChange={(e) => void api('/api/settings', 'PUT', { interruptCritical: e.target.checked })} />
+                An interrupt goes past an item marked critical
+              </label>
+            </div>
+            <div className="settings-group">
               <h3 className="cost-h">Updates and restarts</h3>
               <label className="settings-check">
                 Updates from GitHub

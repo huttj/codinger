@@ -10,12 +10,13 @@ export const MAX_RUN = 20
 export function formatMail(p: MailPart): string {
   const who = `session \`${p.from}\` ("${p.title}"${p.relation ? `, your ${p.relation}` : ''})`
   if (p.idle) return `[Codinger] Your child ${who} ended its turn and is idle.${p.text ? ` ${p.text}` : ''}`
-  if (p.decided) return `[Codinger] ${p.text}`
+  if (p.decided || p.waits) return `[Codinger] ${p.text}`
   const head = p.replyTo
     ? `Reply \`${p.id}\` from ${who} to your message \`${p.replyTo.id}\` ("${p.replyTo.text}")`
     : `Message \`${p.id}\` from ${who}`
   // A child's last word before it ended its turn: one message, not a message and an idle note.
-  return `[${head}${p.endTurn ? '. It then ended its turn and is idle' : ''}]\n${p.text}${filesText(p.files)}`
+  // interrupt: its sender sent it into your turn, as the user's message during a turn goes in.
+  return `[${head}${p.endTurn ? '. It then ended its turn and is idle' : ''}${p.interrupt ? '. It interrupts your turn: read it before you go on' : ''}]\n${p.text}${filesText(p.files)}`
 }
 
 // The files that came with a message: copies in the receiver's directory (server/mailfiles.ts).

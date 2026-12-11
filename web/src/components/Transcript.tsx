@@ -812,8 +812,9 @@ function MailHead({ p }: { p: Extract<Part, { kind: 'mail' }> }) {
     <div className="mail-head">
       <MailIcon size={12} />
       {p.decided ? <span>Your answer about a message to {who}</span>
+        : p.waits ? <span>A message to {who} still waits</span>
         : p.idle ? <span>{who} ended its turn and is idle</span>
-        : <span>{p.replyTo ? 'Reply from' : 'From'} {who}{p.relation && <span className="muted"> ({p.relation === 'parent' ? 'its parent' : 'its child'})</span>}{p.endTurn && <span className="muted"> · then ended its turn</span>}</span>}
+        : <span>{p.replyTo ? 'Reply from' : 'From'} {who}{p.relation && <span className="muted"> ({p.relation === 'parent' ? 'its parent' : 'its child'})</span>}{p.endTurn && <span className="muted"> · then ended its turn</span>}{p.interrupt && <span className="muted"> · sent during the turn</span>}</span>}
       {p.replyTo && <div className="sent-quote mail-quote">{p.replyTo.text}</div>}
     </div>
   )
@@ -943,8 +944,10 @@ function ToolCall({ b, result, resolution }: { b: Extract<Block, { type: 'tool_u
 // The agent's messages to other sessions, and the sessions it started, in Codinger's colour.
 const READ_SESSION = 'mcp__codinger__read_session'
 const MAIL_TOOL: Record<string, string> = {
-  mcp__codinger__send_message: 'Message', mcp__codinger__reply: 'Reply', mcp__codinger__spawn_session: 'New session', mcp__codinger__stop_session: 'Stop',
+  mcp__codinger__send_message: 'Message', mcp__codinger__reply: 'Reply', mcp__codinger__spawn_session: 'New session', mcp__codinger__stop_session: 'Stop', mcp__codinger__edit_queue: 'Queue',
 }
+// What an edit_queue call did, by its action.
+const QUEUE_ACTION: Record<string, string> = { list: 'Messages waiting for', remove: 'Took back a message to', flush: 'Took back all messages to', replace: 'Changed a message to', send_now: 'Sent into the turn of' }
 
 function MailTool({ b, result }: { b: Extract<Block, { type: 'tool_use' }>; result?: Extract<Event, { t: 'tool_result' }> }) {
   const { sessions, events } = useStore()
@@ -960,8 +963,8 @@ function MailTool({ b, result }: { b: Extract<Block, { type: 'tool_use' }>; resu
     <div className={`tool codinger-line${result?.isError ? ' err' : ''}${result ? '' : ' running'}`}>
       <button className="tool-line" onClick={() => setOpen(!open)}>
         <span className="tool-icon"><MailIcon size={13} /></span>
-        <span className="tool-name">{MAIL_TOOL[b.name]}</span>
-        <span className="tool-sum">{b.name === 'mcp__codinger__stop_session' ? `Stopped ${name}` : `${b.name === 'mcp__codinger__spawn_session' ? '' : 'To '}${name}${text ? `: ${text.split('\n')[0]}` : ''}`}</span>
+        <span className="tool-name">{i.interrupt === true ? 'Interrupt' : MAIL_TOOL[b.name]}</span>
+        <span className="tool-sum">{b.name === 'mcp__codinger__stop_session' ? `Stopped ${name}` : b.name === 'mcp__codinger__edit_queue' ? `${QUEUE_ACTION[String(i.action)] ?? 'Queue of'} ${name}${text ? `: ${text.split('\n')[0]}` : ''}` : `${b.name === 'mcp__codinger__spawn_session' ? '' : 'To '}${name}${text ? `: ${text.split('\n')[0]}` : ''}`}</span>
         {target && <span className="tool-perm" role="button" title="Show that session" onClick={(ev) => { ev.stopPropagation(); select(target.id) }}><OpenIcon size={12} /></span>}
       </button>
       {open && (

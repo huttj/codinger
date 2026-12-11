@@ -279,6 +279,10 @@ a file (a list, a data file, a log), give its path in files: the receiver gets a
 directory, so do not paste long content into the message, and do not leave it out. Your inbox is
 open: any session can write to you. If you want quiet, close it with set_inbox; your parent and
 your children can always write to you.
+A message to a session in a turn waits for the end of that turn. Until then, you can change it
+or take it back with edit_queue. When a message to your child is now wrong (the user changed a
+decision), or the user waits on a result, send it with interrupt: the child reads it during its
+turn and loses no work. Do not interrupt for a thank-you or a note that can wait.
 Sessions are in workspaces (list_sessions shows each one's). A message to a session in another
 workspace waits for the user's OK, except to your parent or your children; a reply to a message
 from there goes without it. When the user asks you to reorganize their workspaces, use

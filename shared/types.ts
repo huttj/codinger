@@ -135,9 +135,13 @@ export type MailFilter = { mode: 'any' | 'only' | 'none'; ids?: string[] }
 // from another workspace). It never goes in here: your yes sends the transcript to the sender.
 // machine: from a session on another machine: that machine's name, and its key in the sharing settings.
 // files: copies of the files that came with it (MailFile).
+// quiet: the sender asked for no note when it waits long; warned: the sender got that note already.
+// waits: Codinger's note to a sender that its message waits long (as decided, but it waits for an
+// expired cache). edited: when the sender (or you) last changed its text.
 export type Mail = {
   id: string; from: string; title: string; text: string; ts: number; files?: MailFile[]
   replyTo?: { id: string; text: string }; idle?: boolean; held?: boolean; reopens?: boolean; cross?: boolean; cold?: boolean; decided?: boolean; step?: boolean; endTurn?: boolean
+  quiet?: boolean; warned?: boolean; waits?: boolean; edited?: number
   read?: { turns: number; maxChars: number }
   machine?: { name: string; key: string }
 }
@@ -216,7 +220,7 @@ export type Part = Stamps & (
   // Verdicts on the agent's changes and comments on their lines (shared/review.ts).
   | { kind: 'review'; text: string; files: FileVerdict[]; comments: LineComment[]; images?: ImageRef[] }
   // A message from another session (see Mail); relation: what the sender is to this session.
-  | { kind: 'mail'; text: string; id: string; from: string; title: string; relation?: 'parent' | 'child'; replyTo?: { id: string; text: string }; idle?: boolean; decided?: boolean; endTurn?: boolean; images?: ImageRef[]; files?: MailFile[] })
+  | { kind: 'mail'; text: string; id: string; from: string; title: string; relation?: 'parent' | 'child'; replyTo?: { id: string; text: string }; idle?: boolean; decided?: boolean; endTurn?: boolean; interrupt?: boolean; waits?: boolean; images?: ImageRef[]; files?: MailFile[] })
 
 export type Block =
   | { type: 'text'; text: string }
@@ -297,6 +301,9 @@ export type Settings = {
   attention?: Partial<Record<AttentionEl, boolean>>
   // Agents may send messages to sessions on your other machines without asking (server/remotemail.ts).
   remoteMailAll?: boolean
+  // A parent's message with interrupt goes into its child's turn at once (server/mail.ts).
+  // noInterrupts: you turned that off; interruptCritical: it goes in past an item marked critical.
+  noInterrupts?: boolean; interruptCritical?: boolean
 }
 export type AttentionEl = 'parts' | 'views' | 'input' | 'reading'
 

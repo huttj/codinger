@@ -8,6 +8,10 @@
 // its turn ends first, the parent gets one message that says so, and no separate idle note. Past MAX_RUN messages in a row from one sender, with no word from you in
 // either session, a message waits for your OK. A message to a session in another workspace
 // waits for your yes or no, as one to an archived session does, except between a parent and its children.
+// A parent can send a message into the turn of its child or grandchild (interrupt): Claude Code
+// reads it with its next tool result, as your own message during a turn, and loses no work. Any
+// sender can list, change and take back its messages that wait (edit_queue), and hears once
+// when one has waited WAIT_NOTE (unless it sent it with wait_note false).
 
 import { randomUUID } from 'node:crypto'
 import type { Mail, Part, PermissionMode, SessionMeta } from '../shared/types.ts'
@@ -32,6 +36,8 @@ type Ctx = {
   changed(): void
   push(n: { title: string; body: string; session: string }): Promise<string | null>
   cacheGuard(): number
+  // Your settings for interrupts: on (parents may interrupt), critical (past an item marked critical).
+  interrupts(): { on: boolean; critical: boolean }
 }
 let ctx: Ctx
 
@@ -46,9 +52,10 @@ export function startMail(c: Ctx) {
       flushMail(s)
     }
   })
+  setInterval(waitNotes, 60_000).unref()
 }
 
-export const MAIL_TOOLS = ['list_sessions', 'spawn_session', 'send_message', 'reply', 'set_inbox', 'read_session', 'stop_session', 'archive_session']
+export const MAIL_TOOLS = ['list_sessions', 'spawn_session', 'send_message', 'reply', 'edit_queue', 'set_inbox', 'read_session', 'stop_session', 'archive_session']
 const isMailTool = (name: string) => MAIL_TOOLS.some((t) => name === `mcp__codinger__${t}`)
 
 const busy = (m: SessionMeta) => m.status === 'working' || m.status === 'permission' || m.compacting
@@ -56,7 +63,7 @@ const metaOf = (id: string | null | undefined) => id ? ctx.sessions.get(id)?.met
 const workers = () => [...ctx.sessions.values()].map((s) => s.meta).filter((m) => m.kind === 'worker')
 const childrenOf = (id: string) => workers().filter((m) => m.parentId === id)
 // Codinger's own words, not a message that a session wrote.
-const isNote = (m: Pick<Mail, 'idle' | 'decided'>) => !!(m.idle || m.decided)
+const isNote = (m: Pick<Mail, 'idle' | 'decided' | 'waits'>) => !!(m.idle || m.decided || m.waits)
 // In other workspaces, and not parent and child: a message between them needs your OK.
 const apart = (a: SessionMeta, b: SessionMeta) => ctx.workspace(a).id !== ctx.workspace(b).id && !relation(a, b)
 // A message now would write more to the cache again than the size in Settings allows without asking.
@@ -121,7 +128,7 @@ function post(to: Session, m: Omit<Mail, 'id' | 'ts'>, reply = false, remote = f
   } else if (!m.decided && !remote && isCold(to.meta)) {
     // An idle note waits too: it would also write the parent's whole context to the cache again.
     mail.held = mail.cold = true
-    void ctx.push({ title: m.title, body: m.idle ? `Is idle. The note to "${excerpt(to.meta.title, 40)}" waits: its cache expired.` : `Asks to write to "${excerpt(to.meta.title, 40)}", whose cache expired: ${excerpt(m.text, 80)}`, session: m.from })
+    void ctx.push({ title: m.title, body: m.idle || m.waits ? `${m.idle ? 'Is idle' : 'A message to it waits long'}. The note to "${excerpt(to.meta.title, 40)}" waits: its cache expired.` : `Asks to write to "${excerpt(to.meta.title, 40)}", whose cache expired: ${excerpt(m.text, 80)}`, session: m.from })
   } else if (!isNote(m) && (to.meta.mailRun?.[m.from] ?? 0) >= MAX_RUN) mail.held = true
   if (!isNote(m) && metaOf(m.from)?.parentId === to.meta.id) mail.step = true
   to.meta.mail = [...to.meta.mail ?? [], mail]
@@ -162,8 +169,14 @@ function sent(to: Session, m: Mail): string {
     : m.held ? `Held for the user's OK as \`${m.id}\`: ${t} got ${MAX_RUN} messages in a row from you, and the user wrote in neither session since. Ask the user to press Send on it in ${t}.`
     : m.step ? `Sent to ${t} as \`${m.id}\`. It goes in at your next tool call, or when your turn ends: then it also tells ${t} that you are idle.`
     : to.meta.pendingCritical && to.meta.mail?.some((x) => x.id === m.id) ? `Waiting as \`${m.id}\`: ${t} has an item marked critical open for the user. Nothing goes in before the user's next message there; yours goes in with it. This is the only delivery there is until then.`
-    : to.meta.mail?.some((x) => x.id === m.id) ? `Queued as \`${m.id}\`: ${t} is in the middle of a turn, and gets it when the turn ends.`
+    : to.meta.mail?.some((x) => x.id === m.id) ? `Queued as \`${m.id}\`: ${t} is in the middle of a turn, and gets it when the turn ends. Until then you can change it or take it back with edit_queue.`
     : `Delivered to ${t} as \`${m.id}\`.`)
+}
+
+// A message just posted; interrupt: the sender asked it to go into the receiver's turn.
+function deliver(to: Session, m: Mail, interrupt: boolean): string {
+  if (!interrupt || !to.meta.mail?.includes(m)) return sent(to, m)
+  return nowText(to, interruptWith(to, [m]), [m])
 }
 
 // Send the messages waiting for a session, in one turn, if it is between turns.
@@ -181,6 +194,11 @@ export function takeMail(s: Session): Part[] {
   const ready = (s.meta.mail ?? []).filter((m) => !m.held && !m.step)
   if (!ready.length) return []
   s.meta.mail = s.meta.mail!.filter((m) => m.held || m.step)
+  return partsOf(s, ready)
+}
+
+// Messages taken off a session's list, as the parts that go in. interrupt: they go into its turn.
+function partsOf(s: Session, ready: Mail[], interrupt = false): Part[] {
   const run = { ...s.meta.mailRun }
   for (const m of ready) if (!isNote(m)) run[m.from] = (run[m.from] ?? 0) + 1
   s.meta.mailRun = run
@@ -188,7 +206,7 @@ export function takeMail(s: Session): Part[] {
   const parts: Part[] = ready.map((m) => {
     const f = metaOf(m.from)
     const rel = f && relation(s.meta, f)
-    return { kind: 'mail', text: m.text, id: m.id, from: m.from, title: f?.title ?? m.title, ...(rel ? { relation: rel } : {}), ...(m.replyTo ? { replyTo: m.replyTo } : {}), ...(m.idle ? { idle: true } : {}), ...(m.decided ? { decided: true } : {}), ...(m.endTurn ? { endTurn: true } : {}), ...(m.files?.length ? { files: arrive(s.meta.cwd, m.files) } : {}) }
+    return { kind: 'mail', text: m.text, id: m.id, from: m.from, title: f?.title ?? m.title, ...(rel ? { relation: rel } : {}), ...(m.replyTo ? { replyTo: m.replyTo } : {}), ...(m.idle ? { idle: true } : {}), ...(m.decided ? { decided: true } : {}), ...(m.endTurn ? { endTurn: true } : {}), ...(m.waits ? { waits: true } : {}), ...(interrupt ? { interrupt: true } : {}), ...(m.files?.length ? { files: arrive(s.meta.cwd, m.files) } : {}) }
   })
   ctx.changed()
   return parts
@@ -257,6 +275,152 @@ export function userWrote(s: Session) {
   if (n) ctx.changed()
 }
 
+// ---- interrupts and the queue -------------------------------------------
+
+// A message waits this long before its sender hears once that it still waits.
+export const WAIT_NOTE = 10 * 60_000
+
+const agentName = (m: SessionMeta) => PROVIDER_NAMES[providerOf(m)]?.name ?? providerOf(m)
+const minutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`
+const ago = (ms: number) => ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : minutes(ms)
+
+// Why `from` may not send into the turn of `to` now; null when it may. A message that cannot go now
+// for a reason the user decides (an item marked critical, a hold for the user's OK) still waits;
+// these are the reasons it does not go at all.
+function noInterrupt(from: SessionMeta, to: Session): string | null {
+  if (!isAncestor(from.id, to.meta)) return 'Only a parent can interrupt: you can interrupt only your own children and their children. Send it without interrupt; it goes in when the turn ends.'
+  if (!ctx.interrupts().on) return 'The user turned off interrupts from parents in Settings. Send it without interrupt; it goes in when the turn ends.'
+  if (busy(to.meta) && providerOf(to.meta) !== 'claude') return `"${to.meta.title}" runs on ${agentName(to.meta)}, which cannot read a message during a turn: it gets one only when the turn ends. Send it without interrupt and let the turn end, if you can. If the turn wastes much time or money on old instructions, stop it with stop_session and give the message there: a stop cancels the tool call that runs now, and keeps the context and the changed files.`
+  return null
+}
+
+// Messages from one sender that go into the session's turn now (or in at once when it is between
+// turns). A message held for the user's OK stays held; an item marked critical holds them all,
+// unless your settings let an interrupt go past it. What goes in shows in the session as a
+// message sent during its turn.
+function interruptWith(s: Session, mails: Mail[]): Mail[] {
+  const left = (s.meta.mail ?? []).filter((m) => mails.includes(m) && !m.held && !m.read)
+  if (!left.length || s.meta.archived) return []
+  if (!busy(s.meta)) {
+    if (s.meta.pendingCritical && !ctx.interrupts().critical) return []
+    if (!s.meta.pendingCritical) { flushMail(s); return left.filter((m) => !s.meta.mail?.includes(m)) }
+  }
+  s.meta.mail = s.meta.mail!.filter((m) => !left.includes(m))
+  const parts = partsOf(s, left, busy(s.meta))
+  s.send(parts, { from: 'mail', ...ctx.hidden(s, parts) })
+  return left
+}
+
+// What the sender hears of messages it sent into a turn.
+function nowText(to: Session, gone: Mail[], asked: Mail[]): string {
+  const t = `"${to.meta.title}"`, ids = (l: Mail[]) => l.map((m) => `\`${m.id}\``).join(', ')
+  const stay = asked.filter((m) => !gone.includes(m))
+  const why = to.meta.archived ? `${t} is archived; a message to it waits for the user's OK.`
+    : to.meta.pendingCritical ? `${t} has an item marked critical open for the user, and takes nothing before the user's next message there.`
+    : 'It waits for the user\'s OK.'
+  return [
+    gone.length ? `Sent ${ids(gone)} into the turn of ${t}: it reads ${gone.length === 1 ? 'it' : 'them'} with its next tool result, as a message from the user during a turn. Its turn goes on; nothing is lost.${to.meta.status === 'permission' ? ' It waits for the user\'s permission on a tool call now, so it reads your message after the user answers.' : ''}` : '',
+    stay.length ? `${ids(stay)} still ${stay.length === 1 ? 'waits' : 'wait'}: ${why}` : '',
+  ].filter(Boolean).join(' ')
+}
+
+// The messages of one sender that wait for a session, by id; all of them for ids "all".
+function ownQueued(to: Session, from: string, ids: unknown): Mail[] {
+  const mine = (to.meta.mail ?? []).filter((m) => m.from === from && !m.read && !isNote(m))
+  if (ids === 'all') return mine
+  const want = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x ?? '').replace(/`/g, '').trim()).filter(Boolean)
+  if (!want.length) throw new Error('Give ids: the ids of your messages that wait (action list shows them).')
+  const missing = want.filter((x) => !mine.some((m) => m.id === x))
+  if (missing.length) throw new Error(`No message ${missing.map((x) => `\`${x}\``).join(', ')} of yours waits for "${to.meta.title}". A message that reached the session cannot change. Call edit_queue with action list.`)
+  return mine.filter((m) => want.includes(m.id))
+}
+
+// Why a message waits, in the sender's words.
+function waitReason(to: Session, m: Mail): string {
+  if (m.cross) return 'it waits for the user\'s OK (another workspace)'
+  if (m.reopens) return 'it waits for the user\'s OK (the session is archived)'
+  if (m.cold) return 'it waits for the user\'s OK (an expired prompt cache)'
+  if (m.held) return `it waits for the user's OK (${MAX_RUN} messages in a row)`
+  if (to.meta.pendingCritical && !busy(to.meta)) return 'the session has an item marked critical open for the user'
+  return 'the session is in a turn'
+}
+
+// What a turn is doing now, for a sender that waits.
+function turnText(to: Session, now = Date.now()): string {
+  const m = to.meta
+  if (!busy(m)) return m.pendingCritical ? `It is between turns, with an item marked critical open for the user: it takes nothing before the user's next message there.` : 'It is between turns.'
+  const since = to.turnFrom ? `has been in one turn for ${minutes(now - to.turnFrom)}` : 'is in a turn'
+  const io = to.lastIo ? `; its last input or output was ${ago(now - to.lastIo)} ago` : ''
+  return `It ${since}${io}${m.status === 'permission' ? ', and it waits for the user\'s permission on a tool call' : m.compacting ? ', and it compacts its context now' : ''}.`
+}
+
+// Once a message has waited WAIT_NOTE, its sender hears it once, with what the receiver does, so
+// that it can decide to interrupt, change or take back the message. One note for each sender and
+// receiver. Not for messages held for your OK (the sender heard of that), a child's message that
+// waits for its next step, notes, or messages from another machine.
+function waitNotes() {
+  const now = Date.now()
+  for (const s of ctx.sessions.values()) {
+    const due = new Map<string, Mail[]>()
+    for (const m of s.meta.mail ?? []) {
+      if (isNote(m) || m.read || m.quiet || m.warned || m.held || m.step || m.machine || now - m.ts < WAIT_NOTE) continue
+      if (!busy(s.meta) && !s.meta.pendingCritical) continue
+      due.set(m.from, [...due.get(m.from) ?? [], m])
+    }
+    for (const [from, list] of due) {
+      for (const m of list) m.warned = true
+      const sender = ctx.sessions.get(from)
+      if (!sender || sender.meta.kind !== 'worker' || sender.meta.archived) continue
+      post(sender, { from: s.meta.id, title: s.meta.title, text: waitText(sender, s, list, now), waits: true })
+    }
+    if (due.size) ctx.changed()
+  }
+}
+
+function waitText(sender: Session, to: Session, list: Mail[], now: number): string {
+  const t = `"${to.meta.title}" (\`${to.meta.id}\`)`
+  const head = list.length === 1
+    ? `Your message \`${list[0].id}\` to ${t} has waited ${minutes(now - list[0].ts)}.`
+    : `Your messages ${list.map((m) => `\`${m.id}\``).join(', ')} to ${t} have waited up to ${minutes(now - Math.min(...list.map((m) => m.ts)))}.`
+  const mine = isAncestor(sender.meta.id, to.meta)
+  const critical = !busy(to.meta) && !!to.meta.pendingCritical
+  const advice = critical
+    ? (mine && ctx.interrupts().on && ctx.interrupts().critical ? 'If it cannot wait, call edit_queue with action send_now: the user\'s settings let a parent\'s message go past the item.' : 'Tell the user that it waits for an answer there, if that matters for your work.')
+    : !mine ? 'Only its parent can make it read a message now.'
+    : !ctx.interrupts().on ? 'The user turned off interrupts from parents in Settings.'
+    : providerOf(to.meta) !== 'claude' ? `It runs on ${agentName(to.meta)}, which cannot read a message during a turn. If it wastes much time or money on old instructions, stop its turn with stop_session; else wait.`
+    : 'If the message cannot wait (it corrects an instruction the session works on now, or the user waits on a result), call edit_queue with action send_now: it goes into the turn now, and no work is lost. If it can wait (a thank-you, a note for later), do nothing.'
+  return `${head} ${turnText(to, now)} ${advice} To change or take back a message, use edit_queue. You hear this once for each message.`
+}
+
+// You changed the text of a message that waits, on the receiver's page. Its sender hears it.
+export function userEdit(s: Session, id: string, text: string) {
+  const m = s.meta.mail?.find((x) => x.id === id && !x.read)
+  if (!m) throw new Error('That message is not waiting any more')
+  if (isNote(m)) throw new Error('That is a note from Codinger')
+  if (!text.trim()) throw new Error('The message is empty')
+  if (text === m.text) return
+  m.text = text
+  m.edited = Date.now()
+  ctx.changed()
+  const sender = ctx.sessions.get(m.from)
+  if (sender && sender.meta.kind === 'worker' && !sender.meta.archived) post(sender, { from: s.meta.id, title: s.meta.title, text: `The user changed the text of your message \`${m.id}\` to "${s.meta.title}", which still waits. It now says:\n\n${text}`, decided: true })
+}
+
+// You pressed Send now on a message that waits: it goes into the session's turn, as your own
+// message during a turn does.
+export function userNow(s: Session, id: string) {
+  const m = s.meta.mail?.find((x) => x.id === id && !x.read)
+  if (!m) throw new Error('That message is not waiting any more')
+  if (m.held) throw new Error('That message waits for your OK: press Send in its card')
+  if (busy(s.meta) && providerOf(s.meta) !== 'claude') throw new Error(`${agentName(s.meta)} cannot read a message during a turn`)
+  if (s.meta.pendingCritical && !busy(s.meta)) throw new Error('Comment on the item marked critical first')
+  if (!busy(s.meta)) { flushMail(s); return }
+  s.meta.mail = s.meta.mail!.filter((x) => x !== m)
+  const parts = partsOf(s, [m], true)
+  s.send(parts, { from: 'mail', ...ctx.hidden(s, parts) })
+}
+
 // The sender's session keeps what became of a message that waited for your OK, so its
 // transcript shows it as sent or not sent. Only the latest 50.
 function answered(m: Mail, sent: boolean) {
@@ -299,6 +463,11 @@ export function release(s: Session, id: string, send: boolean, note = '') {
   ctx.changed()
   flushMail(s)
   const sender = ctx.sessions.get(m.from), words = note.trim()
+  // You took back a message that waited for the end of the turn: its sender hears it too.
+  if (!asked && !send && !isNote(m) && sender && sender.meta.kind === 'worker' && !sender.meta.archived) {
+    post(sender, { from: s.meta.id, title: s.meta.title, text: `The user removed your message \`${m.id}\` to "${s.meta.title}" before it went in: it did not go.${words ? ` The user's note: ${words}` : ''} Do not send it again unless the user asks.`, decided: true })
+    return
+  }
   if (!asked || m.idle || !sender || sender.meta.archived || (send && !words)) return
   const said = send ? `The user said yes to your message \`${m.id}\` to "${s.meta.title}".` : `The user said no to your message \`${m.id}\` to "${s.meta.title}": it did not go. Do not send it again unless the user asks.`
   post(sender, { from: s.meta.id, title: s.meta.title, text: words ? `${said} The user's note: ${words}` : said, decided: true })
@@ -316,7 +485,9 @@ export function mailTools(id: string): Tool[] {
         if (machine && String(machine) !== remoteName()) return remoteSessions(String(machine))
         const others = await otherMachines()
         const list: Record<string, unknown>[] = workers().filter((x) => !x.archived || x.parentId === m.id).map((x) => ({
-          id: x.id, title: x.title, cwd: x.cwd, status: x.status, workspace: ctx.workspace(x).name,
+          id: x.id, title: x.title, cwd: x.cwd, status: x.status, agent: providerOf(x), workspace: ctx.workspace(x).name,
+          ...(x.id !== m.id && busy(x) && ctx.sessions.get(x.id)?.turnFrom ? { in_turn_for: minutes(Date.now() - ctx.sessions.get(x.id)!.turnFrom) } : {}),
+          ...((n) => n ? { your_messages_waiting: n } : {})((x.mail ?? []).filter((y) => y.from === m.id && !y.read && !isNote(y)).length),
           ...(x.archived ? { archived: true } : {}),
           ...(x.id === m.id ? { you: true } : { is: relation(m, x) ?? (x.parentId && x.parentId === m.parentId ? 'sibling' : 'other') }),
           ...(x.id === m.id ? {} : { context: `${Math.round(x.context.used / 1000)}k of ${Math.round(x.context.window / 1000)}k tokens`, cache: cacheOf(x) }),
@@ -358,10 +529,11 @@ export function mailTools(id: string): Tool[] {
     {
       name: 'send_message',
       description: 'Send a message to another session. It goes in at once if the session is between turns, or when its turn ends. A session with an item marked critical for the user takes nothing before the user\'s next message there: yours goes in with it. Any session takes your messages, unless it closed its inbox with set_inbox (see list_sessions); your parent and your children always do. A message to an archived session waits for the user\'s OK: after a yes it takes the session out of the archive, and after a no you hear that it did not go. A message to a session in another workspace (not your parent or your child) also waits for the user\'s OK, as does a message to a session whose prompt cache expired, with a large context. A session on another of the user\'s machines has the id <machine>~<id> (from list_sessions with machine, or from a link the user gave): it goes in at once when that machine\'s sharing settings let this machine write in the receiver\'s workspace, or when the receiver wrote to you first; else it waits for the user\'s OK in your session, and goes after a yes. To answer a message you got, use reply.',
-      inputSchema: { type: 'object', required: ['to', 'message'], properties: { to: { type: 'string', description: 'The session id; <machine>~<id> for a session on another machine' }, message: { type: 'string' }, files: { type: 'array', items: { type: 'string' }, description: 'Paths of files to send with the message (absolute, or from your directory). The receiver gets a copy in its own directory, so you need not paste their content, and you may change or delete yours after. At most 20 files: 50 MB in all, or 8 MB to another machine.' } } },
-      run: ({ to, message, files }) => {
+      inputSchema: { type: 'object', required: ['to', 'message'], properties: { to: { type: 'string', description: 'The session id; <machine>~<id> for a session on another machine' }, message: { type: 'string' }, files: { type: 'array', items: { type: 'string' }, description: 'Paths of files to send with the message (absolute, or from your directory). The receiver gets a copy in its own directory, so you need not paste their content, and you may change or delete yours after. At most 20 files: 50 MB in all, or 8 MB to another machine.' }, interrupt: { type: 'boolean', description: 'true: it goes into the receiver\'s current turn now, as the user\'s own message during a turn: Claude Code reads it with its next tool result, and the turn goes on with no work lost. Only to your own children and their children, and only when they run on Claude Code (list_sessions shows each one\'s agent). Use it when a message that waits is now wrong (the user changed a decision, a priority, or a plan), or when the user waits on a result and the child works on something else. Do not use it for a thank-you, an answer to a question it did not ask, or a note that can wait for the end of its turn. An item marked critical for the user still holds it, unless the user\'s settings let it pass.' }, wait_note: { type: 'boolean', description: 'false: no note from Codinger when it waits more than 10 minutes. By default you hear once that it still waits, with what the receiver does, so that you can decide to interrupt, change or take it back (edit_queue).' } } },
+      run: ({ to, message, files, interrupt, wait_note }) => {
         const key = sessionKey(to)
         if (isRemoteId(key)) {
+          if (interrupt === true) throw new Error('A session on another machine cannot be interrupted. Send it without interrupt.')
           if (!String(message ?? '').trim()) throw new Error('Give a message')
           return sendRemote(me(), key, String(message), { files: findFiles(me().meta.cwd, files, true) })
         }
@@ -369,22 +541,25 @@ export function mailTools(id: string): Tool[] {
         const why = refusal(m, s.meta)
         if (why) throw new Error(why)
         if (!String(message ?? '').trim()) throw new Error('Give a message')
+        const stop = interrupt === true ? noInterrupt(m, s) : null
+        if (stop) throw new Error(stop)
         const found = findFiles(m.cwd, files)
         const copies = stage(found.map((f) => ({ name: f.name, src: f.abs })))
-        return sent(s, post(s, { from: id, title: m.title, text: String(message), ...(copies.length ? { files: copies } : {}) }))
+        return deliver(s, post(s, { from: id, title: m.title, text: String(message), ...(copies.length ? { files: copies } : {}), ...(wait_note === false ? { quiet: true } : {}) }), interrupt === true)
       },
     },
     {
       name: 'reply',
       description: "Answer a message from another session, by the message's id (the `m…` id in its header). The sender does not see your chat: what it should know goes in the reply. Both sessions show the reply.",
-      inputSchema: { type: 'object', required: ['message_id', 'message'], properties: { message_id: { type: 'string' }, message: { type: 'string' }, files: { type: 'array', items: { type: 'string' }, description: 'Paths of files to send with the message (absolute, or from your directory). The receiver gets a copy in its own directory, so you need not paste their content, and you may change or delete yours after. At most 20 files: 50 MB in all, or 8 MB to another machine.' } } },
-      run: ({ message_id, message, files }) => {
+      inputSchema: { type: 'object', required: ['message_id', 'message'], properties: { message_id: { type: 'string' }, message: { type: 'string' }, files: { type: 'array', items: { type: 'string' }, description: 'Paths of files to send with the message (absolute, or from your directory). The receiver gets a copy in its own directory, so you need not paste their content, and you may change or delete yours after. At most 20 files: 50 MB in all, or 8 MB to another machine.' }, interrupt: { type: 'boolean', description: 'true: it goes into the receiver\'s current turn now, as the user\'s own message during a turn: Claude Code reads it with its next tool result, and the turn goes on with no work lost. Only to your own children and their children, and only when they run on Claude Code (list_sessions shows each one\'s agent). Use it when a message that waits is now wrong (the user changed a decision, a priority, or a plan), or when the user waits on a result and the child works on something else. Do not use it for a thank-you, an answer to a question it did not ask, or a note that can wait for the end of its turn. An item marked critical for the user still holds it, unless the user\'s settings let it pass.' }, wait_note: { type: 'boolean', description: 'false: no note from Codinger when it waits more than 10 minutes. By default you hear once that it still waits, with what the receiver does, so that you can decide to interrupt, change or take it back (edit_queue).' } } },
+      run: ({ message_id, message, files, interrupt, wait_note }) => {
         const mid = String(message_id ?? '').replace(/`/g, '')
         let orig: Extract<Part, { kind: 'mail' }> | undefined
         for (const e of me().getEvents()) if (e.t === 'user') for (const p of e.parts) if (p.kind === 'mail' && p.id === mid) orig = p
         if (!orig) throw new Error(`You got no message \`${mid}\`.`)
         if (isNote(orig)) throw new Error('That is a note from Codinger. Use send_message to write to the session.')
         if (isRemoteId(orig.from)) {
+          if (interrupt === true) throw new Error('A session on another machine cannot be interrupted. Send it without interrupt.')
           if (!String(message ?? '').trim()) throw new Error('Give a message')
           return sendRemote(me(), orig.from, String(message), { replyTo: { id: mid, text: excerpt(orig.text) }, files: findFiles(me().meta.cwd, files, true) })
         }
@@ -392,9 +567,60 @@ export function mailTools(id: string): Tool[] {
         const why = refusal(m, s.meta, true)
         if (why) throw new Error(why)
         if (!String(message ?? '').trim()) throw new Error('Give a message')
+        const stop = interrupt === true ? noInterrupt(m, s) : null
+        if (stop) throw new Error(stop)
         const found = findFiles(m.cwd, files)
         const copies = stage(found.map((f) => ({ name: f.name, src: f.abs })))
-        return sent(s, post(s, { from: id, title: m.title, text: String(message), replyTo: { id: mid, text: excerpt(orig.text) }, ...(copies.length ? { files: copies } : {}) }, true))
+        return deliver(s, post(s, { from: id, title: m.title, text: String(message), replyTo: { id: mid, text: excerpt(orig.text) }, ...(copies.length ? { files: copies } : {}), ...(wait_note === false ? { quiet: true } : {}) }, true), interrupt === true)
+      },
+    },
+    {
+      name: 'edit_queue',
+      description: 'See and change your messages that wait for another session on this machine: they wait while it is in a turn, has an item marked critical open for the user, or waits for the user\'s OK. A message that reached the session cannot change. Use it when the user changed a decision or a priority after you sent a message: replace or remove the old message, so that the session does not work on old instructions. Actions: list (your messages that wait, with why); remove (take back the messages in ids); replace (new text for the one message in ids, its files stay); flush (take back all of your messages to it); send_now (the messages in ids go into its turn now, as with interrupt on send_message: only to your own children and their children on Claude Code, and only for a message that cannot wait). The session\'s page shows each change.',
+      inputSchema: { type: 'object', required: ['to', 'action'], properties: { to: { type: 'string', description: 'The session id' }, action: { type: 'string', enum: ['list', 'remove', 'replace', 'flush', 'send_now'] }, ids: { type: 'array', items: { type: 'string' }, description: 'The ids of your messages (`m…`), for remove, replace (one) and send_now' }, message: { type: 'string', description: 'The new text, for replace' } } },
+      run: ({ to, action, ids, message }) => {
+        if (isRemoteId(sessionKey(to))) throw new Error('edit_queue works only for sessions on this machine.')
+        const m = me().meta, s = session(to), t = `"${s.meta.title}"`
+        const who = `"${m.title}"`
+        const ago_ = (x: Mail) => ago(Date.now() - x.ts)
+        if (action === 'list') {
+          const mine = ownQueued(s, id, 'all')
+          const others = (s.meta.mail ?? []).filter((x) => x.from !== id && !x.read && !isNote(x)).length
+          if (!mine.length) return `No message of yours waits for ${t}.${others ? ` ${others} from other sessions ${others === 1 ? 'waits' : 'wait'}.` : ''} ${turnText(s)}`
+          return [
+            `${mine.length} of your messages ${mine.length === 1 ? 'waits' : 'wait'} for ${t}, oldest first. ${turnText(s)}`,
+            ...mine.map((x) => `- \`${x.id}\`, sent ${ago_(x)} ago${x.edited ? ', changed since' : ''}: ${waitReason(s, x)}. "${excerpt(x.text, 160)}"${x.files?.length ? ` (${x.files.length} ${x.files.length === 1 ? 'file' : 'files'}: ${x.files.map((f) => f.name).join(', ')})` : ''}`),
+            ...(others ? [`${others} from other sessions also ${others === 1 ? 'waits' : 'wait'}.`] : []),
+          ].join('\n')
+        }
+        if (action === 'remove' || action === 'flush') {
+          const gone = ownQueued(s, id, action === 'flush' ? 'all' : ids)
+          if (!gone.length) return `No message of yours waits for ${t}.`
+          s.meta.mail = s.meta.mail!.filter((x) => !gone.includes(x))
+          for (const x of gone) discard(x.files)
+          for (const x of gone) if (x.reopens || x.cross || x.cold) answered(x, false)
+          ctx.changed()
+          s.notice(`${who} took back ${gone.length === 1 ? 'its message' : `${gone.length} of its messages`} that waited here: ${gone.map((x) => `"${excerpt(x.text, 60)}"`).join(', ')}.`)
+          return `Took back ${gone.map((x) => `\`${x.id}\``).join(', ')}: ${t} never gets ${gone.length === 1 ? 'it' : 'them'}.`
+        }
+        if (action === 'replace') {
+          const [x, ...more] = ownQueued(s, id, ids)
+          if (more.length) throw new Error('replace takes one id.')
+          const text = String(message ?? '')
+          if (!text.trim()) throw new Error('Give the new text in message.')
+          x.text = text
+          x.edited = Date.now()
+          ctx.changed()
+          s.notice(`${who} changed its message that waits here: "${excerpt(text, 80)}".`)
+          return `Changed \`${x.id}\`: ${t} gets the new text${x.files?.length ? ', with the same files' : ''}, ${waitReason(s, x) === 'the session is in a turn' ? 'when its turn ends' : `when it goes in (${waitReason(s, x)})`}.`
+        }
+        if (action === 'send_now') {
+          const list = ownQueued(s, id, ids)
+          const stop = noInterrupt(m, s)
+          if (stop) throw new Error(stop)
+          return nowText(s, interruptWith(s, list), list)
+        }
+        throw new Error('action must be list, remove, replace, flush or send_now.')
       },
     },
     {
@@ -437,7 +663,7 @@ export function mailTools(id: string): Tool[] {
     },
     {
       name: 'stop_session',
-      description: "Stop the turn one of your children (or their children) is in, like Esc in Claude Code, and optionally send it a message. Very rare: only to prevent damage, such as two sessions that change the same files.",
+      description: "Stop the turn one of your children (or their children) is in, like Esc in Claude Code, and optionally send it a message. A stop cancels the tool call that runs now (a command, an edit, a subagent); the context and the files it changed stay, and it can go on after your message. Use it rarely: to prevent damage (two sessions that change the same files, test windows on the user's desktop), or when a long turn wastes much time or money on old instructions and the child cannot read a message during a turn (it runs on another agent than Claude Code). For a child on Claude Code, send the message with interrupt instead: its turn goes on with your message, and nothing is lost.",
       inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, message: { type: 'string', description: 'What it should know: it goes in when the turn has stopped' } } },
       run: ({ id: target, message }) => {
         const s = session(target)

@@ -402,6 +402,9 @@ function RunningTasks({ sid }: { sid: string }) {
 function Mailbox({ m }: { m: SessionMeta }) {
   const { sessions } = useStore()
   const [open, setOpen] = useState<string | null>(null)
+  // The text of the message you change, while you change it.
+  const [draft, setDraft] = useState<string | null>(null)
+  useEffect(() => setDraft(null), [open])
   const ref = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!open) return
@@ -417,7 +420,14 @@ function Mailbox({ m }: { m: SessionMeta }) {
   if (!mail.length) return null
   const name = (x: Mail) => sessions.find((s) => s.id === idFrom(machineOf(m.id), x.from))?.title ?? x.title
   const act = (id: string, send: boolean) => { setOpen(null); void api(`/api/sessions/${m.id}/mail/${id}`, 'POST', { send }) }
+  const now = (id: string) => { setOpen(null); void api(`/api/sessions/${m.id}/mail/${id}`, 'POST', { now: true }) }
+  const save = (id: string, text: string) => { setDraft(null); void api(`/api/sessions/${m.id}/mail/${id}`, 'POST', { text }) }
   const x = mail.find((y) => y.id === open)
+  // A message from a session (not Codinger's note) that waits for the end of a turn: you can change
+  // its text, and in a Claude Code session send it into the turn now.
+  const own = x && !x.idle && !x.decided && !x.waits
+  const inTurn = m.status === 'working' || m.status === 'permission' || !!m.compacting
+  const canNow = own && !x.held && !x.step && inTurn && providerOf(m) === 'claude'
   return (
     <span className="mail-pills" ref={ref}>
       {mail.map((y) => (
@@ -433,9 +443,20 @@ function Mailbox({ m }: { m: SessionMeta }) {
               {x.cross ? `Waits for your OK: ${name(x)} is in another workspace and asks to write here.` : x.reopens ? `Waits for your OK: ${name(x)} asks to take this session out of the archive with this message.` : x.cold ? `Waits for your OK: ${name(x)} asks to write here, and this session's prompt cache expired.` : x.held ? `Waits for your OK: ${name(x)} sent ${MAX_RUN} messages in a row here, and you wrote in neither session since.` : x.step ? `Goes in when ${name(x)} goes on or ends its turn` : 'Goes in when this turn ends'}
             </span>
             {x.held && <button className="link" onClick={() => act(x.id, true)}>Send</button>}
+            {canNow && draft == null && <button className="link" title="It goes into this turn now, as your own message during a turn" onClick={() => now(x.id)}>Send now</button>}
+            {own && draft == null && <button className="link" onClick={() => setDraft(x.text)}>Edit</button>}
             <button className="icon-btn" title="Discard the message" onClick={() => act(x.id, false)}><XIcon size={13} /></button>
           </div>
-          {x.text && <div className="mail-text">{x.text}</div>}
+          {draft != null
+            ? <div className="mail-edit">
+                <textarea autoFocus value={draft} onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && draft.trim()) { e.preventDefault(); save(x.id, draft) } if (e.key === 'Escape') { e.stopPropagation(); setDraft(null) } }} />
+                <div className="mail-edit-bar">
+                  <button className="link" onClick={() => setDraft(null)}>Cancel</button>
+                  <button className="primary" disabled={!draft.trim()} onClick={() => save(x.id, draft)}>Save</button>
+                </div>
+              </div>
+            : x.text && <div className="mail-text">{x.edited && <span className="muted">(changed) </span>}{x.text}</div>}
         </div>
       )}
     </span>

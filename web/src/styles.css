@@ -1364,6 +1364,9 @@ h1.rename { cursor: text; border-radius: 5px; } h1.rename:hover { background: rg
 .mail-pop .inbox-on { white-space: normal; }
 .mail-pop.held .inbox-on { color: var(--warn); }
 .mail-pop .mail-text { max-height: 40vh; margin-top: 4px; }
+.mail-edit { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.mail-edit textarea { box-sizing: border-box; min-height: 6em; max-height: 40vh; resize: vertical; font-size: calc(12.5px * var(--fs, 1)); }
+.mail-edit-bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .mention-cloud { vertical-align: -1px; }
 /* When the field would get narrower than 240px beside Stop and Send, the buttons go to a line of their own, under it at the right. */
 .composer-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: flex-end; }

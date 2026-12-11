@@ -86,6 +86,9 @@ export class Session {
   // call starts after it; callStart: that moment, for the call now replying.
   private callFrom = 0
   private callStart = 0
+  // turnFrom: when the turn now running started (server/mail.ts tells a sender how long it runs).
+  turnFrom = 0
+  get lastIo() { return this.callFrom }
   private costSeen = new Map<string, number>()  // message id → dollars counted, as its lines come in
   private seqFrom = 1  // the first number for an empty transcript
   private tokSeen = new Map<string, AgentTokens>()  // message id → tokens counted (server/claudetokens.ts)
@@ -464,6 +467,7 @@ export class Session {
     const uuid = randomUUID()
     this.callFrom = Date.now()
     this.write({ type: 'user', uuid, message: { role: 'user', content } })
+    if (!this.outstanding) this.turnFrom = Date.now()
     this.outstanding++
     this.meta.unread = false
     this.meta.pendingAsks = 0
@@ -480,6 +484,7 @@ export class Session {
     const uuid = randomUUID()
     this.callFrom = Date.now()
     this.write({ type: 'user', uuid, message: { role: 'user', content: cmd } })
+    if (!this.outstanding) this.turnFrom = Date.now()
     this.outstanding++
     this.meta.unread = false
     this.meta.error = null
