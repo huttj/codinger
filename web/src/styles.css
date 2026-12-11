@@ -597,6 +597,11 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .md.fb-doc .fb-blk.fb-raw, .md.fb-md { contain: paint; }
 .md.fb-doc details > summary { cursor: pointer; }
 .md.fb-doc kbd { font: .85em var(--mono); padding: .1em .4em; border-radius: 4px; border: 1px solid var(--line); background: var(--card); }
+/* A ```mermaid block (MdDoc.tsx): the diagram as an image on a white card, with a copy button. */
+.md.fb-doc .fb-mermaid { position: relative; width: fit-content; max-width: 100%; padding: 12px; border-radius: 4px; background: #fff; }
+.md.fb-doc .fb-mermaid img { display: block; max-width: 100%; height: auto; border-radius: 0; }
+.md.fb-doc .fb-mermaid:hover > button.code-copy { opacity: 1; }
+.md.fb-doc .fb-mermaid-error { margin-top: 6px; font-size: .86em; color: var(--muted); }
 .md.fb-doc hr { border: none; height: 1px; background: var(--line); margin: 0; }
 .md.fb-doc table { font-size: .92em; }
 .md.fb-doc li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.35em; }

@@ -98,8 +98,8 @@ export function renderDoc(md: string, src: (p: string) => string): string {
 }
 
 // items: the lines of each item of a list, which the gutter takes one by one. table: a markdown table,
-// with a row on each line. raw: it has HTML of its own.
-type Block = { line: number; end: number; html: string; items?: [number, number][]; table?: true; raw?: true }
+// with a row on each line. raw: it has HTML of its own. mermaid: the text of a ```mermaid block.
+type Block = { line: number; end: number; html: string; items?: [number, number][]; table?: true; raw?: true; mermaid?: string }
 type Heading = { depth: number; text: string; id: string }
 
 // GitHub's names for headings: lower case, no punctuation, a hyphen for each space; a second one gets -1.
@@ -187,9 +187,140 @@ function parse(src: string, img: (p: string) => string): { front: [string, strin
     blocks.push({
       line: start, end: lastOf(start, all), html, ...(items ? { items } : {}),
       ...(part.length === 1 && t.type === 'table' ? { table: true } : {}), ...(part.some(hasHtml) ? { raw: true } : {}),
+      ...(part.length === 1 && t.type === 'code' && /^mermaid\b/i.test(t.lang ?? '') ? { mermaid: t.text } : {}),
     })
   }
   return { front, blocks, headings }
+}
+
+// A ```mermaid block is a diagram: Mermaid (loaded on first use) draws it as SVG, and the document
+// shows that SVG as an image. An SVG in an <img> runs no script, loads nothing and cannot style the
+// page, so the diagram's own text and options (%%{init}%%) can do no harm there. Mermaid's light theme
+// on a white card, so a copy of the diagram looks the same in a document with a white page.
+type Drawn = { url: string; w: number; h: number } | { error: string }
+let mermaidLib: Promise<typeof import('mermaid').default> | null = null
+const drawn = new Map<string, Promise<Drawn>>()
+let drawId = 0
+function drawMermaid(src: string): Promise<Drawn> {
+  let p = drawn.get(src)
+  if (p) return p
+  mermaidLib ??= import('mermaid').then(({ default: m }) => {
+    m.initialize({
+      startOnLoad: false, securityLevel: 'strict', theme: 'default', htmlLabels: false, suppressErrorRendering: true,
+      secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges', 'htmlLabels', 'themeCSS'],
+    })
+    return m
+  })
+  p = mermaidLib.then(async (m) => {
+    const id = `fb-mermaid-${++drawId}`
+    try {
+      const { svg } = await m.render(id, src)
+      const box = /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"/.exec(svg)
+      const w = Math.ceil(Number(box?.[1] ?? 600)), h = Math.ceil(Number(box?.[2] ?? 400))
+      // A size of its own, so the image (and its copy) has one; Mermaid gives width="100%".
+      const sized = svg.replace(/^<svg\b([^>]*?)\swidth="[^"]*"/, '<svg$1').replace(/^<svg\b/, `<svg width="${w}" height="${h}"`)
+      return { url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sized)}`, w, h }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) }
+    } finally {
+      document.getElementById(id)?.remove()
+      document.getElementById(`d${id}`)?.remove()
+    }
+  })
+  if (drawn.size >= 100) drawn.delete(drawn.keys().next().value!)
+  drawn.set(src, p)
+  return p
+}
+
+// The copy icons of a code block's button in the chat (AssistantMessage.tsx).
+const COPY = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1 1 0 00-1-1h-6a1 1 0 00-1 1v6a1 1 0 001 1h.5"/></svg>'
+const COPIED = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7"/></svg>'
+
+// An image that shows, drawn as PNG (or JPEG for a JPEG file), at scale times its size. null: it has
+// not loaded, or it comes from another site (the browser does not let the page read its pixels).
+function pixels(img: HTMLImageElement, scale = 1): string | null {
+  if (!img.complete || !img.naturalWidth) return null
+  const c = document.createElement('canvas')
+  c.width = Math.round(img.naturalWidth * scale)
+  c.height = Math.round(img.naturalHeight * scale)
+  const g = c.getContext('2d')
+  if (!g) return null
+  const jpeg = /\.jpe?g(?:$|[?&#%])|^data:image\/jpeg/i.test(img.currentSrc || img.src)
+  if (jpeg || img.closest('.fb-mermaid')) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height) }
+  g.drawImage(img, 0, 0, c.width, c.height)
+  try { return c.toDataURL(jpeg ? 'image/jpeg' : 'image/png', .92) } catch { return null }
+}
+
+// A copy of a part of the document holds its images as data, not as addresses: the address of a
+// file here works only on this machine (and behind Codinger's sign-in), and Google Docs gets an
+// image from its address, from Google's servers. With the data, Google Docs, Gmail, Word and the
+// Azure wiki take the images with the text. A diagram goes as a PNG at twice its size, with its own
+// size, so it is sharp. An image that cannot be read (from another site) keeps its full address.
+function copyWithImages(root: HTMLElement, e: ClipboardEvent) {
+  const sel = getSelection()
+  if (!e.clipboardData || !sel || sel.isCollapsed || !sel.rangeCount) return
+  const range = sel.getRangeAt(0)
+  if (!root.contains(range.commonAncestorContainer)) return
+  const box = document.createElement('div')
+  box.append(range.cloneContents())
+  const imgs = [...box.querySelectorAll('img')]
+  if (!imgs.length) return
+  const shown = new Map<string, HTMLImageElement>()
+  for (const i of root.querySelectorAll('img')) shown.set(i.getAttribute('src') ?? '', i)
+  for (const i of imgs) {
+    const src = i.getAttribute('src') ?? ''
+    const real = shown.get(src)
+    const diagram = !!real?.closest('.fb-mermaid')
+    const data = real && (src.startsWith('data:image/') && !src.startsWith('data:image/svg') ? src : pixels(real, diagram ? 2 : 1))
+    if (data) {
+      i.src = data
+      if (diagram) { i.width = real.naturalWidth; i.height = real.naturalHeight }
+    } else if (src) i.src = new URL(src, location.href).href
+  }
+  box.querySelectorAll('button').forEach((b) => b.remove())
+  e.clipboardData.setData('text/html', box.innerHTML)
+  e.clipboardData.setData('text/plain', sel.toString())
+  e.preventDefault()
+}
+
+// The diagram in a block, for its text (b.mermaid), with a button that copies it as a PNG image.
+async function showDiagram(blk: HTMLElement, src: string) {
+  const d = await drawMermaid(src)
+  if (!blk.isConnected || (blk.dataset.diagram === src && blk.querySelector('.fb-mermaid, .fb-mermaid-error'))) return
+  blk.dataset.diagram = src
+  if ('error' in d) {
+    const note = document.createElement('div')
+    note.className = 'fb-mermaid-error'
+    note.textContent = `Mermaid could not draw this diagram: ${d.error.split('\n')[0]}`
+    blk.append(note)
+    return
+  }
+  const wrap = document.createElement('div')
+  wrap.className = 'fb-mermaid'
+  const img = new Image(d.w, d.h)
+  img.src = d.url
+  img.alt = 'Diagram'
+  const b = document.createElement('button')
+  b.className = 'code-copy'
+  b.innerHTML = COPY
+  b.setAttribute('aria-label', 'Copy the diagram as an image')
+  let t = 0
+  b.addEventListener('click', (e) => {
+    e.stopPropagation()
+    const png = new Promise<Blob>((ok, no) => {
+      const url = pixels(img, 2)
+      if (!url) return no(new Error('The diagram has not loaded'))
+      void fetch(url).then((r) => r.blob()).then(ok, no)
+    })
+    void navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(() => {
+      b.innerHTML = COPIED
+      b.classList.add('on')
+      clearTimeout(t)
+      t = window.setTimeout(() => { b.innerHTML = COPY; b.classList.remove('on') }, 1200)
+    })
+  })
+  wrap.append(img, b)
+  blk.replaceChildren(wrap)
 }
 
 type Props = {
@@ -201,6 +332,16 @@ export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink 
   const el = useRef<HTMLElement>(null)
   const { front, blocks, headings } = useMemo(() => parse(text, (p) => url(inDir(dir, p))), [text, dir])
   useEffect(() => { if (el.current) fixLinks(el.current, onLink) }, [text])
+  useEffect(() => {
+    const root = el.current
+    if (!root) return
+    const copy = (e: ClipboardEvent) => copyWithImages(root, e)
+    root.addEventListener('copy', copy)
+    return () => root.removeEventListener('copy', copy)
+  }, [])
+  useEffect(() => {
+    el.current?.querySelectorAll<HTMLElement>('.fb-blk').forEach((b, i) => { const src = blocks[i]?.mermaid; if (src) void showDiagram(b, src) })
+  }, [blocks])
   // Each item of a list and each row of a table knows its lines, for comments and reactions on it alone.
   useLayoutEffect(() => {
     const set = (x: HTMLElement, a: number, b: number) => { x.dataset.line = String(a); x.dataset.end = String(b) }
