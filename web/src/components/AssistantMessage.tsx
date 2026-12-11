@@ -329,7 +329,7 @@ function LeftRail({ sid, root, reacts, drafted }: { sid: string; root: React.Ref
       raf = requestAnimationFrame(() => {
         if (busy.current || (at as Element | null)?.closest?.('.rail-row')) return
         const r = el.getBoundingClientRect()
-        if (y < r.top || y > r.bottom || x < r.left - 72 || x > r.right) { if (targetRef.current) setTarget(null); return }
+        if (y < r.top || y > r.bottom || x < r.left - 44 || x > r.right) { if (targetRef.current) setTarget(null); return }
         // The innermost one level with the pointer; between two, keep the last.
         let best: HTMLElement | null = null, h = Infinity
         for (const c of el.querySelectorAll<HTMLElement>('li, tr, [data-block]')) {

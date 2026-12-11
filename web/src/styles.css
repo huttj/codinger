@@ -844,11 +844,11 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .open-toast.up .toast-arrow { transform: rotate(-90deg); } .open-toast.down .toast-arrow { transform: rotate(90deg); }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
 @keyframes toast-nudge { 0%, 70%, 100% { transform: translateX(-50%); } 80% { transform: translate(-50%, 3px); } 90% { transform: translate(-50%, -1px); } }
-/* 72px on the left holds reactions; the text column itself is 752px at most. */
-.transcript-inner { position: relative; max-width: 848px; margin: 0 auto; padding: 20px 24px 96px 72px; }
+/* 44px on the left holds reactions (a row with more emoji piles them up: AssistantMessage.tsx); the text column itself is 752px at most. */
+.transcript-inner { position: relative; max-width: 820px; margin: 0 auto; padding: 20px 24px 96px 44px; }
 /* Empty space after the messages: you can scroll the last lines up by a fifth of the screen, or above a phone's keyboard (--kb, util.ts). */
 .transcript-over { height: max(20dvh, var(--kb, 0px)); }
-.transcript-inner.gutter { max-width: calc(848px + 292px); padding-right: calc(24px + 292px); }
+.transcript-inner.gutter { max-width: calc(820px + 292px); padding-right: calc(24px + 292px); }
 .margin { position: absolute; inset: 0; pointer-events: none; }
 
 /* A long URL or path breaks onto the next line instead of running past the column. */
@@ -1335,8 +1335,8 @@ h1.rename { cursor: text; border-radius: 5px; } h1.rename:hover { background: rg
 .thumb button { position: absolute; top: 2px; right: 2px; padding: 3px; line-height: 0; border-radius: 8px; background: rgba(0, 0, 0, .6); color: #fff; border: none; }
 
 /* ---- composer ---- */
-.composer { border-top: 1px solid var(--line); padding: 10px 24px 14px 72px; background: var(--bg); position: relative; }
-/* Lined up with the transcript's text column (848px less its 72px + 24px
+.composer { border-top: 1px solid var(--line); padding: 10px 24px 14px 44px; background: var(--bg); position: relative; }
+/* Lined up with the transcript's text column (820px less its 44px + 24px
    padding); with the comment margin (.gutter), it runs on to the margin's right edge. */
 .composer > * { box-sizing: border-box; max-width: 752px; margin-left: auto; margin-right: auto; }
 .session-main.gutter .composer > * { max-width: 1044px; }
@@ -1345,8 +1345,8 @@ h1.rename { cursor: text; border-radius: 5px; } h1.rename:hover { background: rg
 .composer .ri-edit { max-height: 220px; }
 /* Level with the last line, as far from the bottom as from the side: in the middle of a one-line field. */
 .composer .rich-input .attach { top: auto; bottom: 9px; right: 9px; }
-.composer .slash-menu { bottom: calc(100% + 8px); left: max(72px, calc((100% - 848px) / 2 + 72px)); }
-.session-main.gutter .composer .slash-menu { left: max(72px, calc((100% - 1140px) / 2 + 72px)); }
+.composer .slash-menu { bottom: calc(100% + 8px); left: max(44px, calc((100% - 820px) / 2 + 44px)); }
+.session-main.gutter .composer .slash-menu { left: max(44px, calc((100% - 1112px) / 2 + 44px)); }
 .dismissed-wrap { position: relative; }
 .dismissed-list { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 5; min-width: 260px; max-width: 420px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .15); padding: 4px; }
 .dismissed-list > div { display: flex; gap: 6px; align-items: center; }
@@ -1382,7 +1382,7 @@ h1.rename { cursor: text; border-radius: 5px; } h1.rename:hover { background: rg
 .composer-row .stop { height: 32px; padding: 0 12px; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
 .send { display: inline-flex; gap: .3em; align-items: center; justify-content: center; }
 .send-icon { display: none; }
-/* A narrow main area (side panels open): the field takes the width, without the 72px for the
+/* A narrow main area (side panels open): the field takes the width, without the 44px for the
    transcript's margin, and Send and Stop show only their icons. */
 @container main (max-width: 600px) {
   .composer { padding: 8px 12px 12px; }
@@ -2213,7 +2213,7 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 
 /* A published transcript (web/src/share.tsx), and the dialog that publishes one (PublishDialog.tsx). */
 .share-page { display: flex; flex-direction: column; height: 100%; }
-.share-head { padding: 14px 24px 10px 72px; max-width: 848px; width: 100%; box-sizing: border-box; margin: 0 auto; border-bottom: 1px solid var(--line); }
+.share-head { padding: 14px 24px 10px 44px; max-width: 820px; width: 100%; box-sizing: border-box; margin: 0 auto; border-bottom: 1px solid var(--line); }
 .share-head h1 { margin: 0 0 2px; font-size: 18px; }
 .share-head .muted { font-size: 12.5px; }
 .share-head a { color: var(--accent); }
