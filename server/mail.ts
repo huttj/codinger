@@ -561,7 +561,7 @@ export function mailTools(id: string): Tool[] {
         if (isRemoteId(orig.from)) {
           if (interrupt === true) throw new Error('A session on another machine cannot be interrupted. Send it without interrupt.')
           if (!String(message ?? '').trim()) throw new Error('Give a message')
-          return sendRemote(me(), orig.from, String(message), { replyTo: { id: mid, text: excerpt(orig.text) }, files: findFiles(me().meta.cwd, files, true) })
+          return sendRemote(me(), orig.from, String(message), { replyTo: { id: mid, text: excerpt(orig.text, 400) }, files: findFiles(me().meta.cwd, files, true) })
         }
         const m = me().meta, s = session(orig.from)
         const why = refusal(m, s.meta, true)
@@ -571,7 +571,7 @@ export function mailTools(id: string): Tool[] {
         if (stop) throw new Error(stop)
         const found = findFiles(m.cwd, files)
         const copies = stage(found.map((f) => ({ name: f.name, src: f.abs })))
-        return deliver(s, post(s, { from: id, title: m.title, text: String(message), replyTo: { id: mid, text: excerpt(orig.text) }, ...(copies.length ? { files: copies } : {}), ...(wait_note === false ? { quiet: true } : {}) }, true), interrupt === true)
+        return deliver(s, post(s, { from: id, title: m.title, text: String(message), replyTo: { id: mid, text: excerpt(orig.text, 400) }, ...(copies.length ? { files: copies } : {}), ...(wait_note === false ? { quiet: true } : {}) }, true), interrupt === true)
       },
     },
     {

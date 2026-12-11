@@ -815,7 +815,8 @@ function MailHead({ p }: { p: Extract<Part, { kind: 'mail' }> }) {
         : p.waits ? <span>A message to {who} still waits</span>
         : p.idle ? <span>{who} ended its turn and is idle</span>
         : <span>{p.replyTo ? 'Reply from' : 'From'} {who}{p.relation && <span className="muted"> ({p.relation === 'parent' ? 'its parent' : 'its child'})</span>}{p.endTurn && <span className="muted"> · then ended its turn</span>}{p.interrupt && <span className="muted"> · sent during the turn</span>}</span>}
-      {p.replyTo && <div className="sent-quote mail-quote">{p.replyTo.text}</div>}
+      {/* Inline markdown only: block elements would break the clamp to three lines. */}
+      {p.replyTo && <div className="sent-quote mail-quote" dangerouslySetInnerHTML={{ __html: renderInline(p.replyTo.text) }} />}
     </div>
   )
 }
