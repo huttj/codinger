@@ -228,7 +228,8 @@ function firstParagraph(html: string): string {
   return ''
 }
 
-const SIGN_IN = /\b(log-?in|sign-?in|sign_in|oauth2?|authorize|sso|saml|auth)\b/i
+// Not \b: an underscore is a word character, and Azure DevOps sends a sign-in to /_signin.
+const SIGN_IN = /(?<![a-z])(log-?in|sign-?in|sign_in|oauth2?|authorize|sso|saml|auth)(?![a-z])/i
 
 async function webPage(_m: RegExpExecArray, url: string): Promise<LinkPreview | null> {
   const page = await getPage(url)
@@ -245,6 +246,8 @@ async function webPage(_m: RegExpExecArray, url: string): Promise<LinkPreview | 
   const title = meta.get('og:title') || meta.get('twitter:title') || plain(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '')
   const text = meta.get('og:description') || meta.get('description') || meta.get('twitter:description') || firstParagraph(html)
   if (!title && !text) return null
+  // A sign-in page on another host that a path does not show (a login server with its own paths).
+  if (new URL(page.url).hostname !== new URL(url).hostname && /\b(sign|log) ?in\b/i.test(title)) return null
   let image: string | undefined
   try {
     const src = meta.get('og:image') || meta.get('og:image:url') || meta.get('og:image:secure_url') || meta.get('twitter:image') || meta.get('twitter:image:src')
