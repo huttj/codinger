@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useSegCorners } from '../segCorners.ts'
 import { useEscape } from '../escape.ts'
 import type { ImageRef, PermissionMode, SessionMeta } from '../../../shared/types.ts'
 import { api, currentMachine, currentWorkspace, folderWorkspace, globalId, localId, LOCAL, machineList, machineOf, select, setComposer, state, workspaces } from '../store.ts'
@@ -17,6 +18,7 @@ import { Select } from './Select.tsx'
 // machine: where it runs; the current session's by default.
 // title and prompt: filled in already (a link from another app, url.ts).
 export function NewSession({ cwd: initial, machine: start = currentMachine(), group, title: initialTitle = '', prompt: initialPrompt = '', onClose }: { cwd: string; machine?: string; group?: string; title?: string; prompt?: string; onClose(): void }) {
+  const agentBar = useSegCorners<HTMLDivElement>()
   useEscape(onClose)
   const [machine, setMachine] = useState(start)
   const [cwd, setCwd] = useState(initial)
@@ -174,7 +176,7 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
         <label>Title <input value={title} placeholder="Defaults to the folder name" onChange={(e) => setTitle(e.target.value)} /></label>
         {installed.length > 1 && (
           <div className="field">Agent
-            <div className="seg wrap agent-pick" role="radiogroup" data-pid="new-session-agent">
+            <div className="seg wrap agent-pick" ref={agentBar} role="radiogroup" data-pid="new-session-agent">
               {installed.map((p) => {
                 const n = PROVIDER_NAMES[p.id], twin = installed.some((q) => q.id !== p.id && PROVIDER_NAMES[q.id].name === n.name)
                 return <button key={p.id} type="button" role="radio" aria-checked={provider === p.id} className={provider === p.id ? 'on' : undefined} disabled={!p.runs}

@@ -1644,6 +1644,11 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .swatch input[type=color] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: none; padding: 0; }
 .seg.wrap { flex-wrap: wrap; }
 .seg.wrap > button { flex: 1 1 auto; justify-content: center; }
+/* The buttons at the corners of a bar that wraps, marked by useSegCorners (segCorners.ts). */
+.seg.wrap > button.c-tl { border-top-left-radius: 7px; }
+.seg.wrap > button.c-tr { border-top-right-radius: 7px; }
+.seg.wrap > button.c-bl { border-bottom-left-radius: 7px; }
+.seg.wrap > button.c-br { border-bottom-right-radius: 7px; }
 .agent-pick button { padding: 6px 12px; }
 .agent-pick button:disabled { opacity: .5; }
 .agent-via { display: block; font-size: .85em; margin-top: 4px; }

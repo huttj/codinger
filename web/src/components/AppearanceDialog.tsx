@@ -3,6 +3,7 @@
 // shows the same picks in a tab. Each pick shows at once and is saved.
 
 import { useEffect } from 'react'
+import { useSegCorners } from '../segCorners.ts'
 import { useEscape } from '../escape.ts'
 import { ACCENTS, DEFAULT_APPEARANCE, FONTS, SURFACES, TEXT_SIZES, THEMES, type Appearance } from '../../../shared/appearance.ts'
 import { api, changed, state, useStore } from '../store.ts'
@@ -83,6 +84,7 @@ function LogoRow({ a }: { a: Appearance }) {
 
 // The picks themselves: in the welcome above, and in a tab of Settings.
 export function AppearancePanel() {
+  const fontBar = useSegCorners<HTMLDivElement>()
   const st = useStore()
   const a = st.settings.appearance ?? DEFAULT_APPEARANCE
   const set = setAppearance
@@ -124,7 +126,7 @@ export function AppearancePanel() {
       </div>
       <div className="appearance-row">
         <span className="appearance-label">Font</span>
-        <div className="seg wrap">
+        <div className="seg wrap" ref={fontBar}>
           {FONTS.map((f) => <button key={f} className={`font-${f}${(a.font ?? 'system') === f ? ' on' : ''}`} title={FONT_NOTE[f][1]} onClick={() => set({ font: f })}>{FONT_NOTE[f][0]}</button>)}
         </div>
       </div>
