@@ -94,11 +94,13 @@ export function BlockersButton() {
 
 function BlockersPopup({ rows, anchor, onClose }: { rows: Row[]; anchor: HTMLElement | null; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null)
+  const empty = !rows.length
   const [pos, setPos] = useState<{ left: number; bottom: number; width: number; maxHeight: number; height?: number } | null>(null)
   useLayoutEffect(() => {
     const place = () => {
-      // 500px wide from the sidebar's left edge, and up to 2/3 of the window high. On a short
-      // window (under 700px) it can use all the height above the button; on a phone it fills it.
+      // 500px wide from the sidebar's left edge (as wide as the sidebar when no row waits), and
+      // up to 2/3 of the window high. On a short window (under 700px) it can use all the height
+      // above the button; on a phone it fills it.
       const side = anchor?.closest('.sidebar')?.getBoundingClientRect()
       const a = anchor?.getBoundingClientRect()
       const vw = window.innerWidth, vh = window.innerHeight
@@ -106,7 +108,8 @@ function BlockersPopup({ rows, anchor, onClose }: { rows: Row[]; anchor: HTMLEle
       const room = vh - bottom - 6
       if (vw <= 720) return setPos({ left: 6, bottom, width: vw - 12, maxHeight: room, height: room })
       const left = (side?.left ?? 0) + 6
-      setPos({ left, bottom, width: Math.min(500, vw - left - 6), maxHeight: vh < 700 ? room : Math.min(room, Math.round(vh * 2 / 3)) })
+      const wide = empty ? (side?.width ?? 260) - 12 : 500
+      setPos({ left, bottom, width: Math.min(wide, vw - left - 6), maxHeight: vh < 700 ? room : Math.min(room, Math.round(vh * 2 / 3)) })
     }
     place()
     // A drag on the sidebar's edge can move the button while the popup is open.
@@ -115,7 +118,7 @@ function BlockersPopup({ rows, anchor, onClose }: { rows: Row[]; anchor: HTMLEle
     if (side) ro!.observe(side)
     window.addEventListener('resize', place)
     return () => { window.removeEventListener('resize', place); ro?.disconnect() }
-  }, [anchor])
+  }, [anchor, empty])
   useEffect(() => {
     const down = (e: PointerEvent) => { const t = e.target as Node; if (!box.current?.contains(t) && !anchor?.contains(t)) onClose() }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
