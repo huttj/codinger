@@ -2440,12 +2440,6 @@ mark.pv-mark { background: var(--hl-draft); color: inherit; border-radius: 2px; 
 .blockers-head .muted { flex: 1; min-width: 0; font-size: calc(12px * var(--fs, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .blockers-head b { white-space: nowrap; }
 .blockers-head button.link { display: inline-flex; padding: 3px; align-self: center; }
-.seg.blockers-seg { display: flex; flex: none; margin: 0 12px 8px; }
-.seg.blockers-seg button { flex: 1 1 auto; min-width: 0; justify-content: center; padding: 3px 8px; font-size: calc(12px * var(--fs, 1)); gap: 4px; }
-.seg.blockers-seg button:not(.on) { color: var(--muted); }
-.seg.blockers-seg button .icon { position: relative; top: -0.04em; }
-.seg.blockers-seg button:not(.on) .icon { color: var(--tone); }
-.seg.blockers-seg .n { opacity: .75; font-variant-numeric: tabular-nums; }
 .blockers-body { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 6px; }
 .blockers-grp { display: flex; align-items: center; gap: 6px; padding: 8px 14px 4px; color: var(--muted); font-size: calc(11px * var(--fs, 1)); text-transform: uppercase; letter-spacing: .05em; }
 .blockers-grp .icon { color: var(--tone); position: relative; top: -0.04em; }

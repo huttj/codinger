@@ -91,10 +91,8 @@ export function BlockersButton() {
   )
 }
 
-type Filter = 'all' | Group
 
 function BlockersPopup({ rows, anchor, onClose }: { rows: Row[]; anchor: HTMLElement | null; onClose: () => void }) {
-  const [filter, setFilter] = useState<Filter>('all')
   const box = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; bottom: number; width: number; maxHeight: number; height?: number } | null>(null)
   useLayoutEffect(() => {
@@ -125,7 +123,6 @@ function BlockersPopup({ rows, anchor, onClose }: { rows: Row[]; anchor: HTMLEle
     document.addEventListener('keydown', key)
     return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key) }
   }, [anchor, onClose])
-  const shown = rows.filter((r) => filter === 'all' || groupOf(r) === filter)
   const stopped = new Set(rows.filter((r) => r.tone === 'red').map((r) => r.s!.id)).size
   const swarms = new Set(rows.flatMap((r) => r.tone === 'red' && r.s?.parentId && (r.s.parentWaits || r.kind === 'critical') ? [r.s.parentId] : [])).size
   // Open the session; for an item, scroll to it and flash it, as a click in the Issues tab does.
@@ -138,17 +135,10 @@ function BlockersPopup({ rows, anchor, onClose }: { rows: Row[]; anchor: HTMLEle
         <span className="muted">{[stopped && `${stopped} stopped`, rows.length > stopped && `${rows.length} in all`, swarms && `${swarms} ${swarms === 1 ? 'swarm' : 'swarms'} blocked`].filter(Boolean).join(' · ')}</span>
         <button className="link" aria-label="Close" onClick={onClose}><XIcon size={13} /></button>
       </div>
-      <div className="seg blockers-seg" role="radiogroup" aria-label="Show" data-pid="blockers-filter">
-        {(['all', ...ORDER] as Filter[]).map((f) => (
-          <button key={f} role="radio" aria-checked={filter === f} className={filter === f ? 'on' : ''} style={f === 'all' ? undefined : { '--tone': GROUP[f].color } as React.CSSProperties} onClick={() => setFilter(f)}>
-            {f === 'all' ? 'All' : <>{GROUP[f].icon(12)}{GROUP[f].label}</>}{(() => { const n = f === 'all' ? rows.length : rows.filter((r) => groupOf(r) === f).length; return n > 0 && <span className="n">{n}</span> })()}
-          </button>
-        ))}
-      </div>
       <div className="blockers-body">
-        {!shown.length && <div className="blockers-empty muted">No agent waits on you.</div>}
+        {!rows.length && <div className="blockers-empty muted">No agent waits on you.</div>}
         {ORDER.map((g) => {
-          const these = shown.filter((r) => groupOf(r) === g)
+          const these = rows.filter((r) => groupOf(r) === g)
           return these.length > 0 && (
             <Fragment key={g}>
               <div className="blockers-grp" style={{ '--tone': GROUP[g].color } as React.CSSProperties}>{GROUP[g].icon(12)}<span>{GROUP[g].label}</span><span className="hint">{GROUP[g].hint}</span></div>
