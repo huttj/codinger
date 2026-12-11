@@ -11,7 +11,7 @@ import { timeAgo } from '../util.ts'
 import { useNow } from '../cache.ts'
 import { Code } from './Transcript.tsx'
 import { revealItem } from '../items.ts'
-import { OpenIcon, XIcon } from './Icons.tsx'
+import { XIcon } from './Icons.tsx'
 
 type Tone = 'red' | 'amber'
 // What the popup reads of a start_session request (StartAsk in shared/types.ts, where it exists).
@@ -135,13 +135,13 @@ function BlockersPopup({ rows, anchor, onClose }: { rows: Row[]; anchor: HTMLEle
       style={pos ? { left: pos.left, bottom: pos.bottom, width: pos.width, maxHeight: pos.maxHeight, height: pos.height } : { visibility: 'hidden' }}>
       <div className="blockers-head">
         <b>Waiting on you</b>
-        <span className="muted">{stopped} stopped · {rows.length} in all{swarms ? ` · ${swarms} ${swarms === 1 ? 'swarm' : 'swarms'} blocked` : ''}</span>
+        <span className="muted">{[stopped && `${stopped} stopped`, rows.length > stopped && `${rows.length} in all`, swarms && `${swarms} ${swarms === 1 ? 'swarm' : 'swarms'} blocked`].filter(Boolean).join(' · ')}</span>
         <button className="link" aria-label="Close" onClick={onClose}><XIcon size={13} /></button>
       </div>
-      <div className="seg wrap blockers-seg" role="radiogroup" aria-label="Show" data-pid="blockers-filter">
+      <div className="seg blockers-seg" role="radiogroup" aria-label="Show" data-pid="blockers-filter">
         {(['all', ...ORDER] as Filter[]).map((f) => (
           <button key={f} role="radio" aria-checked={filter === f} className={filter === f ? 'on' : ''} style={f === 'all' ? undefined : { '--tone': GROUP[f].color } as React.CSSProperties} onClick={() => setFilter(f)}>
-            {f === 'all' ? 'All' : <>{GROUP[f].icon(12)}{GROUP[f].label}</>}<span className="n">{f === 'all' ? rows.length : rows.filter((r) => groupOf(r) === f).length}</span>
+            {f === 'all' ? 'All' : <>{GROUP[f].icon(12)}{GROUP[f].label}</>}{(() => { const n = f === 'all' ? rows.length : rows.filter((r) => groupOf(r) === f).length; return n > 0 && <span className="n">{n}</span> })()}
           </button>
         ))}
       </div>
@@ -187,7 +187,7 @@ function BlockerCard({ r, open }: { r: Row; open: (id: string, item?: string) =>
         <span className="blocker-k">{g.icon(13)}</span>
         {s ? <a className="blocker-name" href={`?s=${s.id}`} onClick={(e) => { e.preventDefault(); open(s.id, r.kind === 'critical' ? r.item.key : undefined) }}>{name}</a> : <b className="blocker-name">{name}</b>}
         {where && <span className="muted blocker-where">{where}</span>}
-        <span className="muted blocker-age">{timeAgo(r.ts)}</span>
+        {s ? <a className="muted blocker-age" href={`?s=${s.id}`} onClick={(e) => { e.preventDefault(); open(s.id, r.kind === 'critical' ? r.item.key : undefined) }}>{timeAgo(r.ts)}</a> : <span className="muted blocker-age">{timeAgo(r.ts)}</span>}
       </div>
       {(parent || held > 0) && (
         <div className="blocker-wait">
@@ -218,29 +218,28 @@ function BlockerCard({ r, open }: { r: Row; open: (id: string, item?: string) =>
       </div>
       <div className="perm-actions blocker-act">
         {r.kind === 'tool' && <>
-          <button className="primary" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/permission`, { requestId: r.p.requestId, decision: 'allow', message: text })}>Allow</button>
           <input placeholder="Reason" aria-label="Reason" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void go(`/api/sessions/${r.s.id}/permission`, { requestId: r.p.requestId, decision: 'deny', message: text }) }} />
           <button className="danger" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/permission`, { requestId: r.p.requestId, decision: 'deny', message: text })}>Deny</button>
+          <button className="primary" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/permission`, { requestId: r.p.requestId, decision: 'allow', message: text })}>Allow</button>
         </>}
         {r.kind === 'critical' && <>
           <input placeholder="Your comment" aria-label="Comment" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && text.trim()) void comment(r, text, go) }} />
           <button className="primary" disabled={busy || !text.trim()} onClick={() => comment(r, text, go)}>Send</button>
-          <button disabled={busy} onClick={() => open(r.s.id, r.item.key)}><OpenIcon size={12} /> Open</button>
         </>}
         {r.kind === 'mail' && <>
-          <button className="primary" disabled={busy} onClick={() => go(`/api/sessions/${r.to.id}/mail/${r.x.id}`, { send: true, note: text })}>{r.x.read ? 'Allow' : 'Send'}</button>
           {!r.x.idle && <input placeholder="Note to the sender" aria-label="Note" value={text} onChange={(e) => setText(e.target.value)} />}
           <button className="danger" disabled={busy} onClick={() => go(`/api/sessions/${r.to.id}/mail/${r.x.id}`, { send: false, note: text })}>{r.x.read ? 'Deny' : 'Do not send'}</button>
+          <button className="primary" disabled={busy} onClick={() => go(`/api/sessions/${r.to.id}/mail/${r.x.id}`, { send: true, note: text })}>{r.x.read ? 'Allow' : 'Send'}</button>
         </>}
         {r.kind === 'outbox' && <>
-          <button className="primary" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/outbox/${r.x.id}`, { choice: 'once', note: text })}>Allow once</button>
           <input placeholder="Note to the sender" aria-label="Note" value={text} onChange={(e) => setText(e.target.value)} />
           <button className="danger" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/outbox/${r.x.id}`, { choice: 'no', note: text })}>Do not send</button>
+          <button className="primary" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/outbox/${r.x.id}`, { choice: 'once', note: text })}>Allow once</button>
         </>}
         {r.kind === 'start' && <>
-          <button className="primary" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/start/${r.a.id}`, { start: true, note: text })}>Start</button>
           <input placeholder="Note to the sender" aria-label="Note" value={text} onChange={(e) => setText(e.target.value)} />
           <button className="danger" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/start/${r.a.id}`, { start: false, note: text })}>Do not start</button>
+          <button className="primary" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/start/${r.a.id}`, { start: true, note: text })}>Start</button>
         </>}
       </div>
     </div>
