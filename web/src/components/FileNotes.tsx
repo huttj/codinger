@@ -292,11 +292,19 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
     const open = () => { if (!opened) { opened = true; setRow(t) } }
     const timer = setTimeout(open, 350)
     const move = (m: PointerEvent) => { if (y0 - m.clientY > 8) { clearTimeout(timer); open() } }
-    const up = () => {
+    const up = (u: PointerEvent) => {
       clearTimeout(timer)
       document.removeEventListener('pointermove', move)
       document.removeEventListener('pointerup', up)
-      if (!opened) click()
+      if (!opened) return click()
+      // A press, a drag to an emoji of the row, and a release there picks it, as in the chat
+      // (AssistantMessage.tsx). The press and the release are on different elements, so the browser
+      // sends a click to an element around both: it must not reach the text.
+      const eat = (c: MouseEvent) => { c.stopPropagation(); c.preventDefault() }
+      window.addEventListener('click', eat, { capture: true, once: true })
+      setTimeout(() => window.removeEventListener('click', eat, true), 300)
+      const over = (document.elementFromPoint(u.clientX, u.clientY) as Element | null)?.closest<HTMLElement>('[data-emoji]')
+      if (over) toggle(over.dataset.emoji!, t)
     }
     document.addEventListener('pointermove', move)
     document.addEventListener('pointerup', up)
@@ -324,11 +332,11 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
     const on = new Set(mine(t).map((d) => d.text.trim()))
     return createPortal(
       <div className="ack-pop" ref={pop}>
-        {on.size > 0 && <button className="ack-clear" aria-label="Remove your reactions" onClick={() => toggle('remove', t)}><XIcon size={14} /></button>}
+        {on.size > 0 && <button className="ack-clear" data-emoji="remove" aria-label="Remove your reactions" onClick={() => toggle('remove', t)}><XIcon size={14} /></button>}
         <div className="ack-row">
-          {[...new Set([...on, ...topEmoji(8, sid)])].slice(0, Math.max(8, on.size)).map((e) => <button key={e} className={on.has(e) ? 'on' : ''} onClick={() => toggle(e, t)}><span>{e}</span></button>)}
-          <button className="more-emoji" aria-label="More emoji" onClick={() => toggle('+', t)}><span><PlusIcon size={17} /></span></button>
-          <button className="more-emoji" aria-label="Comment" onClick={() => toggle('comment', t)}><span><CommentIcon size={17} /></span></button>
+          {[...new Set([...on, ...topEmoji(8, sid)])].slice(0, Math.max(8, on.size)).map((e) => <button key={e} data-emoji={e} className={on.has(e) ? 'on' : ''} onClick={() => toggle(e, t)}><span>{e}</span></button>)}
+          <button className="more-emoji" data-emoji="+" aria-label="More emoji" onClick={() => toggle('+', t)}><span><PlusIcon size={17} /></span></button>
+          <button className="more-emoji" data-emoji="comment" aria-label="Comment" onClick={() => toggle('comment', t)}><span><CommentIcon size={17} /></span></button>
         </div>
       </div>, document.body)
   }
