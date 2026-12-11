@@ -201,8 +201,13 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
       setTops(t)
     }
     place()
+    // The text can move without a change of its size: a centred column of fixed width moves when the
+    // pane gets wider or narrower, or when the outline shows or hides. So the gutter's box is observed too.
     const ro = new ResizeObserver(place)
     ro.observe(root)
+    const box = gut.current?.offsetParent
+    if (box) ro.observe(box)
+    if (root.parentElement && root.parentElement !== box) ro.observe(root.parentElement)
     return () => ro.disconnect()
   }, [sig, deps])
 
