@@ -561,6 +561,8 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .fb-ln.who-3 { --who: #db61a2; }
 .fb-ln.who-4 { --who: #2ea0a0; }
 .fb-ln.who-5 { --who: var(--hot); }
+.fb-ln.who-unsure { --who: var(--muted); }
+.fb-ln.who.who-unsure .fb-c { font-weight: 500; font-style: italic; }
 .fb-ln.add[class*="who-"] .fb-c, .fb-ln.del[class*="who-"] .fb-c { box-shadow: inset 3px 0 var(--who); }
 .fb-ln.who .fb-c { font-family: var(--font); font-size: calc(11px * var(--fs, 1)); font-weight: 600; color: var(--who, var(--muted)); padding-top: 3px; }
 /* A session's name links to it. */

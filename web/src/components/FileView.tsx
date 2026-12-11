@@ -9,7 +9,7 @@ import type { Verdict } from '../../../shared/review.ts'
 import { highlight, langOfPath } from '../highlight.ts'
 import { BackIcon, FolderIcon, OpenIcon } from './Icons.tsx'
 import { globalId, localId, machineOf, select, type LineDraft } from '../store.ts'
-import { attribute, mineOf, othersOf, parseDiff, type Author, type Hunk, type Who } from '../authors.ts'
+import { attribute, authorKey, mineOf, othersOf, parseDiff, type Author, type Hunk, type Who } from '../authors.ts'
 import { addLine, linesOf } from '../review.ts'
 import { VerdictButtons } from './Review.tsx'
 import { copyDoc, fixLinks, inDir, MdDoc, renderDoc } from './MdDoc.tsx'
@@ -255,8 +255,10 @@ function DiffLines({ hunks, me, all, names, lang: l, wrap, notes, link }: { hunk
   const rows: Row[] = []
   const size = hunks.reduce((t, h) => t + h.rows.reduce((u, r) => u + r.text.length, 0), 0)
   const hl = (s: string) => htmlLines(highlight(s, size > HIGHLIGHT_MAX ? undefined : l))[0] ?? ''
-  const label = (who: string | null | undefined) => who ? names.get(who)?.title ?? 'Another session' : 'Codinger does not know who changed these lines'
-  const tone = (who: string | null | undefined) => who === me ? ' who-me' : who === 'you' ? ' who-you' : who ? ` who-${(names.get(who)?.n ?? 0) % 6}` : ''
+  // key: an author's id, or "?" and the possible author's id for lines that are not sure (authorKey).
+  const label = (key: string | null | undefined) => key?.startsWith('?') ? `Not sure who changed these lines: maybe ${key.slice(1) === me ? 'this session' : key.slice(1) === 'you' ? 'you' : names.get(key.slice(1))?.title ?? 'another session'}`
+    : key ? names.get(key)?.title ?? 'Another session' : 'Codinger does not know who changed these lines'
+  const tone = (key: string | null | undefined) => key?.startsWith('?') ? ' who-unsure' : key === me ? ' who-me' : key === 'you' ? ' who-you' : key ? ` who-${(names.get(key)?.n ?? 0) % 6}` : ''
   for (const h of hunks) {
     rows.push({ cls: 'hunk', nums: ['', ''], html: escapeHtml(h.head) })
     let prev: string | null | undefined = undefined
@@ -271,9 +273,10 @@ function DiffLines({ hunks, me, all, names, lang: l, wrap, notes, link }: { hunk
         continue
       }
       folded = null
-      if (all && r.who !== prev) rows.push({ cls: `who${tone(r.who)}`, nums: ['', ''], html: escapeHtml(label(r.who)), session: r.who ? link(r.who) : undefined })
-      prev = r.who
-      const t = all ? tone(r.who) : ''
+      const key = authorKey(r)
+      if (all && key !== prev) rows.push({ cls: `who${tone(key)}`, nums: ['', ''], html: escapeHtml(label(key)), session: r.who ? link(r.who) : r.maybe ? link(r.maybe) : undefined })
+      prev = key
+      const t = all ? tone(key) : ''
       if (r.kind === 'add') rows.push({ cls: `add${t}`, nums: ['', r.n], html: hl(r.text), ln: r.n, text: r.text })
       else rows.push({ cls: `del${t}`, nums: [r.o, ''], html: hl(r.text), ln: r.o, old: true, text: r.text })
     }

@@ -949,7 +949,7 @@ function titleTool(id: string): Tool {
 function claimTool(id: string): Tool {
   return {
     name: 'claim_changes',
-    description: "Say which uncommitted changes in files are yours, when Codinger may name the wrong author for them in its Changes view: after a shell command that ran while another session or the user changed the same file, or for changes from before Codinger kept track. Call it before you ask for a review with a <review> tag. For each file, give the lines you changed in the file as it is now, or no lines when all its uncommitted changes are yours.",
+    description: "Say which uncommitted changes in files are yours, when Codinger may name the wrong author for them in its Changes view: after a shell command that ran while another session or the user changed the same file, or for changes from before Codinger kept track. Lines that a shell command of yours added but that its text does not have are 'not sure', with you as the possible author: claim them if they are yours, and do not name anyone as their author (in a commit message, for example) while they are not sure. Call it before you ask for a review with a <review> tag. For each file, give the lines you changed in the file as it is now, or no lines when all its uncommitted changes are yours.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -1718,7 +1718,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     const who = await whoChanged(real)
     // The sessions that changed it with a shell command only have no edits, but a name.
     const authors = await authorsOf(abs)
-    for (const id of new Set([...Object.values(who?.add ?? {}), ...Object.values(who?.del ?? {})])) {
+    for (const id of new Set([...Object.values(who?.add ?? {}), ...Object.values(who?.del ?? {}), ...Object.values(who?.maybe ?? {})])) {
       const o = sessions.get(id)
       if (o && !authors.some((a) => a.id === id)) authors.push({ id, title: o.meta.title, edits: [] })
     }
