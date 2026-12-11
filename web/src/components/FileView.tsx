@@ -12,7 +12,7 @@ import { globalId, localId, machineOf, select, type LineDraft } from '../store.t
 import { attribute, mineOf, othersOf, parseDiff, type Author, type Hunk, type Who } from '../authors.ts'
 import { addLine, linesOf } from '../review.ts'
 import { VerdictButtons } from './Review.tsx'
-import { fixLinks, inDir, MdDoc, renderDoc } from './MdDoc.tsx'
+import { copyDoc, fixLinks, inDir, MdDoc, renderDoc } from './MdDoc.tsx'
 import { FileNotes } from './FileNotes.tsx'
 
 const TEXT_MAX = 512 * 1024       // the first part of a long text file
@@ -45,6 +45,13 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
   const isMd = ext === 'md' || ext === 'markdown'
   const isCsv = ext === 'csv' || ext === 'tsv'
   const [source, setSource] = useState(false)
+  // Copy: the whole markdown document, as a selection of all of it copies (MdDoc.tsx copyDoc).
+  const content = useRef<HTMLDivElement>(null)
+  const [copied, setCopied] = useState(false)
+  const copy = () => {
+    const doc = content.current?.querySelector<HTMLElement>('.md.fb-doc')
+    if (doc) void copyDoc(doc).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200) })
+  }
   // A markdown file opens as a document, even from a link to its changes; Changes shows them.
   const [showDiff, setShowDiff] = useState(changes && !isMd)
   const [allChanges, setAllChanges] = useState(false)   // also the changes of other sessions
@@ -109,6 +116,7 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
         <span className="muted fb-size">{kb(size)}</span>
         <span className="grow" />
         {codeLike && <button className={`fb-toggle${wrap ? ' on' : ''}`} data-pid="file-wrap" onClick={() => setWrap(!wrap)}>Wrap</button>}
+        {isMd && !source && !diffOn && text !== null && <button className={`fb-toggle${copied ? ' on' : ''}`} data-pid="file-copy" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>}
         {can && (!diffOn || isMd) && <button className={`fb-toggle${source ? ' on' : ''}`} data-pid="file-source" onClick={() => setSource(!source)}>Source</button>}
         {diffOn && gitChanged && others.size > 0 && <button className={`fb-toggle${allChanges ? ' on' : ''}`} data-pid="file-all-changes"
           data-tip={`Also changed by ${[...others].map((id) => id === 'you' ? 'you' : names.get(id)?.title ?? id).join(', ')}`} onClick={() => setAllChanges(!allChanges)}>All changes</button>}
@@ -124,7 +132,7 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
           <VerdictButtons value={review.verdict} sent={review.sent} onSet={review.onVerdict} label />
         </div>
       )}
-      <div className="fb-content">
+      <div ref={content} className="fb-content">
         {diffOn && gitChanged && !shownHunks.length && <div className="fb-note muted">This session did not change this file. Other sessions did: use All changes to see them.</div>}
         {mdDiff ? <MarkdownChanges chunks={gitChanged ? diffChunks(shownHunks) : editChunks(edits)} edits={!gitChanged} url={url} dir={dirName(path)} onLink={onLink} notes={notes} />
           : diffOn ? (gitChanged ? <DiffLines hunks={shownHunks} me={me} all={allChanges} names={names} lang={ext} wrap={wrap} notes={notes}

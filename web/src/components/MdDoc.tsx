@@ -76,10 +76,12 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     }
     if (toApi(v) && !(name !== 'href' && fileRoute(v))) el.removeAttribute(name)
   }
-  // CSS that loads an address (url(), image-set()).
+  // CSS that loads an address (url(), image-set()), and a place out of the text (fixed, sticky,
+  // absolute), which could cover the rest of the document or Codinger's controls.
   const style = (el as HTMLElement).style
   if (style?.length) {
     for (let i = style.length - 1; i >= 0; i--) if (/url\(|image-set\(|image\(/i.test(style.getPropertyValue(style[i]))) style.removeProperty(style[i])
+    if (/^(fixed|sticky|absolute)$/i.test(style.position)) style.removeProperty('position')
     if (!style.length) el.removeAttribute('style')
   }
 })
@@ -256,15 +258,11 @@ function pixels(img: HTMLImageElement, scale = 1): string | null {
 // image from its address, from Google's servers. With the data, Google Docs, Gmail, Word and the
 // Azure wiki take the images with the text. A diagram goes as a PNG at twice its size, with its own
 // size, so it is sharp. An image that cannot be read (from another site) keeps its full address.
-function copyWithImages(root: HTMLElement, e: ClipboardEvent) {
-  const sel = getSelection()
-  if (!e.clipboardData || !sel || sel.isCollapsed || !sel.rangeCount) return
-  const range = sel.getRangeAt(0)
-  if (!root.contains(range.commonAncestorContainer)) return
+function imagesAsData(root: HTMLElement, part: DocumentFragment): string | null {
   const box = document.createElement('div')
-  box.append(range.cloneContents())
+  box.append(part)
   const imgs = [...box.querySelectorAll('img')]
-  if (!imgs.length) return
+  if (!imgs.length) return null
   const shown = new Map<string, HTMLImageElement>()
   for (const i of root.querySelectorAll('img')) shown.set(i.getAttribute('src') ?? '', i)
   for (const i of imgs) {
@@ -278,9 +276,30 @@ function copyWithImages(root: HTMLElement, e: ClipboardEvent) {
     } else if (src) i.src = new URL(src, location.href).href
   }
   box.querySelectorAll('button').forEach((b) => b.remove())
-  e.clipboardData.setData('text/html', box.innerHTML)
+  return box.innerHTML
+}
+function copyWithImages(root: HTMLElement, e: ClipboardEvent) {
+  const sel = getSelection()
+  if (!e.clipboardData || !sel || sel.isCollapsed || !sel.rangeCount) return
+  const range = sel.getRangeAt(0)
+  if (!root.contains(range.commonAncestorContainer)) return
+  const html = imagesAsData(root, range.cloneContents())
+  if (html == null) return
+  e.clipboardData.setData('text/html', html)
   e.clipboardData.setData('text/plain', sel.toString())
   e.preventDefault()
+}
+
+// The whole document (the Copy button of the Files tab, FileView.tsx), as a copy of all of it.
+export function copyDoc(root: HTMLElement): Promise<void> {
+  const r = document.createRange()
+  r.selectNodeContents(root)
+  const box = document.createElement('div')
+  const html = imagesAsData(root, r.cloneContents()) ?? (box.append(r.cloneContents()), box.querySelectorAll('button').forEach((b) => b.remove()), box.innerHTML)
+  return navigator.clipboard.write([new ClipboardItem({
+    'text/html': new Blob([html], { type: 'text/html' }),
+    'text/plain': new Blob([root.innerText], { type: 'text/plain' }),
+  })])
 }
 
 // The diagram in a block, for its text (b.mermaid), with a button that copies it as a PNG image.
