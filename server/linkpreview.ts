@@ -9,12 +9,12 @@ import dns from 'node:dns/promises'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
-import { LINK_KINDS, linkKind, type LinkKind, type LinkPreview, type PreviewField } from '../shared/linkpreview.ts'
+import { LINK_KINDS, linkKind, type LinkKind, type LinkPreview, type PreviewField, type Tone } from '../shared/linkpreview.ts'
 import { DATA } from './store.ts'
 
 // How long a card stays, and a miss (no card): ADO data changes often; a web page seldom.
-const KEEP: Record<LinkKind, number> = { 'ado-workitem': 60_000, 'ado-pr': 60_000, page: 24 * 3600_000 }
-const KEEP_NONE: Record<LinkKind, number> = { 'ado-workitem': 20_000, 'ado-pr': 20_000, page: 10 * 60_000 }
+const KEEP: Record<LinkKind, number> = { 'ado-workitem': 60_000, 'ado-pr': 60_000, 'ado-build': 60_000, page: 24 * 3600_000 }
+const KEEP_NONE: Record<LinkKind, number> = { 'ado-workitem': 20_000, 'ado-pr': 20_000, 'ado-build': 20_000, page: 10 * 60_000 }
 const DISK = path.join(DATA, 'link-previews')   // the cards of web pages: one file for each URL
 type Entry = { until: number; p: Promise<LinkPreview | null> }
 const cache = new Map<string, Entry>()
@@ -158,6 +158,50 @@ async function adoPullRequest(m: RegExpExecArray, _url: string): Promise<LinkPre
   return { head: `Pull request ${id} · ${pr.repository?.name ?? decodeURIComponent(m[4])}`, title: pr.title ?? '', fields: out }
 }
 
+const RESULTS: Record<string, [string, Tone]> = {
+  succeeded: ['Succeeded', 'ok'], partiallySucceeded: ['Partly succeeded', 'warn'], failed: ['Failed', 'bad'], canceled: ['Canceled', 'warn'],
+}
+
+// A pipeline run: its result, branch, the commit or PR that started it, and its stages.
+async function adoBuild(m: RegExpExecArray, _url: string): Promise<LinkPreview | null> {
+  const base = adoBase(m), id = m[4]
+  const [b, tl] = await Promise.all([ado(base, `build/builds/${id}?api-version=7.1`), ado(base, `build/builds/${id}/timeline?api-version=7.1`)])
+  if (!b?.id) return null
+  const t = b.triggerInfo ?? {}
+  const done = b.status === 'completed'
+  const [status, tone] = done ? RESULTS[b.result] ?? [String(b.result ?? 'Completed'), undefined]
+    : b.status === 'inProgress' ? ['Running', 'warn' as Tone] : b.status === 'notStarted' ? ['Queued', undefined] : [String(b.status ?? ''), undefined]
+  const branch = String(b.sourceBranch ?? '').replace(/^refs\/heads\//, '').replace(/^refs\/pull\/(\d+)\/merge$/, 'PR $1')
+  const out: PreviewField[] = [
+    { label: 'Status', text: status, tone },
+    { label: 'Branch', text: branch },
+    { label: 'Requested for', text: person(b.requestedFor) },
+  ]
+  // Stages in their order: the ones that failed, run or wait by name; the others as counts.
+  const stages: any[] = (tl?.records ?? []).filter((r: any) => r.type === 'Stage').sort((x: any, y: any) => (x.order ?? 0) - (y.order ?? 0))
+  if (stages.length) {
+    const by = (f: (r: any) => boolean) => stages.filter(f).map((r) => r.name)
+    const failed = by((r) => r.result === 'failed' || r.result === 'canceled')
+    const running = by((r) => r.state === 'inProgress')
+    const waiting = by((r) => r.state === 'pending' && !done)
+    const passed = by((r) => r.result === 'succeeded' || r.result === 'succeededWithIssues').length
+    const skipped = by((r) => r.result === 'skipped').length
+    const lines = [
+      ...(failed.length ? [{ text: `${failed.length} failed: ${failed.join(', ')}`, tone: 'bad' as const }] : []),
+      ...(running.length ? [{ text: `${running.length} running: ${running.join(', ')}`, tone: 'warn' as const }] : []),
+      ...(waiting.length ? [{ text: `${waiting.length} waiting: ${waiting.join(', ')}` }] : []),
+      ...(passed ? [{ text: `${passed} passed`, tone: 'ok' as const }] : []),
+      ...(skipped ? [{ text: `${skipped} skipped` }] : []),
+    ]
+    out.push({ label: 'Stages', lines })
+  }
+  if (b.finishTime) out.push({ label: 'Finished', date: b.finishTime })
+  else if (b.startTime) out.push({ label: 'Started', date: b.startTime })
+  else if (b.queueTime) out.push({ label: 'Queued', date: b.queueTime })
+  const title = t['ci.message'] ?? (t['pr.number'] ? `Pull request ${t['pr.number']}` : '')
+  return { head: `Run ${b.buildNumber ?? id} · ${b.definition?.name ?? 'Pipeline'}`, title: cut(String(title).split('\n')[0], 200) || (b.definition?.name ?? `Run ${id}`), fields: out }
+}
+
 // --- Any web page -----------------------------------------------------------------------------
 
 // The fetch says who it is only in general terms, and sends no cookies.
@@ -262,5 +306,6 @@ async function webPage(_m: RegExpExecArray, url: string): Promise<LinkPreview | 
 const RESOLVERS: Record<LinkKind, (m: RegExpExecArray, url: string) => Promise<LinkPreview | null>> = {
   'ado-workitem': adoWorkItem,
   'ado-pr': adoPullRequest,
+  'ado-build': adoBuild,
   page: webPage,
 }

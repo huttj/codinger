@@ -30,6 +30,7 @@ const ADO = String.raw`^https://(?:dev\.azure\.com/([^/?#]+)|([\w-]+)\.visualstu
 export const LINK_KINDS = {
   'ado-workitem': new RegExp(ADO + String.raw`_workitems/edit/(\d+)(?:[/?#]|$)`, 'i'),
   'ado-pr': new RegExp(ADO + String.raw`_git/([^/?#]+)/pullrequest/(\d+)(?:[/?#]|$)`, 'i'),
+  'ado-build': new RegExp(ADO + String.raw`_build/results\?(?:[^#]*&)?buildId=(\d+)(?:[&#]|$)`, 'i'),
   // Any other web page: its title, description and image. Last: the kinds above go first.
   page: /^https?:\/\/[^/?#\s]+/i,
 } as const
