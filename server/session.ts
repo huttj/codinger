@@ -18,7 +18,7 @@ import { flagArgs } from '../shared/flags.ts'
 import { cacheLeft } from '../shared/cache.ts'
 import { mediaTypeOf, splitImages, withoutImages } from '../shared/images.ts'
 import { splitPastes } from '../shared/pastes.ts'
-import type { AgentTokens, Block, Event, Part, PermissionMode, SessionMeta, Status, Usage } from '../shared/types.ts'
+import type { AgentTokens, BgTask, Block, Event, Part, PermissionMode, SessionMeta, Status, Usage } from '../shared/types.ts'
 import { NO_TOKENS, addTokens, pollAgy, pollCopilot, recordTokens, setLimits } from './agentusage.ts'
 import { agentCost } from './agentprices.ts'
 import { AUTH_ERROR, CLAUDE, childEnv } from './auth.ts'
@@ -118,6 +118,7 @@ export class Session {
       || last?.t === 'user' || last?.t === 'assistant' || last?.t === 'tool_result'
     meta.running = false
     meta.compacting = false
+    meta.background = undefined  // reattach() takes the list back from a process that still runs
     meta.pendingPermissions = undefined  // the process that asked is gone
     if (meta.status === 'working' || meta.status === 'permission') meta.status = 'idle'
     // A status saved by an older version can disagree with what it rests on (an old reset once left 'asking' with no asks).
@@ -270,6 +271,7 @@ export class Session {
       this.stopping = false
       this.outstanding = 0
       this.background = 0
+      this.meta.background = undefined
       for (const id of this.pending.keys()) this.record('permission_resolved', { requestId: id, resolution: 'cancelled' })
       this.pending.clear()
       this.meta.compacting = false
@@ -313,7 +315,7 @@ export class Session {
     if (!p || this.stopping) return
     if (!this.outstanding && !this.pending.size && !this.background && !this.meta.compacting) return this.stop()
     p.handoff(this.meta.id, {
-      outstanding: this.outstanding, background: this.background, interrupted: this.interrupted,
+      outstanding: this.outstanding, background: this.background, tasks: this.meta.background, interrupted: this.interrupted,
       compacting: this.meta.compacting, pending: [...this.pending], callFrom: this.callFrom, callStart: this.callStart,
       gap: this.gap, compacted: this.compacted,
       gapStart: this.gapStart === null ? null : this.gapStart !== 'base' && this.gapStart.from !== undefined ? this.gapStart : 'base',
@@ -327,7 +329,7 @@ export class Session {
     const r = Proc.adopt(this.meta.id)
     if (!r) return null
     this.cut = false
-    const st = r.state as { outstanding: number; background: number; interrupted: boolean; compacting: boolean; pending: [string, { input: any; suggestions: any[] }][]; callFrom: number; callStart: number; bridge?: BridgeState; gap?: Gap; gapStart?: { from?: Record<string, Tok> | null } | 'base' | null; compacted?: boolean }
+    const st = r.state as { outstanding: number; background: number; tasks?: BgTask[]; interrupted: boolean; compacting: boolean; pending: [string, { input: any; suggestions: any[] }][]; callFrom: number; callStart: number; bridge?: BridgeState; gap?: Gap; gapStart?: { from?: Record<string, Tok> | null } | 'base' | null; compacted?: boolean }
     if (this.claude) this.proc = r.proc
     else {
       try { this.proc = st.bridge ? adoptBridge(providerOf(this.meta), r.proc, st.bridge, this.bridgeOpts()) : null } catch { this.proc = null }
@@ -335,6 +337,7 @@ export class Session {
     }
     this.outstanding = st.outstanding
     this.background = st.background
+    this.meta.background = st.tasks
     this.interrupted = st.interrupted
     this.pending = new Map(st.pending)
     this.callFrom = st.callFrom
@@ -422,6 +425,7 @@ export class Session {
     this.stopping = false
     this.outstanding = 0
     this.background = 0
+    this.meta.background = undefined
     this.interrupted = false
     this.pending.clear()
     this.meta.compacting = false
@@ -613,7 +617,8 @@ export class Session {
   private handle(msg: any) {
     const m = this.meta
     // Claude starts a turn by itself when background work finishes.
-    if (!this.outstanding && (msg.type === 'stream_event' || msg.type === 'assistant')) { this.outstanding = 1; this.refresh() }
+    // A background subagent's own output (parent_tool_use_id set) is not a turn of this agent.
+    if (!this.outstanding && !msg.parent_tool_use_id && (msg.type === 'stream_event' || msg.type === 'assistant')) { this.outstanding = 1; this.refresh() }
     switch (msg.type) {
       case 'system':
         if (msg.subtype === 'init') {
@@ -625,7 +630,16 @@ export class Session {
           if (this.claude && msg.apiKeySource && msg.apiKeySource !== 'none') this.notice(`Claude is authenticating with ${msg.apiKeySource}, which may bill per token.`, 'warn')
           this.refresh()
         } else if (msg.subtype === 'background_tasks_changed') {
-          this.background = Array.isArray(msg.tasks) ? msg.tasks.length : 0
+          // The full set of live tasks each time. A task that a call waits for (awaited) is not in the
+          // background, and an ambient one is Claude Code's own; the page shows neither.
+          const tasks: any[] = Array.isArray(msg.tasks) ? msg.tasks : []
+          this.background = tasks.length
+          const shown = tasks.filter((t) => t && typeof t.task_id === 'string' && !t.awaited && !t.ambient)
+          m.background = shown.length ? shown.map((t): BgTask => ({
+            id: t.task_id, type: String(t.task_type ?? ''), label: String(t.description ?? ''),
+            ...(t.subagent_type ? { agent: String(t.subagent_type) } : {}),
+            since: t.start_time ?? m.background?.find((x) => x.id === t.task_id)?.since ?? Date.now(),
+          })) : undefined
           this.refresh()
         } else if (msg.subtype === 'status') {
           m.compacting = msg.status === 'compacting'

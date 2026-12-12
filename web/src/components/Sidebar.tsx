@@ -10,7 +10,7 @@ import { WorkspaceSelect, sendGroupItems, sendItems, workspaceAt, workspaceDragE
 import { fatigue, timeAgo } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { NewSession } from './NewSession.tsx'
-import { ArchiveIcon, ChevronIcon, ChildIcon, CloudIcon, DesktopIcon, GearIcon, LaptopIcon, PlusIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
+import { ArchiveIcon, BotIcon, ChevronIcon, ChildIcon, CloudIcon, DesktopIcon, GearIcon, LaptopIcon, PlusIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
 import { TasksDialog } from './TasksDialog.tsx'
 import { BlockersButton } from './Blockers.tsx'
 import { ArtifactIcon } from './Artifacts.tsx'
@@ -786,6 +786,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
         <span className="row-title">{label ?? s.title}{parent && <span className="row-child" data-tip={`Started by ${parent.title}`} data-tip-at="right" aria-label={`Started by ${parent.title}`}><ChildIcon size={11} /></span>}</span>
         {/* The text gets cut at the end when it is too long; the small icons after it stay. */}
         <span className="row-sub"><RowModel s={s} /><span className="row-sub-text">{[s.compacting && 'compacting', folder && nameOf(s.cwd), timeAgo(s.lastActivity).replace(/ ago$/, '')].filter(Boolean).join(' · ')}<SpendHint s={s} /></span><CacheHint s={s} />
+          {!!s.background?.length && <span className="row-icon row-bg" data-tip={s.background.length === 1 ? 'Background work runs: 1 task' : `Background work runs: ${s.background.length} tasks`} data-tip-at="right"><BotIcon size={11} /></span>}
           {made > 0 && <span className="row-icon row-artifacts" data-tip={made === 1 ? 'It worked on an artifact' : `It worked on ${made} artifacts`} data-tip-at="right"><ArtifactIcon size={11} /></span>}</span>
       </span>
       {!!s.pendingCritical && <span className="count critical" data-tip="Critical items" data-tip-at="right">{s.pendingCritical}</span>}

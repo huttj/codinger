@@ -1630,6 +1630,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 /* Small icons at the end of a session's row (Sidebar.tsx): a cold cache, artifacts. */
 .row-icon { flex: none; display: inline-flex; margin-left: 6px; }
 .row-artifacts { color: var(--muted); }
+.row-bg { color: var(--blue); }
 .row-spend { color: var(--muted); }
 .tip { position: fixed; z-index: 100; max-width: min(380px, 90vw); padding: 3px 7px; border-radius: 5px; background: light-dark(var(--card), var(--text)); color: light-dark(var(--text), var(--bg)); border: 1px solid light-dark(var(--line), transparent); font-size: calc(12.5px * var(--fs, 1)); line-height: 1.4; white-space: pre-line; pointer-events: none; opacity: 0; transition: opacity .1s; box-shadow: 0 4px 16px light-dark(rgba(0, 0, 0, .12), rgba(0, 0, 0, .25)); }
 .tip.on { opacity: 1; }
@@ -1777,6 +1778,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .running-task[style*="--pct"] { background: linear-gradient(to right, color-mix(in srgb, var(--blue) 16%, var(--card)) var(--pct), var(--card) var(--pct)); }
 .running-task.waiting { color: var(--codinger); border-color: color-mix(in srgb, currentColor 45%, transparent); }
 .running-task.waiting .rt-title { color: var(--text); }
+/* Claude Code's own background work (SessionView.tsx, BgPill): no log to open, so not a button. */
+.running-task.bg-task { border: 1px solid var(--line); background: var(--card); cursor: default; }
+.running-task.bg-task > .icon { color: var(--blue); }
 .task-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
 .task-dot.running { background: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 25%, transparent); }
 .task-mark { display: inline-flex; flex: none; color: var(--muted); vertical-align: -2px; }

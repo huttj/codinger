@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AgentLogo } from './AgentLogos.tsx'
 import { effortLabel, effortsFor, LIVE_EFFORT, PROVIDER_NAMES, providerOf } from '../../../shared/providers.ts'
 import { useProviders } from '../providers.ts'
-import type { Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
+import type { BgTask, Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
 import { api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, idFrom, machineOf, labelOf, localId, quietly, panelOf, panelLeft, setPanel, setPanelLarge, typing, type PanelTab } from '../store.ts'
@@ -16,7 +16,7 @@ import { hasPreview } from './Artifacts.tsx'
 import { SidePanel } from './SidePanel.tsx'
 import { revealItem, useItems } from '../items.ts'
 import { confirmDialog } from './ConfirmDialog.tsx'
-import { ArchiveBoxIcon, ArchiveRestoreIcon, BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, MailIcon, MoreVIcon, PanelIcon, SendIcon, StarIcon, StopIcon, TimerIcon, UndoIcon, XIcon } from './Icons.tsx'
+import { ArchiveBoxIcon, ArchiveRestoreIcon, BotIcon, BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, MailIcon, MoreVIcon, PanelIcon, SendIcon, StarIcon, StopIcon, TerminalIcon, TimerIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { renderInline } from '../util.ts'
 import { isReaction } from '../emoji.ts'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
@@ -368,17 +368,19 @@ function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta
 
 // This session's tasks that still run (server/tasks.ts), at the bottom of the
 // chat whatever is in view; a click shows a task's log. An ended one moves into
-// the transcript (Transcript.tsx, TaskEnd).
-function RunningTasks({ sid }: { sid: string }) {
+// the transcript (Transcript.tsx, TaskEnd). Before them: Claude Code's own background
+// work (bg, SessionMeta.background), which has no log here.
+function RunningTasks({ sid, bg = [] }: { sid: string; bg?: BgTask[] }) {
   const { tasks } = useStore()
   useNow(10_000)
   const [open, setOpen] = useState<string | null>(null)
   const running = tasks.filter((t) => t.sid === sid && !t.ended)
   // Ended, and the agent has not heard yet: the result goes with your next message.
   const waiting = tasks.filter((t) => t.sid === sid && t.ended && !t.told)
-  if (!running.length && !waiting.length && !open) return null
+  if (!running.length && !waiting.length && !bg.length && !open) return null
   return (
     <div className="running-tasks">
+      {bg.map((t) => <BgPill key={t.id} t={t} />)}
       {running.map((t) => (
         <button key={t.id} className="running-task" title={`${t.command}${t.progress?.label ? `\n${t.progress.label}: ${t.progress.pct}%` : ''}\nShow its log`} onClick={() => setOpen(t.id)}
           style={t.progress ? { '--pct': `${t.progress.pct}%` } as React.CSSProperties : undefined}>
@@ -394,6 +396,21 @@ function RunningTasks({ sid }: { sid: string }) {
       ))}
       {open && <TasksDialog first={open} onClose={() => setOpen(null)} />}
     </div>
+  )
+}
+
+// A task that Claude Code runs in the background (an agent, a shell command, a monitor). The agent
+// gets a turn when it ends; until then, nothing else shows that it runs.
+const bgAgent = (t: BgTask) => t.type === 'local_agent' || t.type === 'remote_agent' || t.type === 'in_process_teammate'
+function BgPill({ t }: { t: BgTask }) {
+  const agent = bgAgent(t)
+  const what = agent ? `A background agent${t.agent && t.agent !== 'general-purpose' ? ` (${t.agent})` : ''}` : t.type === 'local_bash' ? 'A background command' : 'Background work'
+  return (
+    <span className="running-task bg-task" data-tip={`${what} of this session. When it ends, the agent gets a turn.`}>
+      {agent ? <BotIcon size={13} /> : <TerminalIcon size={13} />}
+      <span className="rt-title">{t.label || (agent ? 'Agent' : 'Command')}</span>
+      <span className="muted">{minutes(Date.now() - t.since)}</span>
+    </span>
   )
 }
 
@@ -609,7 +626,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
   }
   return (
     <div className="composer">
-      <RunningTasks sid={m.id} />
+      <RunningTasks sid={m.id} bg={m.background} />
       {(!!m.mail?.length || notes > 0 || verdicts > 0 || reactions > 0 || answers > 0 || dismissed > 0 || done > 0 || open.length > 0) && (
         <div className="queue">
           <Mailbox m={m} />

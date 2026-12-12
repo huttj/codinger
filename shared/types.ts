@@ -23,6 +23,10 @@ export type Status =
 
 export type PermissionMode = 'auto' | 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions'
 
+// type: Claude Code's task_type (local_agent, local_bash, monitor_mcp, local_workflow, remote_agent …);
+// label: its description; agent: a subagent's type; since: when it started (ms).
+export type BgTask = { id: string; type: string; label: string; agent?: string; since: number }
+
 export type SessionMeta = {
   id: string
   kind: 'worker'
@@ -47,6 +51,10 @@ export type SessionMeta = {
   running: boolean        // a claude process is alive for it right now
   unread: boolean
   compacting: boolean
+  // Claude Code's work in the background (an Agent or Bash call with run_in_background, a subagent
+  // that SendMessage resumed, a Monitor): the live tasks, from background_tasks_changed. When one
+  // ends, the agent gets a turn. None: no such task, or the process does not run.
+  background?: BgTask[]
   context: { used: number; window: number }
   pendingAsks: number
   pendingCritical?: number   // of pendingAsks: the items marked critical
