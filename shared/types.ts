@@ -26,6 +26,9 @@ export type PermissionMode = 'auto' | 'default' | 'acceptEdits' | 'plan' | 'bypa
 // type: Claude Code's task_type (local_agent, local_bash, monitor_mcp, local_workflow, remote_agent …);
 // label: its description; agent: a subagent's type; since: when it started (ms).
 export type BgTask = { id: string; type: string; label: string; agent?: string; since: number }
+// What a subagent did (server/subagent.ts): its text and its tool calls, in order.
+export type AgentStep = { type: 'text'; text: string } | { type: 'tool'; id: string; name: string; input: unknown; result?: string; isError?: boolean }
+export type AgentActivity = { steps: AgentStep[]; finished: boolean | null }
 
 export type SessionMeta = {
   id: string

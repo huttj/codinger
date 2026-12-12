@@ -1108,8 +1108,8 @@ button.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); w
 .tool.perm-deny .tool-perm { color: var(--bad); }
 .tool.perm-deny .tool-name, .tool.perm-cancelled .tool-name { text-decoration: line-through; color: var(--muted); }
 .tool.perm-cancelled .tool-perm { color: var(--muted); }
-.tool.running .tool-name::after { content: ' …'; }
-.tool.err .tool-name { color: var(--bad); }
+.tool.running > .tool-line > .tool-name::after { content: ' …'; }
+.tool.err > .tool-line > .tool-name { color: var(--bad); }
 /* Lines Codinger adds itself about tasks (Transcript.tsx: TaskStart, TaskEnd), in its own colour. */
 .tool.codinger-line .tool-icon, .tool.codinger-line .tool-name { color: var(--codinger); }
 .tool.codinger-line .tool-perm { color: inherit; }
@@ -2513,3 +2513,16 @@ a.blocker-age { color: var(--muted); text-decoration: none; }
 .perm-actions.blocker-act { flex-wrap: wrap; justify-content: flex-end; }
 .perm-actions.blocker-act input { flex: 1 1 110px; min-width: 0; }
 .perm-actions.blocker-act button { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+
+/* An Agent call (Transcript.tsx, AgentTool): its prompt, what it did, and its answer. */
+.agent-type { flex: none; color: var(--muted); font-size: calc(11.5px * var(--fs, 1)); }
+.agent-body { padding-left: 0; }
+.agent-head { margin: 10px 0 2px; color: var(--muted); font-size: calc(11.5px * var(--fs, 1)); font-weight: 600; }
+.agent-head.muted { font-weight: 400; font-style: italic; }
+.agent-steps { margin: 8px 0 4px; }
+.agent-steps .chevron { transition: transform .15s; }
+.agent-steps.open .chevron { transform: rotate(90deg); }
+.agent-say { color: var(--muted); font-size: calc(12.5px * var(--fs, 1)); margin: 4px 0 4px 4px; }
+.agent-say > :first-child { margin-top: 0; }
+.agent-say > :last-child { margin-bottom: 0; }
+button.running-task.bg-task { cursor: pointer; }

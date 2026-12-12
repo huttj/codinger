@@ -25,6 +25,7 @@ import { bumpEmoji, bumpSessionEmoji, cleanEmojiUse, isTone, setOwnTone } from '
 import * as meter from './meter.ts'
 import * as costs from './costs.ts'
 import * as usageLedger from './usage.ts'
+import { agentActivity } from './subagent.ts'
 import { notesDir, notesNow, notesPath, readNotes, resumeKeepWarm, startNotes } from './notes.ts'
 import { notesFile } from '../shared/notes.ts'
 import { flagProblem } from '../shared/flags.ts'
@@ -1684,6 +1685,13 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     return send(res, 200, s.meta)
   }
   if (b === 'commands' && method === 'GET') return send(res, 200, commands.get(id) ?? commandsFor(s.meta))
+  // What one of its subagents did (server/subagent.ts): by the agent's id, or by its Agent call's id.
+  if (b === 'agent' && method === 'GET') {
+    const agent = url.searchParams.get('agent'), tool = url.searchParams.get('tool') ?? ''
+    if ((agent && !/^[\w-]{1,100}$/.test(agent)) || !/^[\w-]{1,100}$/.test(tool)) throw new HttpError(400, 'Bad agent id')
+    const csids = [...new Set([s.meta.claudeSessionId, ...usageLedger.claudeIdsOf(s.meta.id)].filter(Boolean))]
+    return send(res, 200, agentActivity(csids, agent, tool))
+  }
   if (b === 'mcp' && method === 'GET') {
     return send(res, 200, { servers: serversFor(s.meta.cwd), on: s.meta.mcp?.on ?? null })
   }

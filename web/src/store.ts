@@ -784,6 +784,33 @@ export function revealEvent(sid: string, seq: number) {
   setTimeout(() => find(0), 50)
 }
 
+// The Agent call of a background agent (BgTask.id is the agent's id, which its call's result names),
+// or undefined when this page has no such call.
+export function agentCallOf(sid: string, agent: string): string | undefined {
+  const e = (state.events[sid] ?? []).find((x) => x.t === 'tool_result' && x.text.includes(`agentId: ${agent} `))
+  return e?.t === 'tool_result' ? e.toolUseId : undefined
+}
+
+// Open a tool call in the transcript: its group of tool calls, then the call itself, in view.
+export function revealTool(sid: string, tool: string) {
+  const e = (state.events[sid] ?? []).find((x) => x.t === 'assistant' && x.blocks.some((b) => b.type === 'tool_use' && b.id === tool))
+  if (!e) return
+  select(sid)
+  const find = (n: number) => {
+    const el = document.querySelector<HTMLElement>(`[data-tool="${CSS.escape(tool)}"]`)
+    if (!el) {
+      const a = [...document.querySelectorAll<HTMLElement>('.activity[data-seqs]')].find((x) => x.dataset.seqs!.split(',').includes(String(e.seq)))
+      if (a && !a.classList.contains('open')) a.querySelector<HTMLElement>('.activity-line')?.click()
+      if (n < 30) setTimeout(() => find(n + 1), 150)
+      return
+    }
+    if (!el.classList.contains('open')) el.querySelector<HTMLElement>(':scope > .tool-line')?.click()
+    el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash')
+  }
+  setTimeout(() => find(0), 50)
+}
+
 // No session shows: the blank view. On a phone the sessions show in its place.
 export function deselect() {
   state.selected = ''

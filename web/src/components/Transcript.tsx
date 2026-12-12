@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import type { Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
+import type { AgentActivity, Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
 import { addDraft, api, draftsOf, media, removeDraft, rewind, select, sendAsksOf, state, streamKey, uid, useKey, useStore, here } from '../store.ts'
 import { HoldCard, HoldDone, ReadDone, RemoteHold, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
@@ -620,6 +620,7 @@ function BlockView({ sid, b, msg, f, synthetic }: { sid: string; b: Block; msg: 
   // A message that waited for your OK: a block, with Send and Do not send, then what became of it.
   const held = (b.name === 'mcp__codinger__send_message' || b.name === READ_SESSION) && !state.share ? heldIdOf(f.results.get(b.id)?.text) : undefined
   if (held) return <HeldLine sid={sid} id={held} b={b} result={f.results.get(b.id)} />
+  if ((b.name === 'Agent' || b.name === 'Task') && !perm && !state.share) return <AgentTool sid={sid} msg={msg} b={b} result={f.results.get(b.id)} f={f} />
   return <ToolCall b={b} result={f.results.get(b.id)} resolution={perm ? f.resolved.get(perm.requestId) : undefined} />
 }
 
@@ -1023,6 +1024,79 @@ function AnyTool({ b, result, resolution }: { b: Extract<Block, { type: 'tool_us
             : b.name === 'Bash' ? <Code code={b.input?.command ?? ''} lang="bash" prompt />
             : <pre>{JSON.stringify(b.input, null, 2)}</pre>}
           {result && <pre className="tool-result">{result.text || '(no output)'}</pre>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// An Agent call. Open, it shows the prompt and the agent's answer as messages (you can select,
+// react and comment, as on the agent's own text), and between them what the subagent did: its
+// text and its tool calls (server/subagent.ts), asked for again every few seconds while it runs.
+// The id of a comment's message is the call's, with ":p" (the prompt) or ":r" (the answer).
+const agentIdOf = (text?: string) => text?.match(/\bagentId: ([\w-]+)/)?.[1] ?? null
+function AgentTool({ sid, msg, b, result, f }: { sid: string; msg: string; b: Extract<Block, { type: 'tool_use' }>; result?: Extract<Event, { t: 'tool_result' }>; f: Folded }) {
+  const { sessions } = useStore()
+  const [open, setOpen] = useState(false)
+  const [act, setAct] = useState<AgentActivity | null | undefined>(undefined)
+  const agent = agentIdOf(result?.text)
+  const bg = !!agent && !!sessions.find((s) => s.id === sid)?.background?.some((t) => t.id === agent)
+  const running = !result || bg
+  const [steps, setSteps] = useState<boolean | null>(null)   // null: open while it runs
+  useEffect(() => {
+    if (!open) return
+    let stop = false, timer = 0
+    const q = new URLSearchParams({ tool: b.id, ...(agent ? { agent } : {}) })
+    const load = () => api<AgentActivity | null>(`/api/sessions/${sid}/agent?${q}`, 'GET')
+      .then((a) => { if (!stop) setAct(a) }, () => { if (!stop) setAct((x) => x ?? null) })
+      .finally(() => { if (!stop && running) timer = window.setTimeout(load, 3000) })
+    load()
+    return () => { stop = true; clearTimeout(timer) }
+  }, [open, sid, b.id, agent, running])
+  const i = b.input ?? {}
+  const list = act?.steps ?? []
+  // Its answer: its last text, once it ended. A call that ended without a transcript: the result.
+  const lastText = running ? -1 : list.map((s) => s.type).lastIndexOf('text')
+  const answer = lastText >= 0 ? (list[lastText] as { text: string }).text
+    : !running && act === null && result && !result.text.startsWith('Async agent launched') ? result.text.replace(/\n?agentId: [\s\S]*$/, '') : ''
+  const shown = list.filter((_, k) => k !== lastText)
+  const calls = shown.filter((s) => s.type === 'tool').length
+  const stepsOpen = steps ?? running
+  return (
+    <div className={`tool agent-tool${result?.isError ? ' err' : ''}${running ? ' running' : ''}${open ? ' open' : ''}`} data-tool={b.id}>
+      <button className="tool-line" onClick={() => setOpen(!open)}>
+        <span className="tool-icon"><AgentsIcon size={13} /></span>
+        <span className="tool-name">Agent</span>
+        <span className="tool-sum">{String(i.description ?? i.prompt ?? '').split('\n')[0]}</span>
+        {i.subagent_type && i.subagent_type !== 'general-purpose' && <span className="agent-type">{i.subagent_type}</span>}
+      </button>
+      {open && (
+        <div className="tool-body agent-body">
+          <div className="agent-head">Prompt{i.run_in_background ? ' · runs in the background' : ''}{i.model ? ` · ${i.model}` : ''}</div>
+          <AssistantMessage sid={sid} msg={`${msg}:p`} text={String(i.prompt ?? '')} items={f.items} sent={f.sent.get(`${msg}:p`) ?? []} reacts={f.reacts.get(`${msg}:p`)} />
+          {act === undefined ? <div className="agent-head muted">Loading its activity…</div>
+            : act === null ? <div className="agent-head muted">{running ? 'Its activity shows when it starts.' : 'Its activity is gone.'}</div>
+            : (
+              <div className={`agent-steps${stepsOpen ? ' open' : ''}`}>
+                <button className="tool-line agent-steps-line" onClick={() => setSteps(!stepsOpen)}>
+                  <span className="tool-icon"><ChevronIcon size={12} className="chevron" /></span>
+                  <span className="activity-sum">Activity · {calls} {calls === 1 ? 'tool call' : 'tool calls'}{running ? ' so far' : ''}</span>
+                </button>
+                {stepsOpen && (
+                  <div className="activity-items">
+                    {shown.map((s, k) => s.type === 'text'
+                      ? <div key={k} className="agent-say md" dangerouslySetInnerHTML={{ __html: renderMd(s.text) }} />
+                      : <AnyTool key={s.id} b={{ type: 'tool_use', id: s.id, name: s.name, input: s.input }}
+                          result={s.result != null ? { t: 'tool_result', toolUseId: s.id, text: s.result, isError: !!s.isError } as Extract<Event, { t: 'tool_result' }> : undefined} />)}
+                    {running && <div className="agent-head muted">Running…</div>}
+                  </div>
+                )}
+              </div>
+            )}
+          {answer && <>
+            <div className="agent-head">Answer</div>
+            <AssistantMessage sid={sid} msg={`${msg}:r`} text={answer} items={f.items} sent={f.sent.get(`${msg}:r`) ?? []} reacts={f.reacts.get(`${msg}:r`)} />
+          </>}
         </div>
       )}
     </div>

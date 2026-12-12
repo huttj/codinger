@@ -5,7 +5,7 @@ import { useProviders } from '../providers.ts'
 import type { BgTask, Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
-import { api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, idFrom, machineOf, labelOf, localId, quietly, panelOf, panelLeft, setPanel, setPanelLarge, typing, type PanelTab } from '../store.ts'
+import { agentCallOf, api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, idFrom, machineOf, labelOf, localId, quietly, panelOf, panelLeft, setPanel, setPanelLarge, typing, revealTool, type PanelTab } from '../store.ts'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { dragToGroup, RemoteMark } from './Sidebar.tsx'
@@ -380,7 +380,7 @@ function RunningTasks({ sid, bg = [] }: { sid: string; bg?: BgTask[] }) {
   if (!running.length && !waiting.length && !bg.length && !open) return null
   return (
     <div className="running-tasks">
-      {bg.map((t) => <BgPill key={t.id} t={t} />)}
+      {bg.map((t) => <BgPill key={t.id} sid={sid} t={t} />)}
       {running.map((t) => (
         <button key={t.id} className="running-task" title={`${t.command}${t.progress?.label ? `\n${t.progress.label}: ${t.progress.pct}%` : ''}\nShow its log`} onClick={() => setOpen(t.id)}
           style={t.progress ? { '--pct': `${t.progress.pct}%` } as React.CSSProperties : undefined}>
@@ -400,18 +400,23 @@ function RunningTasks({ sid, bg = [] }: { sid: string; bg?: BgTask[] }) {
 }
 
 // A task that Claude Code runs in the background (an agent, a shell command, a monitor). The agent
-// gets a turn when it ends; until then, nothing else shows that it runs.
+// gets a turn when it ends. A click on an agent opens its Agent call in the transcript, with
+// what it does so far (Transcript.tsx, AgentTool).
 const bgAgent = (t: BgTask) => t.type === 'local_agent' || t.type === 'remote_agent' || t.type === 'in_process_teammate'
-function BgPill({ t }: { t: BgTask }) {
+function BgPill({ sid, t }: { sid: string; t: BgTask }) {
+  useStore()
   const agent = bgAgent(t)
   const what = agent ? `A background agent${t.agent && t.agent !== 'general-purpose' ? ` (${t.agent})` : ''}` : t.type === 'local_bash' ? 'A background command' : 'Background work'
-  return (
-    <span className="running-task bg-task" data-tip={`${what} of this session. When it ends, the agent gets a turn.`}>
-      {agent ? <BotIcon size={13} /> : <TerminalIcon size={13} />}
-      <span className="rt-title">{t.label || (agent ? 'Agent' : 'Command')}</span>
-      <span className="muted">{minutes(Date.now() - t.since)}</span>
-    </span>
-  )
+  const call = agent ? agentCallOf(sid, t.id) : undefined
+  const inner = <>
+    {agent ? <BotIcon size={13} /> : <TerminalIcon size={13} />}
+    <span className="rt-title">{t.label || (agent ? 'Agent' : 'Command')}</span>
+    <span className="muted">{minutes(Date.now() - t.since)}</span>
+  </>
+  const tip = `${what} of this session. When it ends, the agent gets a turn.`
+  return call
+    ? <button className="running-task bg-task" data-tip={`${tip} Click to see what it does.`} onClick={() => revealTool(sid, call)}>{inner}</button>
+    : <span className="running-task bg-task" data-tip={tip}>{inner}</span>
 }
 
 // Messages from other sessions that wait: for the end of this turn, or, past the limit, for your OK.
