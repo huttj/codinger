@@ -1089,7 +1089,7 @@ function fileTool(id: string): Tool {
       // where the user can comment on it (web/src/components/MdDoc.tsx).
       if (isDocPath(file)) {
         broadcast({ type: 'showDoc', sessionId: id, path: file, at: Date.now() })
-        return `Shown to the user as a document in the Files tab: ${file}. To show it in a message too, write ![title](${file}) on a line of its own: the message shows a card that opens it.\ndoc: ${file}`
+        return `Shown to the user as a document in the Files tab: ${file}. The chat shows a card that opens it: do not put it in your message again.\ndoc: ${file}`
       }
       if (st.size > MEDIA_MAX) return `${file} is ${Math.round(st.size / 1048576)} MB: the limit is ${MEDIA_MAX / 1048576} MB. Make a smaller copy and show that.`
       const url = keepMedia(file, st)

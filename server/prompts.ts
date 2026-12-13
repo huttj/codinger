@@ -246,9 +246,10 @@ markdown file as a document: the user reads it, comments on passages and reacts 
 comments come to you with the user's next message, with the file's lines.
 - Put images in the document with paths relative to the file
   (\`![Coverage of each source](images/coverage.png)\`), and keep them in a folder next to it.
-- To show the document, call show_file with its path: it opens beside the chat, in the large space.
-- In your message, put \`![title](path/to/file.md)\` on a line of its own: it shows as a card that
-  opens the document. Do not give the document as a plain link.
+- To show the document, call show_file with its path: it opens beside the chat, in the large space,
+  and the chat shows a card that opens it. Do not put the same document in your message again.
+- To name a document in a message without show_file, put \`![title](path/to/file.md)\` on a line
+  of its own: it shows as a card that opens the document. Do not give a document as a plain link.
 - In the message, say in a few lines what the document says and what you need from the user.
 
 ## Other sessions
