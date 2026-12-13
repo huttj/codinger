@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SessionMeta } from '../../../shared/types.ts'
 import { filesIn } from '../../../shared/files.ts'
-import { api, changed, LOCAL, localId, machineOf, media, panelOf, setPanel, setPanelLarge, state, useStore } from '../store.ts'
+import { api, changed, LOCAL, localId, machineOf, media, panelOf, setPanel, setPanelKeep, state, useStore } from '../store.ts'
 import { ChevronIcon, FolderIcon, FolderTreeIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { baseName, dirName, FileView, ltr, sepOf, type Edit, type ReviewOf } from './FileView.tsx'
@@ -46,16 +46,16 @@ function editsOf(sid: string): Map<string, Edit[]> {
 
 // Opens the Files tab on a path (absolute, ~/, or under the session's directory), maybe with :line.
 // changes: show what changed in it; group: the group for review it was opened from (Review.tsx);
-// seq: the message that names it, when that is not the group's. large: the panel goes in the large
-// space (SessionView.tsx swap), for a document that a message names.
-export function openFile(sid: string, p: string, changes = false, group?: string, seq = group ? parseInt(group) : undefined, large = false) {
+// seq: the message that names it, when that is not the group's. alone: a document that a message names:
+// it shows without the list. The layout stays as it is (setPanelKeep).
+export function openFile(sid: string, p: string, changes = false, group?: string, seq = group ? parseInt(group) : undefined, alone = false) {
   const m = /^(.*?)(?::(\d+))?(?::\d+)?$/.exec(p.trim())!
-  if (large) setPanelLarge(sid, 'files'); else setPanel(sid, { tab: 'files' })
-  state.fileOpen = { ...state.fileOpen, [sid]: { path: m[1], line: m[2] ? Number(m[2]) : undefined, changes, group, seq, at: Date.now() } }
+  setPanelKeep(sid, 'files')
+  state.fileOpen = { ...state.fileOpen, [sid]: { path: m[1], line: m[2] ? Number(m[2]) : undefined, changes, group, seq, alone, at: Date.now() } }
   changed()
 }
 
-// A document to read (markdown, PDF, HTML): from a message, it opens in the large space.
+// A document to read (markdown, PDF, HTML): from a message, it opens alone, without the list.
 export const isDoc = (p: string) => /\.(md|markdown|mdx|pdf|html?)(:\d+){0,2}$/i.test(p.trim())
 
 // The lists of files (for review, changed, read) show the names only, or (folder view) the files under
@@ -178,8 +178,9 @@ export function FileBrowser({ m, width }: { m: SessionMeta; width: number }) {
       if (n.kind === 'dir') { chain.push(n.path); setDirs((d) => ({ ...d, [n.path]: n.entries })) }
       setOpen((o) => new Set([...o, ...chain]))
       for (const d of chain) if (!dirs[d]) void load(d)
-      // A file shows alone: the list hides (the strip at the left shows it again).
-      if (n.kind === 'file' && panelOf(m.id).list !== false) { setPanel(m.id, { list: false }); changed() }
+      // A document that an agent shows, or that a link in the chat opens, shows alone: the list hides (the
+      // strip at the left shows it again). A file that you open from the list keeps the list.
+      if (n.kind === 'file' && want.alone && panelOf(m.id).list !== false) { setPanel(m.id, { list: false }); changed() }
       setFile(n.kind === 'file' ? { path: n.path, named: want.group ? want.path : n.path, size: n.size, line: want.line, changes: !!want.changes, group: want.group, at: want.at } : null)
       setKnown(want.at)
     }).catch((e: Error) => { setFile(null); setErr(`${want.path}: ${e.message}`); setKnown(want.at) })

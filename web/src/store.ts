@@ -102,7 +102,7 @@ type State = {
   artifactV?: number                 // and the version of it on view there (none: the latest)
   settingsPage: string | null        // Settings is open, on this page
   panels: Record<string, Panel>      // by session: the panel beside it (SidePanel.tsx)
-  fileOpen: Record<string, { path: string; line?: number; changes?: boolean; group?: string; seq?: number; at: number }>   // by session: the file or folder its Files tab shows, and the group for review it was opened from
+  fileOpen: Record<string, { path: string; line?: number; changes?: boolean; group?: string; seq?: number; alone?: boolean; at: number }>   // by session: the file or folder its Files tab shows, the group for review it was opened from, and whether the list hides for it (a document that an agent shows, or a link in the chat)
   artifacts: Artifact[]
   artifactsPort: number              // where the server that runs artifacts listens
   artifactsDir: string               // the folder of the artifacts on the server's machine
@@ -318,13 +318,30 @@ export function setPanel(sid: string, p: Partial<Panel>) {
   if (next.tab) next.last = next.tab
   state.panels = { ...state.panels, [sid]: next }
 }
-// Opens a tab of the panel in the large space (swapped, SessionView.tsx): for an artifact or a
-// document that you open. A panel that takes the full width stays so. The narrow column stays on
+// Opens a tab of the panel in the large space (swapped, SessionView.tsx): for a page or a document
+// that an agent shows while you are not in its chat (agentShows). A panel that takes the full width stays so. The narrow column stays on
 // its side: the conversation goes where the panel was.
 export function setPanelLarge(sid: string, tab: PanelTab) {
   const p = panelOf(sid)
-  if (p.tab && (p.wide || p.swap)) return setPanel(sid, { tab })
+  if (panelFocused(p)) return setPanel(sid, { tab })
   setPanel(sid, { tab, wide: false, swap: true, left: !panelLeft(p) })
+}
+// The panel is open in the large space (swapped or full width), and the conversation is at the side or hidden.
+export const panelFocused = (p: Panel) => !!p.tab && (p.wide || !!p.swap)
+// Opens a tab of the panel and keeps the layout: a panel in the large space stays there, and with the
+// conversation in the large space the panel opens beside it. A click in the chat uses this. A swapped
+// panel that you closed opens beside the conversation, on the side of the narrow column (as toggleSwap).
+export function setPanelKeep(sid: string, tab: PanelTab) {
+  const p = panelOf(sid)
+  if (panelFocused(p)) return setPanel(sid, { tab })
+  setPanel(sid, p.swap ? { tab, wide: false, swap: false, left: !panelLeft(p) } : { tab, wide: false })
+}
+// You are in the chat of this session: the page shows it, and its window has the focus.
+const inChat = (sid: string) => document.visibilityState === 'visible' && document.hasFocus() && !state.page && state.selected === sid
+// An agent shows a page or a document: it takes the large space only when you are not in its chat.
+// When you are, only the tab opens, and the layout stays as you left it.
+export function agentShows(sid: string, tab: PanelTab) {
+  if (inChat(sid)) setPanelKeep(sid, tab); else setPanelLarge(sid, tab)
 }
 
 // Drafts and composers: all of this page's tabs share one copy in localStorage. A tab that wrote its
@@ -412,12 +429,6 @@ let persistTimer = 0
 export let quiet = 0
 export function quietly(fn: () => void) { quiet++; try { fn() } finally { quiet-- } }
 
-// You are typing: you pressed a key in a text field in the last 15 seconds, and the caret is still
-// in one. Then a page that an agent shows does not move the panes (SessionView.tsx).
-let typedAt = 0
-const editable = (el: EventTarget | Element | null) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable)
-document.addEventListener('keydown', (e) => { if (editable(e.target)) typedAt = Date.now() }, true)
-export const typing = () => Date.now() - typedAt < 15_000 && editable(document.activeElement)
 export const onChanged = (l: () => void) => { listeners.add(l) }
 export function changed() {
   version++
@@ -660,12 +671,18 @@ function onServer(m: ServerMsg, machine: string) {
     case 'tasks': M.tasks = m.tasks; break
     // Artifacts run on this page's own machine (on the web, the first one).
     case 'artifacts': if (looks) { state.artifacts = m.artifacts; state.artifactsPort = m.port; state.artifactsDir = m.dir ?? ''; state.prolifica = m.prolifica }; break
-    case 'preview': state.preview = { ...state.preview, [g(m.sessionId)]: { target: m.target, at: m.at } }; break
-    // An agent showed a markdown file: it opens as a document in the Files tab, in the large space.
+    // An agent showed a page: it opens in the Preview tab (agentShows: in the large space only when you are not in its chat).
+    case 'preview': {
+      const sid = g(m.sessionId)
+      state.preview = { ...state.preview, [sid]: { target: m.target, at: m.at } }
+      agentShows(sid, 'preview')
+      break
+    }
+    // An agent showed a markdown file: it opens alone (the list hides) as a document in the Files tab.
     case 'showDoc': {
       const sid = g(m.sessionId)
-      setPanelLarge(sid, 'files')
-      state.fileOpen = { ...state.fileOpen, [sid]: { path: m.path, changes: false, at: m.at } }
+      agentShows(sid, 'files')
+      state.fileOpen = { ...state.fileOpen, [sid]: { path: m.path, changes: false, alone: true, at: m.at } }
       break
     }
     case 'auth': M.auth = m.auth; break

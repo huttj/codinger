@@ -6,7 +6,7 @@
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
-import { api, artifactIn, artifactsBase, changed, here, hubLabel, LOCAL, setPanel, setPanelLarge, showArchive, state, useStore, workspaces } from '../store.ts'
+import { api, artifactIn, artifactsBase, changed, here, hubLabel, LOCAL, setPanelKeep, showArchive, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
 import { AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
@@ -55,14 +55,14 @@ const showIn = (sid: string, target: PreviewTarget) => { state.preview = { ...st
 // that chat shows it on that page, as the preview pane does in the session view.
 const hosts = new Map<string, (name: string, v?: number) => void>()
 
-// Show an artifact in a session's preview pane, in the large space (a click on its card or on a comment
-// on it); one already on view stays as it is.
+// Show an artifact in a session's preview pane (a click on its card or on a comment on it), and keep the
+// layout (setPanelKeep); one already on view stays as it is.
 export function showArtifactIn(sid: string, artifact: string, v?: number) {
   const host = hosts.get(sid)
   if (host) return host(artifact, v)
   const cur = state.preview[sid]?.target
   if (!cur || !('artifact' in cur) || cur.artifact !== artifact || cur.v !== v) showIn(sid, { artifact, v })
-  setPanelLarge(sid, 'preview')
+  setPanelKeep(sid, 'preview')
   changed()
 }
 
@@ -147,7 +147,7 @@ export function ArtifactLine({ sid, b, result }: { sid: string; b: Extract<Block
   const t = a?.edits.find((e) => e.tool === b.id)
   const first = a?.edits.find((e) => e.show) === t && !!t
   const failed = !!result && (result.isError || !result.text.startsWith('Shown'))
-  const open = () => { const host = !url && hosts.get(sid); if (host) host(name, t?.v); else { setPanelLarge(sid, 'preview'); showIn(sid, url ? { url } : { artifact: name, v: t?.v }) } }
+  const open = () => { const host = !url && hosts.get(sid); if (host) host(name, t?.v); else { setPanelKeep(sid, 'preview'); showIn(sid, url ? { url } : { artifact: name, v: t?.v }) } }
   return (
     <div className={`tool codinger-line artifact-line${failed ? ' err' : ''}${result ? '' : ' running'}`}>
       {/* A published transcript has no preview pane. */}
