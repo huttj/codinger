@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { AgentActivity, Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
-import { addDraft, api, draftsOf, media, removeDraft, rewind, select, sendAsksOf, state, streamKey, uid, useKey, useStore, here } from '../store.ts'
+import { addDraft, api, draftsOf, media, removeDraft, rewind, select, sendAsksOf, sentEventsOf, state, streamKey, uid, useKey, useStore, here } from '../store.ts'
 import { HoldCard, HoldDone, ReadDone, RemoteHold, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
@@ -73,9 +73,13 @@ export function Transcript({ sid }: { sid: string }) {
   const events = st.events[sid]
   const meta = st.sessions.find((s) => s.id === sid)
   const base = useMemo(() => fold(events ?? []), [events])
-  const itemFold = useMemo(() => foldItems(events ?? []), [events])
+  // What you sent includes a send whose message is not in the events yet (store.ts sentEventsOf):
+  // its replies, reactions and comments count. The transcript shows only the events.
+  const withSent = sentEventsOf(sid)
+  const sentFold = useMemo(() => withSent === events ? base : fold(withSent), [withSent, events, base])
+  const itemFold = useMemo(() => foldItems(withSent), [withSent])
   // Item status also follows the drafts, so it is worked out on every render.
-  const folded: Folded = { ...base, items: new Map(trackItems(sid, events ?? [], itemFold).map((t) => [t.key, t])) }
+  const folded: Folded = { ...base, reacts: sentFold.reacts, sent: sentFold.sent, items: new Map(trackItems(sid, withSent, itemFold).map((t) => [t.key, t])) }
   // Comments on a message keep it in view.
   const drafted = draftsOf(sid).flatMap((d) => d.kind === 'note' ? [d.anchor.msg] : []).sort().join(' ')
   const steps = useMemo(() => st.showSteps ? new Set<string>() : interim(events ?? [], base, new Set(drafted.split(' '))), [events, base, drafted, st.showSteps])
@@ -301,7 +305,7 @@ export function Transcript({ sid }: { sid: string }) {
           {!st.share && (meta?.outbox ?? []).filter((x) => !base.held.has(x.id)).map((x) => <RemoteHold key={x.id} sid={sid} x={x} />)}
           <Live sid={sid} working={meta?.status === 'working'} follow={follow} />
         </div>
-        {!st.share && <Margin sid={sid} inner={inner} column={column} gutter={gutter} events={events} />}
+        {!st.share && <Margin sid={sid} inner={inner} column={column} gutter={gutter} events={withSent} />}
       </div>
       {!st.share && <div className="transcript-over" ref={over} aria-hidden="true" />}
     </div>
@@ -825,9 +829,9 @@ function MailHead({ p }: { p: Extract<Part, { kind: 'mail' }> }) {
 // The text of a message from another session, which takes comments as the agent's text does (one
 // block, "<seq>.<part>"): the passages of the comments you sent on it stay highlighted.
 function MailText({ sid, msg, text }: { sid: string; msg: string; text: string }) {
-  const st = useStore()
+  useStore()
   const ref = useRef<HTMLDivElement>(null)
-  const sent = (st.events[sid] ?? []).flatMap((e) => e.t === 'user' ? e.parts.flatMap((p) => p.kind === 'note' && p.anchor.msg === msg ? [p.anchor] : []) : [])
+  const sent = sentEventsOf(sid).flatMap((e) => e.t === 'user' ? e.parts.flatMap((p) => p.kind === 'note' && p.anchor.msg === msg ? [p.anchor] : []) : [])
   const key = JSON.stringify(sent)
   useLayoutEffect(() => {
     const el = ref.current

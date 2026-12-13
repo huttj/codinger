@@ -7,7 +7,7 @@ import type { Event } from '../../shared/types.ts'
 import type { Verdict } from '../../shared/review.ts'
 import { reviewsOf } from '../../shared/blocks.ts'
 import { splitPastes } from '../../shared/pastes.ts'
-import { addDraft, changed, draftsChanged, draftsOf, localId, machineOf, media, removeDraft, state, uid, type LineDraft, type VerdictDraft } from './store.ts'
+import { addDraft, changed, draftsChanged, draftsOf, localId, machineOf, media, removeDraft, sentEventsOf, state, uid, type LineDraft, type VerdictDraft } from './store.ts'
 
 // key: for a turn, the seq of the message that started it ('0' before the first one); for a <review>
 // tag, "<seq>.<block>:r<n>" (its message and its place in it). asked: the agent asked with a tag.
@@ -86,7 +86,8 @@ const k = (group: string, path: string) => `${group}\n${path}`
 // The verdicts sent before, by group and file; the last one wins.
 function sentOf(sid: string): Map<string, Verdict> {
   const out = new Map<string, Verdict>()
-  for (const e of state.events[sid] ?? []) if (e.t === 'user') for (const p of e.parts) if (p.kind === 'review') for (const f of p.files) if (f.verdict) out.set(k(f.group, f.path), f.verdict)
+  // With a send whose message is not in the events yet (store.ts sentEventsOf).
+  for (const e of sentEventsOf(sid)) if (e.t === 'user') for (const p of e.parts) if (p.kind === 'review') for (const f of p.files) if (f.verdict) out.set(k(f.group, f.path), f.verdict)
   return out
 }
 

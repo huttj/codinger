@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import type { Event, Part } from '../../shared/types.ts'
 import { itemsOf, type Item } from '../../shared/blocks.ts'
 import { fromUser } from '../../shared/inbox.ts'
-import { draftsOf, hasContent, useStore } from './store.ts'
+import { draftsOf, hasContent, sentEventsOf, useStore } from './store.ts'
 import { noChangesLeft, replacedBy, reviewDone } from './review.ts'
 
 export type ItemStatus =
@@ -128,10 +128,11 @@ export function trackItems(sid: string, events: Event[], fold: ItemFold): Tracke
 }
 
 export function useItems(sid: string): TrackedItem[] {
-  const st = useStore()
-  const events = st.events[sid]
-  const fold = useMemo(() => foldItems(events ?? []), [events])
-  return trackItems(sid, events ?? [], fold)
+  useStore()
+  // With a send whose message is not in the events yet: what it answered is answered.
+  const events = sentEventsOf(sid)
+  const fold = useMemo(() => foldItems(events), [events])
+  return trackItems(sid, events, fold)
 }
 
 // Bring an item into view in the transcript (opening any section around it).

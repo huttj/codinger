@@ -855,6 +855,42 @@ export async function closeSession(id: string) {
 // ---- drafts -------------------------------------------------------------------------
 
 export const draftsOf = (sid: string) => state.drafts[sid] ?? []
+
+// Sends whose message the session's events do not have yet. The answer to the POST can come before
+// the event (most of all through the hub). In that gap the page knew neither the drafts (deleted)
+// nor the message: an answered question or a decided review looked open, and a second press on Go
+// went with the next send again. Until the events reach the message (seq, from the server),
+// sentEventsOf adds a copy of it to the events that the page reads to know what you sent. An older
+// server gives no seq: then the copy goes a minute after the answer; with a seq, after five minutes
+// at most (a page with no events of the session).
+// The event can also come first (on this machine, often): then the copy goes when the events have a
+// message whose parts begin with the sent ones (the server adds waiting mail at the end).
+type Sending = { parts: Part[]; sig: string; at: number; seq?: number; done?: number }
+const sendingNow: Record<string, Sending[]> = {}
+function sendingOf(sid: string): Sending[] {
+  const list = sendingNow[sid]
+  if (!list?.length) return []
+  const ev = state.events[sid] ?? []
+  const last = ev.at(-1)?.seq ?? -1
+  const arrived = (x: Sending) => ev.slice(-50).some((e) => e.t === 'user' && JSON.stringify(e.parts.slice(0, x.parts.length)) === x.sig)
+  const keep = list.filter((x) => !arrived(x) && (!x.done || (x.seq != null && x.seq > last && Date.now() - x.done < 300_000) || (x.seq == null && Date.now() - x.done < 60_000)))
+  if (keep.length !== list.length) sendingNow[sid] = keep
+  return keep
+}
+// The session's events, with a copy of each message on its way at the end (seq below 0, so no
+// action takes it for a message of the transcript). Only for what you sent: replies, comments,
+// verdicts. The transcript does not show the copies. The same list comes back until a change.
+const sentCache: Record<string, { ev: Event[] | undefined; list: Sending[]; out: Event[] }> = {}
+export function sentEventsOf(sid: string): Event[] {
+  const ev = state.events[sid], list = sendingOf(sid)
+  if (!list.length) return ev ?? []
+  const c = sentCache[sid]
+  if (c && c.ev === ev && c.list === list) return c.out
+  const out = [...ev ?? [], ...list.map((x, i): Event => ({ t: 'user', seq: -1 - i, ts: x.at, parts: x.parts }))]
+  sentCache[sid] = { ev, list, out }
+  return out
+}
+
 export const composerOf = (sid: string): Composer => state.composer[sid] ?? { text: '', images: [] }
 
 export function addDraft(sid: string, d: Draft) {
@@ -1024,13 +1060,33 @@ export function queuedParts(sid: string, leftOpen: { key: string; label: string 
 export async function sendQueued(sid: string, leftOpen: { key: string; label: string }[] = []) {
   const parts = queuedParts(sid, leftOpen)
   if (!parts.length) return
-  await api(`/api/sessions/${sid}/send`, 'POST', { parts })
-  // For the attention data's own cost (web/src/attention.ts).
-  window.dispatchEvent(new CustomEvent('codinger:sent', { detail: { sid, parts } }))
+  // The drafts and the text go at once, and the page counts them as sent until the events have
+  // the message (sentEventsOf). One you make while the send is out stays for the next send.
+  const taken = draftsOf(sid), text = composerOf(sid)
+  const sending: Sending = { parts, sig: JSON.stringify(parts), at: Date.now() }
+  if (parts.length) sendingNow[sid] = [...sendingNow[sid] ?? [], sending]
   state.drafts[sid] = []
   state.composer[sid] = { text: '', images: [] }
   changed()
+  let r: { seq?: number } | undefined
+  try { r = await api(`/api/sessions/${sid}/send`, 'POST', { parts }) }
+  catch (e) {
+    // Nothing went: they come back, with what you wrote meanwhile.
+    sendingNow[sid] = (sendingNow[sid] ?? []).filter((x) => x !== sending)
+    state.drafts[sid] = [...taken.filter((d) => !draftsOf(sid).some((x) => x.id === d.id)), ...draftsOf(sid)]
+    const now = composerOf(sid)
+    if (!now.text.trim() && !now.images.length) state.composer[sid] = text
+    changed()
+    throw e
+  }
+  sending.seq = typeof r?.seq === 'number' ? r.seq : undefined
+  sending.done = Date.now()
+  sendingNow[sid] = [...sendingNow[sid] ?? []]
+  // For the attention data's own cost (web/src/attention.ts).
+  window.dispatchEvent(new CustomEvent('codinger:sent', { detail: { sid, parts } }))
+  changed()
 }
+
 
 // Delete one of your messages and everything after it; with parts, send them
 // in its place (an edit).

@@ -10,7 +10,7 @@ import { createPortal, flushSync } from 'react-dom'
 import type { LineComment } from '../../../shared/review.ts'
 import { setHighlights } from '../anchoring.ts'
 import { addLine, linesOf } from '../review.ts'
-import { draftsOf, removeDraft, state, type LineDraft } from '../store.ts'
+import { draftsOf, removeDraft, sentEventsOf, type LineDraft } from '../store.ts'
 import { lastEmoji, topEmoji, usedEmoji } from '../emoji.ts'
 import { EmojiPicker } from './EmojiPicker.tsx'
 import { CommentIcon, PlusIcon, XIcon } from './Icons.tsx'
@@ -45,7 +45,7 @@ export function findQuote(els: HTMLElement[], quote: string): Range | null {
 // The comments on a file that went to the agent in this session's messages, each with an id for its card.
 export function sentOn(sid: string, path: string): SentLine[] {
   const out: SentLine[] = []
-  for (const e of state.events[sid] ?? []) if (e.t === 'user') e.parts.forEach((p, i) => {
+  for (const e of sentEventsOf(sid)) if (e.t === 'user') e.parts.forEach((p, i) => {
     if (p.kind === 'review') p.comments.forEach((c, j) => { if (c.path === path) out.push({ ...c, id: `sent:${e.seq}:${i}:${j}` }) })
   })
   return out

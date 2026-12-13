@@ -9,7 +9,7 @@
 // makes a click in the page start a comment instead of doing what the page does with it.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { addDraft, composerOf, draftsOf, removeDraft, setComposer, state, uid, useStore, type ArtDraft } from '../store.ts'
+import { addDraft, composerOf, draftsOf, removeDraft, sentEventsOf, setComposer, state, uid, useStore, type ArtDraft } from '../store.ts'
 import { CHAT_MAX, type ChatReply, type ChatRequest } from '../../../shared/chat.ts'
 import type { ArtifactAnchor, ImageRef } from '../../../shared/types.ts'
 import { isReaction } from '../emoji.ts'
@@ -88,13 +88,13 @@ export function usePageChat(sid: string | null, frame: React.RefObject<HTMLIFram
 // latest: its newest version, which a comment on the latest version names.
 // mode: comment mode, which the pane's button shows.
 export function ArtifactNotes({ sid, artifact, v, mtime, latest, frame, mode, setMode }: { sid: string; artifact: string; v?: number; mtime?: number; latest?: number; frame: React.RefObject<HTMLIFrameElement | null>; mode: boolean; setMode(on: boolean): void }) {
-  const st = useStore()
+  useStore()
   const here = (a: ArtifactAnchor) => a.artifact === artifact && a.v === v
   const all = draftsOf(sid).filter((d): d is ArtDraft => d.kind === 'artifact' && here(d.anchor))
   const cards = all.filter((d) => !d.reaction)
   // Sent comments on the page as it is now: on this version, or made since the artifact last changed.
   const sent: Sent[] = []
-  for (const e of st.events[sid] ?? []) if (e.t === 'user') e.parts.forEach((p, i) => {
+  for (const e of sentEventsOf(sid)) if (e.t === 'user') e.parts.forEach((p, i) => {
     if (p.kind === 'artifact' && here(p.anchor) && (v != null || p.anchor.at === mtime)) sent.push({ id: `s${e.seq}.${i}`, anchor: p.anchor, text: p.text, images: p.images })
   })
   const sentCards = sent.filter((n) => !isReaction(n.text) || n.images?.length)

@@ -1775,9 +1775,10 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       reopen(s)
       const h = hiddenFor(s, p)
       const via = who.remote ? { via: who.via } : {}
-      s.send(p, { ...h, ...via })
+      // seq: the page counts the message as sent until its events have it (web/src/store.ts sentEventsOf).
+      const seq = s.send(p, { ...h, ...via })
       userWrote(s)
-      return send(res, 200, { ok: true })
+      return send(res, 200, { ok: true, seq })
     }
     // Continue on a notice of a turn that stopped before its end.
     case 'continue': {

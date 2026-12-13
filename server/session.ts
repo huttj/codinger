@@ -436,7 +436,8 @@ export class Session {
 
   // `hidden` is appended to what Claude sees but left out of the transcript
   // (the tasks that ended). `tasks`: the tasks whose end it tells of.
-  send(parts: Part[], opts: { from?: string; hidden?: string; tasks?: string[]; via?: string } = {}) {
+  // Returns the seq of the message in the transcript.
+  send(parts: Part[], opts: { from?: string; hidden?: string; tasks?: string[]; via?: string } = {}): number {
     const { from, hidden, tasks, via } = opts
     const only = slashCommand(parts)
     if (only) return this.command(only, from)
@@ -479,12 +480,13 @@ export class Session {
     this.meta.criticalItems = undefined
     this.meta.pendingReviews = 0
     this.meta.error = null
-    this.record('user', { parts, uuid, csid: this.meta.claudeSessionId, ...(from ? { from } : {}), ...(tasks?.length ? { tasks } : {}), ...(via ? { via } : {}) })
+    const e = this.record('user', { parts, uuid, csid: this.meta.claudeSessionId, ...(from ? { from } : {}), ...(tasks?.length ? { tasks } : {}), ...(via ? { via } : {}) })
     this.refresh()
+    return e.seq
   }
 
   // Slash commands (/compact, /context, ...) go in as plain user text.
-  command(cmd: string, from?: string) {
+  command(cmd: string, from?: string): number {
     const uuid = randomUUID()
     this.callFrom = Date.now()
     this.write({ type: 'user', uuid, message: { role: 'user', content: cmd } })
@@ -493,8 +495,9 @@ export class Session {
     this.meta.unread = false
     this.meta.error = null
     if (cmd.startsWith('/compact')) this.meta.compacting = true
-    this.record('user', { parts: [{ kind: 'text', text: cmd }], uuid, csid: this.meta.claudeSessionId, ...(from ? { from } : {}) })
+    const e = this.record('user', { parts: [{ kind: 'text', text: cmd }], uuid, csid: this.meta.claudeSessionId, ...(from ? { from } : {}) })
     this.refresh()
+    return e.seq
   }
 
   // Forget one of your messages and everything after it, in the transcript and
