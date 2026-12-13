@@ -9,7 +9,7 @@ import { agentCallOf, api, changed, closeSession, composerKey, composerOf, draft
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { dragToGroup, RemoteMark } from './Sidebar.tsx'
-import { RichInput } from './Inputs.tsx'
+import { commentSends, RichInput } from './Inputs.tsx'
 import { Transcript } from './Transcript.tsx'
 import { ItemCount } from './AttentionPanel.tsx'
 import { hasPreview } from './Artifacts.tsx'
@@ -629,6 +629,27 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
     if (presses.current.length >= 3) void send(true, true)
     else void send()
   }
+  // Cmd+Enter in a comment box (Inputs.tsx sendFromComment): the first press only jiggles Send,
+  // and with open items it turns Send into "Send anyway". The second press within 3 seconds sends,
+  // past the open-items warning; with an expired cache it nudges the cache guard, and the third
+  // press sends anyway, as in the message box. Critical items still stop it.
+  const sendBtn = useRef<HTMLButtonElement>(null)
+  const fromComment = useRef(() => {})
+  fromComment.current = () => {
+    if ((!n && !critical.length) || sending) return
+    const t = Date.now()
+    presses.current = [...presses.current.filter((x) => t - x < 3000), t]
+    if (presses.current.length >= 3) { void send(true, true); return }
+    if (presses.current.length === 2) { void send(false, true); return }
+    if (!isCommand && n && open.length) setWarned(true)
+    const b = sendBtn.current
+    if (b) { b.classList.remove('jiggle'); void b.offsetWidth; b.classList.add('jiggle') }
+  }
+  useEffect(() => {
+    const go = () => fromComment.current()
+    commentSends.set(m.id, go)
+    return () => { if (commentSends.get(m.id) === go) commentSends.delete(m.id) }
+  }, [m.id])
   return (
     <div className="composer">
       <RunningTasks sid={m.id} bg={m.background} />
@@ -674,7 +695,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
           attachRef={attachRef}
         />
         {busy && <button className="stop danger" aria-label="Stop" onClick={() => void api(`/api/sessions/${m.id}/interrupt`)}><StopIcon size={12} /><span className="not-phone not-narrow">Stop</span></button>}
-        <button className={`primary send${critical.length ? ' critical' : ''}`} disabled={(!n && !critical.length) || sending} onClick={submit} title={costly ? 'Prompt cache expired: use Send anyway above' : undefined}>
+        <button ref={sendBtn} onAnimationEnd={(e) => e.currentTarget.classList.remove('jiggle')} className={`primary send${critical.length ? ' critical' : ''}`} disabled={(!n && !critical.length) || sending} onClick={submit} title={costly ? 'Prompt cache expired: use Send anyway above' : undefined}>
           {/* In a narrow main area, plain Send is a paper airplane (styles.css, @container main). */}
           {sending ? 'Sending…' : critical.length ? resolve(critical.length) : isCommand ? 'Run' : open.length && n ? (warned ? 'Send anyway' : resolve(open.length)) : <><SendIcon className="send-icon" size={15} /><span className="not-narrow">Send</span>{n > 1 && <span>{n}</span>}</>}
         </button>

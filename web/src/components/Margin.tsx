@@ -13,7 +13,7 @@ import type { Anchor, Event, ImageRef } from '../../../shared/types.ts'
 import { isReaction, topEmoji, usedEmoji } from '../emoji.ts'
 import { holdKeyboard, renderMd, visibleBox } from '../util.ts'
 import { EmojiPicker } from './EmojiPicker.tsx'
-import { focusField, RichInput, Thumbs } from './Inputs.tsx'
+import { focusField, RichInput, sendFromComment, Thumbs } from './Inputs.tsx'
 import { XIcon } from './Icons.tsx'
 import { TextDialog, WithPastes } from './Paste.tsx'
 
@@ -397,6 +397,7 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
         placeholder="Comment"
         autoFocus={focus}
         minRows={1}
+        onSubmit={sendFromComment(sid)}
         onEscape={() => { if (isEmpty(n)) removeDraft(sid, note.id); else (document.activeElement as HTMLElement | null)?.blur() }}
       />
       {/* The emoji keep the focus in the comment; the picker's search field can take it. */}

@@ -118,6 +118,11 @@ export function focusField(el: HTMLElement | null | undefined) {
   if (el) takeFocus(el)
 }
 
+// Cmd+Enter in a comment box (a note, an answer, a draft, a review note) presses the session's
+// Send: the composer (SessionView.tsx) puts its handler here. It sends on the second press only.
+export const commentSends = new Map<string, () => void>()
+export const sendFromComment = (sid: string) => () => commentSends.get(sid)?.()
+
 export function RichInput({ value, onChange, images, onImages, placeholder, autoFocus, onSubmit, onEscape, minRows = 2, onKey, machine, uploadDir, attachRef }: Props) {
   const ed = useRef<HTMLDivElement>(null)
   const fake = useRef<HTMLSpanElement>(null)       // the caret beside an image (mdlive.ts imageCaret)

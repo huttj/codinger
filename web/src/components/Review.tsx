@@ -17,7 +17,7 @@ import { CheckIcon, ChevronIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { renderInline, renderMd } from '../util.ts'
 import { baseName, dirName, ltr } from './FileView.tsx'
 import { FileTypeIcon, FolderTree, openFile, useFolders } from './FileBrowser.tsx'
-import { RichInput } from './Inputs.tsx'
+import { RichInput, sendFromComment } from './Inputs.tsx'
 
 const RECENT = 5   // outside a git repository, the files of the newest turns show
 
@@ -131,7 +131,7 @@ function Decision({ sid, g, rel, ro }: { sid: string; g: Review; rel(p: string):
         {/* A click on an image goes on to the page, which shows it full size (main.tsx). */}
         <div className="rv-text" onClick={(e) => { if (!(e.target as Element).closest('img.ri-img')) e.stopPropagation() }}>
           <RichInput value={d?.text ?? ''} onChange={(t) => setDecisionText(sid, g.key, g.label, t)} images={[]} onImages={() => {}}
-            placeholder={v.verdict === 'reject' ? 'What is wrong' : 'Note for the agent'} minRows={1} />
+            placeholder={v.verdict === 'reject' ? 'What is wrong' : 'Note for the agent'} minRows={1} onSubmit={sendFromComment(sid)} />
         </div>
         <VerdictButtons value={v.verdict} sent={v.sent} onSet={(x) => decide(sid, g, rel, x)} label big dim={reviewStatus(sid, g).mixed} />
       </div>

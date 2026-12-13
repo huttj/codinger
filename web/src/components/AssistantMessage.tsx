@@ -18,7 +18,7 @@ import { anchorFromRange, mediaIn, passageQuote, rangesFor, setHighlights } from
 import { render as renderLive } from '../mdlive.ts'
 import { addDraft, api, changed, LOCAL, localId, machineOf, dismissItem, draftsOf, hasContent, markDone, removeDraft, reviveItem, setDoneText, state, uid, undismissItem, updateDraft, draftKey, useKey, useStore, type AnswerDraft, type DoneDraft, type NoteDraft } from '../store.ts'
 import { revealItem, type TrackedItem } from '../items.ts'
-import { focusField, RichInput, Thumbs } from './Inputs.tsx'
+import { focusField, RichInput, sendFromComment, Thumbs } from './Inputs.tsx'
 import { CheckIcon, ChevronIcon, CommentIcon, PlusIcon, TerminalIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
 import { isDoc, openFile } from './FileBrowser.tsx'
@@ -794,7 +794,7 @@ function DoneProblem({ sid, itemKey }: { sid: string; itemKey: string }) {
   return (
     <div className="done-problem">
       <button className="done-mark pop-in" title="Undo" onClick={() => undismissItem(sid, itemKey)}><CheckIcon size={12} /> Done</button>
-      <RichInput value={d.text} onChange={(t) => setDoneText(sid, itemKey, t)} images={[]} onImages={() => {}} placeholder="Any problem?" minRows={1} />
+      <RichInput value={d.text} onChange={(t) => setDoneText(sid, itemKey, t)} images={[]} onImages={() => {}} placeholder="Any problem?" minRows={1} onSubmit={sendFromComment(sid)} />
     </div>
   )
 }
@@ -895,7 +895,7 @@ function DraftCard({ c, ask, compact, block }: { c: Ctx; ask: Ask & { draft: str
       {head(status === 'open' ? <button className="icon-btn" title="Dismiss" onClick={() => dismissItem(c.sid, askKey, ask.question)}><XIcon size={13} /></button> : fold.aside && <AsideMark sid={c.sid} itemKey={askKey} status={status} />)}
       {/* An edit ends an approval: the edits are what goes back. */}
       <div className="draft-field">
-        <RichInput value={text} onChange={(t) => patch({ text: t, approved: false })} images={[]} onImages={() => {}} placeholder="Draft" minRows={2} />
+        <RichInput value={text} onChange={(t) => patch({ text: t, approved: false })} images={[]} onImages={() => {}} placeholder="Draft" minRows={2} onSubmit={sendFromComment(c.sid)} />
         {edited && peek && <Original text={ask.draft} />}
       </div>
       <div className="draft-actions">
@@ -1026,6 +1026,7 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
         onImages={(images) => patch({ images })}
         placeholder="Answer"
         minRows={1}
+        onSubmit={sendFromComment(c.sid)}
       />
     </div>
   )

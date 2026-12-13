@@ -1677,6 +1677,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .prompt-notice .primary { background: var(--accent); border-color: var(--accent); }
 .cache-guard.nudge { animation: shake .35s ease-in-out; }
 @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+/* Cmd+Enter in a comment box: the first press jiggles Send (SessionView.tsx Composer). */
+.composer .send.jiggle { animation: jiggle .45s ease-in-out; }
+@keyframes jiggle { 20% { transform: rotate(-6deg); } 40% { transform: rotate(5deg); } 60% { transform: rotate(-4deg); } 80% { transform: rotate(2deg); } }
 .card-gauges { display: flex; align-items: center; gap: 8px; }
 
 /* Compact sidebar: one line per session. */
