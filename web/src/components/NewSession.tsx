@@ -57,7 +57,10 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   const first = useRef<HTMLDivElement>(null)
   // Model, permissions, flags, MCP servers and parent: under "Advanced settings", above the first message, open or closed as you left it.
   const [advanced, setAdvanced] = useState(() => localStorage.getItem('codinger.newSession.advanced') === '1')
-  const showAdvanced = (on: boolean) => { setAdvanced(on); localStorage.setItem('codinger.newSession.advanced', on ? '1' : '0') }
+  const showAdvanced = (on: boolean) => { auto.current = false; setAdvanced(on); localStorage.setItem('codinger.newSession.advanced', on ? '1' : '0') }
+  // Until you click or type in the dialog, "Advanced settings" closes when the dialog does not fit
+  // the window. Your saved choice stays as it was.
+  const auto = useRef(true)
   // The version an alias ran last time, else the newest one known.
   const picks = (alias: string) => {
     const got = ran[alias]
@@ -121,11 +124,22 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   // The dialog fits in the window: the first message gets shorter and scrolls inside, down to its
   // minimum height. Only below that does the backdrop scroll the whole dialog. A CSS clamp on the
   // dialog would clip the menus of the pickers, which go below their fields.
+  // Cancel and Create stay at the bottom of the window (position: sticky); data-stuck gives them a
+  // shadow while more of the dialog is below them.
   const form = useRef<HTMLFormElement>(null)
+  const bar = useRef<HTMLDivElement>(null)
   const cap = useRef(Infinity)
   useLayoutEffect(() => {
     const f = form.current, back = f?.parentElement, ed = first.current?.querySelector<HTMLElement>('.ri-edit')
     if (!f || !back || !ed) return
+    // The backdrop scrolls the dialog; on a narrow screen the dialog scrolls itself.
+    const over = (el: HTMLElement) => el.scrollHeight > el.clientHeight + 1
+    const stuck = () => {
+      const b = bar.current
+      if (!b) return
+      const below = b.getBoundingClientRect().bottom < f.getBoundingClientRect().bottom - 1 || f.scrollTop + f.clientHeight < f.scrollHeight - 1
+      if (below) b.dataset.stuck = ''; else delete b.dataset.stuck
+    }
     // Its CSS max-height, read before fit sets one on the element.
     if (ed.style.maxHeight === '') cap.current = parseFloat(getComputedStyle(ed).maxHeight) || Infinity
     const fit = () => {
@@ -136,11 +150,15 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
       const fits = room - (f.offsetHeight - ed.offsetHeight)
       // Below its min-height (minRows), CSS keeps the min-height and the backdrop scrolls.
       ed.style.maxHeight = fits < natural ? `${Math.floor(fits)}px` : ''
+      if (advanced && auto.current && (over(back) || over(f))) setAdvanced(false)
+      stuck()
     }
     const ro = new ResizeObserver(fit)
     ro.observe(back)
     for (const c of f.children) ro.observe(c)
-    return () => ro.disconnect()
+    // Capture: the scroll of the dialog itself does not bubble to the backdrop.
+    back.addEventListener('scroll', stuck, { capture: true, passive: true })
+    return () => { ro.disconnect(); back.removeEventListener('scroll', stuck, { capture: true }) }
   })
 
 
@@ -161,7 +179,8 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
 
   return (
     <div className="modal-back top scroll" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <form ref={form} className="modal wide" onSubmit={(e) => { e.preventDefault(); void create() }}>
+      <form ref={form} className="modal wide" onSubmit={(e) => { e.preventDefault(); void create() }}
+        onPointerDownCapture={() => { auto.current = false }} onKeyDownCapture={() => { auto.current = false }}>
         <h2>New session</h2>
         {machineList().length > 1 && (
           <label>Machine
@@ -174,6 +193,13 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
           <DirPicker value={cwd} onChange={setCwd} onPick={() => focusField(first.current?.querySelector<HTMLElement>('[contenteditable]'))} autoFocus={!initial} machine={machine} />
         </div>
         <label>Title <input value={title} placeholder="Defaults to the folder name" onChange={(e) => setTitle(e.target.value)} /></label>
+        {/* Workspace and agent in one row: the workspace takes the space that the agent bar leaves. */}
+        {(workspaces().length > 1 || installed.length > 1) && <div className="ns-pair">
+        {workspaces().length > 1 && (
+          <div className="field">Workspace
+            <WorkspaceField value={workspace} onChange={(w) => { setWorkspace(w); setWsPicked(true) }} />
+          </div>
+        )}
         {installed.length > 1 && (
           <div className="field">Agent
             <div className="seg wrap agent-pick" ref={agentBar} role="radiogroup" data-pid="new-session-agent">
@@ -185,22 +211,19 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
                 </button>
               })}
             </div>
-            {info && <span className="muted agent-via">
-              Runs through {PROVIDER_NAMES[info.id].cli}{info.login === false ? ', which is not signed in: run it once in a terminal to sign in' : info.account ? ` on your ${info.account} sign-in` : ''}.
+            {/* Only a problem shows here: the agent's CLI is not signed in. */}
+            {info?.login === false && <span className="muted agent-via">
+              {PROVIDER_NAMES[info.id].cli} is not signed in: run it once in a terminal to sign in.
             </span>}
           </div>
         )}
-        {workspaces().length > 1 && (
-          <div className="field">Workspace
-            <WorkspaceField value={workspace} onChange={(w) => { setWorkspace(w); setWsPicked(true) }} />
-          </div>
-        )}
+        </div>}
         <button type="button" className="adv-toggle" aria-expanded={advanced} onClick={() => showAdvanced(!advanced)}>
           <span className="adv-label"><ChevronIcon size={12} className={advanced ? 'open' : undefined} />Advanced settings{!advanced && summary && <span className="muted"> · {summary}</span>}</span>
         </button>
         {advanced && <>
-          {/* The same three menus for every agent: model, version, thinking. */}
-          <div className={fam && versionsOf(fam).length > 1 ? 'two three' : 'two'}>
+          {/* The same menus for every agent in one row: model, version, thinking, permissions. */}
+          <div className="two three">
             <label>Model
               <Select value={family} pid="new-session-model" onChange={(v) => { setFamily(v); setVersion(''); setEffort('') }}
                 options={[{ value: '', label: `Default${defaultLabel ? ` (${defaultLabel})` : ''}` }, ...families.map((f) => ({ value: f.id, label: f.label }))]} />
@@ -213,20 +236,18 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
               <Select value={effort} pid="new-session-effort" onChange={setEffort}
                 options={[{ value: '', label: `Default${defaultEffort ? ` (${effortLabel(defaultEffort)})` : ''}` }, ...efforts.map((x) => ({ value: x, label: effortLabel(x) }))]} />
             </label>}
-          </div>
-          <div className="two">
             <label>Permissions
               <Select<PermissionMode> value={mode} onChange={setMode} options={[{ value: 'auto', label: 'Auto mode' }, { value: 'default', label: 'Ask before tools' },
                 { value: 'acceptEdits', label: 'Auto-accept edits' }, { value: 'plan', label: 'Plan only' }, { value: 'bypassPermissions', label: 'Bypass permissions' }]} />
             </label>
           </div>
-          {claude && <>
+          {claude && <div className="two top">
           <div className="field">Claude Code flags
             <FlagPicker value={flags} onChange={setFlags} />
           </div>
           <div className="field">MCP servers
             <McpPicker cwd={cwd} machine={machine} value={mcp} onChange={setMcp} startOff={mcpOff} always={state.machines[machine]?.settings.mcpAlways} />
-          </div></>}
+          </div></div>}
           <div className="field">Sub-task of
             <SessionPicker sessions={state.sessions.filter((s) => s.kind === 'worker' && !s.archived && machineOf(s.id) === machine)} value={parentId} onChange={setParentId} placeholder="None. Type to search sessions" />
           </div>
@@ -235,7 +256,7 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
           <RichInput value={prompt} onChange={setPrompt} images={images} onImages={setImages} onSubmit={() => void create()} minRows={4} machine={machine} autoFocus={!!initial} uploadDir={cwd} />
         </div>
         {err && <div className="notice error">{err}</div>}
-        <div className="modal-actions">
+        <div className="modal-actions ns-actions" ref={bar}>
           <button type="button" onClick={onClose}>Cancel</button>
           <button type="submit" className="primary" disabled={busy || !cwd.trim()}>{busy ? 'Starting…' : missing ? 'Create directory and start' : 'Create'}</button>
         </div>
