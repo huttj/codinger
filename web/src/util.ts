@@ -133,9 +133,10 @@ function mediaHtml(href: string, alt: string): string | false {
     const name = escapeHtml(href.split('/').pop() ?? href)
     return `<a class="media-doc" href="${src}">${DOC_ICON}<span class="media-doc-text"><span class="media-doc-title">${escapeHtml(alt || name)}</span><span class="media-doc-name">${name}</span></span></a>`
   }
-  // A local path not kept yet: while the message streams in, or no such file.
-  if (!/^(https?:|data:|\/api\/)/i.test(href)) return `<span class="media-missing">${escapeHtml(alt || href)}</span>`
-  switch (mediaKind(href)) {
+  // A local path not kept yet: while the message streams in, or no such file. (/m/<machine>/api/…:
+  // a file of another machine, on the hub.)
+  if (!/^(https?:|data:|\/api\/|\/m\/[^/]+\/api\/)/i.test(href)) return `<span class="media-missing">${escapeHtml(alt || href)}</span>`
+  switch (kindOf(href)) {
     case 'video': return `<video class="media-video" src="${src}" controls preload="metadata" playsinline></video>`
     case 'audio': return `<audio class="media-audio" src="${src}" controls preload="metadata"></audio>`
     case 'pdf': return `<iframe class="media-frame" src="${src}" aria-label="${label}"></iframe>`
@@ -143,6 +144,18 @@ function mediaHtml(href: string, alt: string): string | false {
     case 'file': return MEDIA_URL.test(href) ? `<a class="media-file" href="${src}" target="_blank">${escapeHtml(alt || 'Open the file')}</a>` : false
     default: return false
   }
+}
+
+// The kind of a file by its address. A document's video or audio has the Files tab's address of
+// the file (MdDoc.tsx withImages: …/file?path=clips/a.m4a), with the name in its path parameter.
+// A PDF or a page there stays an image: only a kept one (/api/media/…) shows in a frame (FRAME).
+function kindOf(href: string): ReturnType<typeof mediaKind> {
+  const own = mediaKind(href)
+  if (own !== 'file') return own
+  let path: string | null = null
+  try { path = new URL(href, location.href).searchParams.get('path') } catch { /* not an address */ }
+  const kind = path ? mediaKind(path) : own
+  return kind === 'video' || kind === 'audio' ? kind : own
 }
 
 // Frames only from mediaHtml: a kept PDF or page, or a YouTube or Vimeo player.
