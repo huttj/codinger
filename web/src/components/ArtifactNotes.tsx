@@ -26,6 +26,8 @@ type FromFrame =
   | { t: 'open'; id: string }
   | { t: 'mode'; on: boolean }
 
+// A text field, where Option types characters and moves the caret by words.
+const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || t.matches('input, textarea, select'))
 const isEmpty = (d: { text: string; images: unknown[] }) => !d.text.trim() && !d.images.length
 
 // A click on a sent comment in the conversation shows its place in the page (Transcript.tsx).
@@ -124,11 +126,12 @@ export function ArtifactNotes({ sid, artifact, v, mtime, latest, frame, mode, se
   // Without this layer (the chat beside the page closed, or shows another session), the page
   // leaves comment mode and drops the highlights.
   useEffect(() => () => { post({ t: 'mode', on: false }); post({ t: 'marks', items: [], focus: null }) }, [])
-  // A tap on Option alone, here as in the page, turns comment mode on or off.
+  // A tap on Option alone, here as in the page, turns comment mode on or off. In a text field
+  // Option types characters and moves the caret by words, so there the tap does nothing.
   useEffect(() => {
     let at = 0
     // Option held here shows the box under the pointer in the page at once, as Option held there.
-    const down = (e: KeyboardEvent) => { at = e.key === 'Alt' && !e.repeat ? performance.now() : 0; if (at) post({ t: 'alt', on: true }) }
+    const down = (e: KeyboardEvent) => { at = e.key === 'Alt' && !e.repeat && !typing(e.target) ? performance.now() : 0; if (at) post({ t: 'alt', on: true }) }
     const up = (e: KeyboardEvent) => {
       if (e.key === 'Alt' && at && performance.now() - at < 400) setMode(!modeRef.current)
       else if (e.key === 'Alt') post({ t: 'alt', on: false })

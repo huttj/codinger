@@ -244,7 +244,9 @@ export function startNotes() {
 
   // A tap on Option alone turns comment mode on or off; Escape turns it off.
   addEventListener('keydown', (e) => {
-    if (e.key === 'Alt' && !e.repeat) { altAt = performance.now(); altHeld(true) }
+    // In a text field of the page, Option types characters and moves the caret by words.
+    const field = e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches('input, textarea, select'))
+    if (e.key === 'Alt' && !e.repeat && !field) { altAt = performance.now(); altHeld(true) }
     else altAt = 0
     if (e.key === 'Escape' && mode) send({ t: 'mode', on: false })
   }, true)
