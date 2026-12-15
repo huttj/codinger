@@ -147,6 +147,8 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
       const room = back.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
       // Its own height without the clamp: the content (scrollHeight) and its borders, at most the CSS max-height.
       const natural = Math.min(ed.scrollHeight + ed.offsetHeight - ed.clientHeight, cap.current)
+      // The dialog must have no CSS max-height (.ns-modal on a phone): a clamped offsetHeight made
+      // each pass set the box shorter than the last, and it never grew again.
       const fits = room - (f.offsetHeight - ed.offsetHeight)
       // Below its min-height (minRows), CSS keeps the min-height and the backdrop scrolls.
       ed.style.maxHeight = fits < natural ? `${Math.floor(fits)}px` : ''
@@ -160,6 +162,18 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
     back.addEventListener('scroll', stuck, { capture: true, passive: true })
     return () => { ro.disconnect(); back.removeEventListener('scroll', stuck, { capture: true }) }
   })
+
+  // On a touch screen the backdrop covers only the part of the screen above the keyboard
+  // (visualViewport), so the dialog gets shorter when the keyboard opens and taller when it closes.
+  useEffect(() => {
+    const back = form.current?.parentElement, vv = window.visualViewport
+    if (!back || !vv || !matchMedia('(pointer: coarse)').matches) return
+    const place = () => { back.style.top = `${vv.offsetTop}px`; back.style.height = `${vv.height}px`; back.style.bottom = 'auto' }
+    place()
+    vv.addEventListener('resize', place)
+    vv.addEventListener('scroll', place)
+    return () => { vv.removeEventListener('resize', place); vv.removeEventListener('scroll', place) }
+  }, [])
 
 
   const create = async () => {
@@ -178,8 +192,8 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   }
 
   return (
-    <div className="modal-back top scroll" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <form ref={form} className="modal wide" onSubmit={(e) => { e.preventDefault(); void create() }}
+    <div className="modal-back top scroll ns-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <form ref={form} className="modal wide ns-modal" onSubmit={(e) => { e.preventDefault(); void create() }}
         onPointerDownCapture={() => { auto.current = false }} onKeyDownCapture={() => { auto.current = false }}>
         <h2>New session</h2>
         {machineList().length > 1 && (

@@ -1563,6 +1563,13 @@ label > input[type="checkbox"] { flex: none; margin: 0; }
    that more of the dialog is below. The negative top margin keeps the gap above them as it was. */
 .ns-actions { position: sticky; bottom: 0; z-index: 2; background: var(--bg); margin: -10px -20px -18px; padding: 10px 20px 18px; border-radius: 0 0 12px 12px; }
 .ns-actions[data-stuck] { border-radius: 0; box-shadow: 0 -10px 14px -10px rgba(0, 0, 0, .3); }
+/* On a phone the backdrop scrolls the New session dialog, as on a computer: the dialog has no height
+   limit and no scroll of its own. NewSession.tsx sets the backdrop to the part of the screen above
+   the keyboard. */
+@media (max-width: 720px) {
+  .modal-back.ns-back { padding: calc(12px + env(safe-area-inset-top)) 0 12px; }
+  .modal.ns-modal { max-height: none; overflow: visible; flex: none; }
+}
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .compact-modal { width: min(420px, 92vw); }
 .compact-modal p { margin: 0; }
