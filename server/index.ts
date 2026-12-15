@@ -571,8 +571,9 @@ function boardsAuto() {
     waiting: () => { const p = s.getEvents().findLast((e) => e.t === 'permission'); return p?.t === 'permission' ? `${p.toolName}: ${toolSummary(p.toolName, p.input) || p.description || ''}`.slice(0, 300) : '' },
   })), (child, parent, text) => { const c = sessions.get(child), p = sessions.get(parent); if (c && p) noteFrom(p, c, text) })
 }
-let autoTimer: NodeJS.Timeout | null = null
-const boardsSoon = () => { if (!autoTimer) autoTimer = setTimeout(() => { autoTimer = null; boardsAuto() }, 500) }
+// A declaration (hoisted): sessions that reattach at start call it before this line runs.
+var autoTimer: NodeJS.Timeout | null = null
+function boardsSoon() { if (!autoTimer) autoTimer = setTimeout(() => { autoTimer = null; boardsAuto() }, 500) }
 setInterval(boardsAuto, 15_000).unref()
 startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify, cacheGuard: () => settings.cacheGuard ?? DEFAULT_CACHE_GUARD, interrupts: () => ({ on: !settings.noInterrupts, critical: !!settings.interruptCritical }) })
 // Messages to and from sessions on your other machines (server/remotemail.ts).
