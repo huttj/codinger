@@ -11,7 +11,7 @@ import DOMPurify from 'dompurify'
 import { marked } from '../util.ts'
 import { FileNotes } from './FileNotes.tsx'
 import { ChevronIcon, HideLeftIcon, ListIcon } from './Icons.tsx'
-import { machineOf, urlOf } from '../store.ts'
+import { changed, machineOf, state, urlOf } from '../store.ts'
 import { Splitter, useWidth } from './Splitter.tsx'
 
 // A path that a document names: a full one (/…, ~/…, C:\…) as it is, else from the document's folder.
@@ -412,8 +412,18 @@ export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink 
     const root = el.current
     if (!root) return
     const copy = (e: ClipboardEvent) => copyWithImages(root, e)
+    // A click on an image shows it full size in the chat's viewer (Lightbox.tsx), with the document's other images.
+    const zoom = (e: MouseEvent) => {
+      const img = (e.target as Element).closest?.('img')
+      if (!img || img.closest('a') || !img.src) return
+      const els = [...root.querySelectorAll<HTMLImageElement>('.fb-blk:not(.shut) img')].filter((x) => !x.closest('a') && x.src)
+      e.preventDefault()
+      state.lightbox = { items: els.map((el) => ({ src: el.src, el })), start: Math.max(0, els.indexOf(img)) }
+      changed()
+    }
     root.addEventListener('copy', copy)
-    return () => root.removeEventListener('copy', copy)
+    root.addEventListener('click', zoom)
+    return () => { root.removeEventListener('copy', copy); root.removeEventListener('click', zoom) }
   }, [])
   useEffect(() => {
     el.current?.querySelectorAll<HTMLElement>('.fb-blk').forEach((b, i) => { const src = blocks[i]?.mermaid; if (src) void showDiagram(b, src) })

@@ -598,6 +598,7 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
    and nothing in it paints outside the box, so it cannot cover Codinger's own controls. */
 /* An image at its own size, at most the column's width and half the window's height. */
 .md.fb-doc .fb-blk img { width: auto; height: auto; max-height: 50vh; object-fit: contain; }
+.md.fb-doc .fb-blk img:not(a img) { cursor: zoom-in; }
 /* A folded section of the document (MdDoc.tsx): its heading stays, with a button that opens it again. */
 .md.fb-doc .fb-blk.shut { display: none; }
 .md.fb-doc .fb-fold { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; width: 24px; height: 24px; margin: -4px 0 -2px 6px; padding: 0; border: none; border-radius: 5px; background: none; color: var(--muted); }
