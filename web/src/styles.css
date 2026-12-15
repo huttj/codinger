@@ -2512,10 +2512,10 @@ mark.pv-mark { background: var(--hl-draft); color: inherit; border-radius: 2px; 
    the system font, whose digits are taller than .6em.
    Inline layout, not flex: the baseline of an empty inline block is its bottom edge, while flex
    made up a baseline 0.8px higher. A logo centered in the line box moved with the font and the
-   browser. */
+   browser. The logos then move 1px lower again, as at that height they looked slightly high. */
 .side-foot-mid .usage { align-items: baseline; }
 .usage-each, .usage-logos { display: inline-block; white-space: nowrap; }
-.usage-each .agent-logo, .usage-logos .agent-logo { display: inline-block; vertical-align: baseline; position: relative; top: calc(5px - .5cap); }
+.usage-each .agent-logo, .usage-logos .agent-logo { display: inline-block; vertical-align: baseline; position: relative; top: calc(6px - .5cap); }
 .usage-each .agent-logo { margin-right: 3px; }
 .usage-logos .agent-logo + .agent-logo { margin-left: 2px; }
 .artifact-card-icon { color: var(--accent); line-height: 0; }
