@@ -1141,6 +1141,7 @@ button.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); w
 /* Approvals are orange, held requests yellow (as in the blockers popup, Blockers.tsx): a read request is held. */
 .perm.read-ask { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 7%, var(--card)); }
 .perm-head { margin-bottom: 4px; }
+.perm-url { margin: 6px 0; }
 .perm-actions { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .perm-actions input { flex: 1; font-size: calc(12.5px * var(--fs, 1)); }
 /* A message to another machine (HoldCard.tsx RemoteHold): three ways to allow it; the row wraps. */

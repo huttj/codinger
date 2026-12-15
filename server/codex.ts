@@ -138,8 +138,9 @@ class Codex extends Bridge {
         return this.ask(key, { rpc: id, kind: 'cmd' }, 'Bash', { command: p.command ?? '', ...(p.cwd ? { cwd: p.cwd } : {}) }, { toolUseId: p.itemId, canAlways: true, description: p.reason ?? undefined })
       case 'item/fileChange/requestApproval':
         return this.ask(key, { rpc: id, kind: 'file' }, 'Edit', { file_path: p.grantRoot ?? '', ...(p.reason ? { description: p.reason } : {}) }, { toolUseId: p.itemId ? fileUseId(p.itemId, 0) : undefined, canAlways: true, description: p.reason ?? undefined })
+      // A url request (a sign-in to a ChatGPT app, for example) asks the user to open its page first.
       case 'mcpServer/elicitation/request':
-        return this.ask(key, { rpc: id, kind: 'elicit' }, `MCP ${p.serverName ?? ''}`.trim(), { description: p.message ?? '' }, { description: p.message ?? undefined })
+        return this.ask(key, { rpc: id, kind: 'elicit' }, `MCP ${p.serverName ?? ''}`.trim(), { description: p.message ?? '', ...(p.mode === 'url' && p.url ? { url: p.url } : {}) }, { description: p.message ?? undefined })
       default:
         return this.fail(id, `Codinger does not handle ${method}`)
     }

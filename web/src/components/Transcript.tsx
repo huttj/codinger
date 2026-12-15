@@ -24,6 +24,7 @@ import { MediaLine, SHOW_FILE } from './MediaLine.tsx'
 import { FileChip, WithPastes } from './Paste.tsx'
 import { openFile } from './FileBrowser.tsx'
 import { baseName } from './FileView.tsx'
+import { PROVIDER_NAMES } from '../../../shared/providers.ts'
 
 type PermEvent = Extract<Event, { t: 'permission' }>
 type Folded = {
@@ -1119,6 +1120,8 @@ function Diff({ path, del, add }: { path?: string; del: string; add: string }) {
 function PermissionCard({ sid, e, resolution }: { sid: string; e: PermEvent; resolution?: string }) {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  const provider = useStore().sessions.find((s) => s.id === sid)?.provider
+  const agent = provider ? PROVIDER_NAMES[provider].name : 'Claude'
   const decide = async (decision: 'allow' | 'always' | 'deny') => {
     setBusy(true)
     try { await api(`/api/sessions/${sid}/permission`, 'POST', { requestId: e.requestId, decision, message: reason }) } finally { setBusy(false) }
@@ -1138,13 +1141,16 @@ function PermissionCard({ sid, e, resolution }: { sid: string; e: PermEvent; res
       </div>
     )
   }
+  // A sign-in request (an MCP url elicitation) has a page to open; Allow tells the agent that the user signed in.
+  const url = typeof e.input?.url === 'string' && /^https?:\/\//.test(e.input.url) ? e.input.url as string : null
   return (
     <div className="perm">
-      <div className="perm-head">Claude wants to use <b>{e.toolName}</b>{e.description ? <>: {e.description}</> : null}</div>
-      {e.toolName === 'Bash' ? <Code code={detail ?? ''} lang="bash" /> : <pre>{detail}</pre>}
+      <div className="perm-head">{agent} wants to use <b>{e.toolName}</b>{e.description ? <>: {e.description}</> : null}</div>
+      {url ? <p className="perm-url"><a href={url} target="_blank" rel="noreferrer">Open the sign-in page</a>, sign in, then press I signed in.</p>
+        : e.toolName === 'Bash' ? <Code code={detail ?? ''} lang="bash" /> : <pre>{detail}</pre>}
       {e.toolName === 'Edit' && e.input?.old_string != null && <Diff path={e.input.file_path} del={e.input.old_string} add={e.input.new_string} />}
       <div className="perm-actions">
-        <button className="primary" disabled={busy} onClick={() => decide('allow')}>Allow</button>
+        <button className="primary" disabled={busy} onClick={() => decide('allow')}>{url ? 'I signed in' : 'Allow'}</button>
         {e.canAlways && <button disabled={busy} onClick={() => decide('always')}>Always allow</button>}
         <input placeholder="Reason" value={reason} onChange={(x) => setReason(x.target.value)} onKeyDown={(x) => { if (x.key === 'Enter') void decide('deny') }} />
         <button className="danger" disabled={busy} onClick={() => decide('deny')}>Deny</button>
