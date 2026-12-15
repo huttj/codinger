@@ -71,6 +71,7 @@ import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged,
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import { linkPreview } from './linkpreview.ts'
+import { xVideo, xVideoFile } from './xvideo.ts'
 import { extraPrefetchHosts, extrasInfo, setExtras } from './extras.ts'
 import { PREVIEW_MODES } from '../shared/linkpreview.ts'
 
@@ -1203,6 +1204,13 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'agent-logos' && method === 'DELETE' && !id) { removeLogos(); return send(res, 200, customLogos()) }
   // The preview card of a link (server/linkpreview.ts); null when it has none.
   if (a === 'link-preview' && method === 'GET' && !id) return send(res, 200, await linkPreview(url.searchParams.get('url') ?? '') ?? { preview: null, at: Date.now(), keep: 60_000 })
+  // The video file of a post on X, for a document's player (server/xvideo.ts); src null when it has none.
+  // The page gets only the address of this server's copy (x-video-file), not X's.
+  if (a === 'x-video' && method === 'GET' && !id) {
+    const post = url.searchParams.get('post') ?? '', v = await xVideo(post)
+    return send(res, 200, v ? { ...v, src: `/api/x-video-file?post=${post}`, poster: undefined } : { src: null })
+  }
+  if (a === 'x-video-file' && method === 'GET' && !id) return await xVideoFile(req, res, url.searchParams.get('post') ?? '')
   // The extras (server/extras.ts), for Settings; prefetch: the hosts whose cards the page gets in advance.
   if (a === 'extras' && method === 'GET' && !id) return send(res, 200, { extras: await extrasInfo(), prefetch: await extraPrefetchHosts() })
 

@@ -16,7 +16,7 @@ import { startAttention } from './attention.ts'
 import { artifactWindow, closeLinkedNew, initUrl, linkedNew, newTab, openSession } from './url.ts'
 import { NewSession } from './components/NewSession.tsx'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
-import { Lightbox } from './components/Lightbox.tsx'
+import { Lightbox, SHOT_SELECTOR, shotsAround } from './components/Lightbox.tsx'
 import { Palette } from './components/Palette.tsx'
 import { PhoneSetup } from './components/PhoneSetup.tsx'
 import { useCritterIcons } from './critterIcon.tsx'
@@ -90,7 +90,7 @@ function App() {
       {welcome && <AppearanceDialog welcome onClose={() => setWelcome(false)} />}
       {linkedNew && st.loaded && <NewSession cwd={linkedNew.cwd} title={linkedNew.title} prompt={linkedNew.prompt} onClose={closeLinkedNew} />}
       <Palette />
-      {st.lightbox && <Lightbox src={st.lightbox} onClose={() => { state.lightbox = null; changed() }} />}
+      {st.lightbox && <Lightbox items={st.lightbox.items} start={st.lightbox.start} onClose={() => { state.lightbox = null; changed() }} />}
       <ConfirmDialog />
       {/* Notices stack in the bottom left corner. */}
       <div className="toasts">
@@ -238,12 +238,13 @@ function SignIn() {
 }
 
 // Images in replies and sent messages are small; a click shows one full size. So it does
-// for an image an agent shows, in a message (not one in a link) or from show_file.
+// for an image an agent shows, in a message (not one in a link) or from show_file. The
+// viewer goes on to the other images of the session (Lightbox.tsx).
 document.addEventListener('click', (e) => {
-  const img = (e.target as Element | null)?.closest?.('img.ri-img, .user-part .md img, .note-card.sent .md img, .assistant-text img:not(a img), img.media-img') as HTMLImageElement | null
-  if (!img || img.classList.contains('loading')) return
+  const img = (e.target as Element | null)?.closest?.(SHOT_SELECTOR) as HTMLImageElement | null
+  if (!img || img.classList.contains('loading') || img.closest('.lightbox')) return
   e.preventDefault()
-  state.lightbox = img.src
+  state.lightbox = shotsAround(img)
   changed()
 })
 // A link to another session in a message (util.ts) shows it: the id is on the machine of the

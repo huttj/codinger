@@ -85,7 +85,7 @@ type State = {
   platform: string
   home: string
   auth: AuthState
-  lightbox: string | null     // an image shown full size
+  lightbox: { items: { src: string; el?: HTMLImageElement | null }[]; start: number } | null  // images shown full size, from the one at start
   showSteps: boolean          // keep Claude's in-between messages out of the activity rows
   touchPick: boolean          // on a touch screen with the keyboard up, a held finger picks message text (Transcript.tsx)
   money: 'usd' | 'eff' | 'tokens' | 'pct' | 'week'   // how costs show: dollars at API prices, at your effective rate, tokens, or a share of the 5-hour or weekly limit (web/src/cache.ts)

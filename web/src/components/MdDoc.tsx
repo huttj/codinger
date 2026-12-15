@@ -11,6 +11,7 @@ import DOMPurify from 'dompurify'
 import { marked } from '../util.ts'
 import { FileNotes } from './FileNotes.tsx'
 import { ChevronIcon, HideLeftIcon, ListIcon } from './Icons.tsx'
+import { machineOf, urlOf } from '../store.ts'
 import { Splitter, useWidth } from './Splitter.tsx'
 
 // A path that a document names: a full one (/…, ~/…, C:\…) as it is, else from the document's folder.
@@ -113,30 +114,51 @@ const foldedOf = new Map<string, Set<string>>(), shutOf = new Map<string, Set<st
 const FOLD = '<svg class="icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5"/></svg>'
 
 // A linked thumbnail of a video (a YouTube, Vimeo or X address): the player that a click loads in its
-// place. Nothing loads from those sites before the click. vertical: a YouTube Short.
+// place. Nothing loads from those sites before the click. vertical: a YouTube Short. post: the id of a
+// post on X, whose video file the server finds (server/xvideo.ts), so that no script of X loads.
 const PLAY = '<span class="fb-play" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>'
-function playerOf(href: string): { src: string; vertical?: boolean; tweet?: boolean } | null {
+const OUT = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
+function playerOf(href: string): { src: string; vertical?: boolean } | { post: string } | null {
   let u: URL
   try { u = new URL(href) } catch { return null }
   const host = u.hostname.replace(/^(www|m|mobile)\./, '')
   const tweet = (host === 'x.com' || host === 'twitter.com') && /^\/[^/]+\/status\/(\d+)/.exec(u.pathname)?.[1]
-  if (tweet) {
-    const root = document.documentElement.dataset.theme
-    const dark = root ? root === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
-    return { src: `https://platform.twitter.com/embed/Tweet.html?id=${tweet}&dnt=true&theme=${dark ? 'dark' : 'light'}`, tweet: true }
-  }
+  if (tweet) return { post: tweet }
   const embed = embedOf(href)
   return embed ? { src: `${embed}?autoplay=1`, vertical: /\/shorts\//.test(u.pathname) } : null
 }
-// An X post in a frame says its height in a message; its frame takes that height.
-addEventListener('message', (e) => {
-  if (e.origin !== 'https://platform.twitter.com') return
-  let d: any = e.data
-  try { if (typeof d === 'string') d = JSON.parse(d) } catch { return }
-  const p = d?.['twttr.embed']
-  if (p?.method !== 'twttr.private.resize' || !p.params?.[0]?.height) return
-  for (const f of document.querySelectorAll<HTMLIFrameElement>('iframe.fb-player.tweet')) if (f.contentWindow === e.source) f.style.height = `${Math.ceil(p.params[0].height)}px`
-})
+// The video of a post on X in place of its link: the file plays in a <video>, with a link to the post
+// under it. With no video file (a post that is gone, or a network error), the link comes back with a note.
+async function xPlayer(a: HTMLAnchorElement, post: string, machine: string) {
+  const img = a.querySelector('img')
+  const box = document.createElement('div')
+  box.className = 'fb-xvideo'
+  const v = document.createElement('video')
+  v.className = 'fb-player'
+  v.controls = true
+  v.playsInline = true
+  if (img?.src) v.poster = img.src
+  if (img?.naturalWidth && img.naturalHeight) { v.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`; v.classList.toggle('vertical', img.naturalHeight > img.naturalWidth) }
+  const link = document.createElement('a')
+  link.className = 'fb-xlink'
+  link.href = a.href
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.innerHTML = `View on X ${OUT}`
+  box.append(v, link)
+  a.replaceWith(box)
+  const r = await fetch(urlOf(`/api/x-video?post=${post}`, machine)).then((x) => x.json() as Promise<{ src: string | null; width?: number; height?: number }>).catch(() => null)
+  if (!r?.src) {
+    box.replaceWith(a)
+    a.insertAdjacentHTML('afterend', '<span class="fb-video-none">No video file for this post. The link opens it on X.</span>')
+    a.classList.remove('fb-video')
+    a.querySelector('.fb-play')?.remove()
+    return
+  }
+  if (r.width && r.height) { v.style.aspectRatio = `${r.width} / ${r.height}`; v.classList.toggle('vertical', r.height > r.width) }
+  v.src = urlOf(r.src, machine)
+  void v.play().catch(() => { /* the controls start it */ })
+}
 
 // GitHub's names for headings: lower case, no punctuation, a hyphen for each space; a second one gets -1.
 // The element's id has md- before it, so it is not the id of something else on the page.
@@ -414,8 +436,9 @@ export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink 
       const p = playerOf(a.href)
       if (!p) return
       e.preventDefault()
+      if ('post' in p) { void xPlayer(a, p.post, machineOf(sid)); return }
       const f = document.createElement('iframe')
-      f.className = `fb-player${p.vertical ? ' vertical' : ''}${p.tweet ? ' tweet' : ''}`
+      f.className = `fb-player${p.vertical ? ' vertical' : ''}`
       f.src = p.src
       f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
       f.allowFullscreen = true
@@ -424,7 +447,7 @@ export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink 
     }
     root.addEventListener('click', click)
     return () => root.removeEventListener('click', click)
-  }, [])
+  }, [sid])
   // Each item of a list and each row of a table knows its lines, for comments and reactions on it alone.
   useLayoutEffect(() => {
     const set = (x: HTMLElement, a: number, b: number) => { x.dataset.line = String(a); x.dataset.end = String(b) }
