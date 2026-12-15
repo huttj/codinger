@@ -1,5 +1,5 @@
 // A markdown file in the Files tab (FileView.tsx), shown as a document: a column that is easy to
-// read, its front matter as a small table, and an outline of its headings at the side when there is
+// read, its front matter as a small table, and an outline of its headings at the left when there is
 // room. Comments and reactions on it work as in the chat (FileNotes.tsx): a draft of the session, with
 // the passage as its quote, that goes to the agent with your next message, with the file's lines of
 // the passage. Each top-level block of the file renders on its own, so each knows its lines.
@@ -9,6 +9,8 @@ import { lexer, type Token } from 'marked'
 import DOMPurify from 'dompurify'
 import { marked } from '../util.ts'
 import { FileNotes } from './FileNotes.tsx'
+import { ChevronIcon, HideLeftIcon, ListIcon } from './Icons.tsx'
+import { Splitter, useWidth } from './Splitter.tsx'
 
 // A path that a document names: a full one (/…, ~/…, C:\…) as it is, else from the document's folder.
 export function inDir(dir: string, p: string): string {
@@ -101,8 +103,13 @@ export function renderDoc(md: string, src: (p: string) => string): string {
 
 // items: the lines of each item of a list, which the gutter takes one by one. table: a markdown table,
 // with a row on each line. raw: it has HTML of its own. mermaid: the text of a ```mermaid block.
-type Block = { line: number; end: number; html: string; items?: [number, number][]; table?: true; raw?: true; mermaid?: string }
+type Block = { line: number; end: number; html: string; items?: [number, number][]; table?: true; raw?: true; mermaid?: string; head?: string }
 type Heading = { depth: number; text: string; id: string }
+// The outline shows or hides for all documents. The folded sections of each document, in the outline
+// and in the text, stay while the page is open.
+const OUTLINE = 'codinger:md-outline'
+const foldedOf = new Map<string, Set<string>>(), shutOf = new Map<string, Set<string>>()
+const FOLD = '<svg class="icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5"/></svg>'
 
 // GitHub's names for headings: lower case, no punctuation, a hyphen for each space; a second one gets -1.
 // The element's id has md- before it, so it is not the id of something else on the page.
@@ -181,13 +188,14 @@ function parse(src: string, img: (p: string) => string): { front: [string, strin
       headings.push({ depth: t.depth, text: name, id })
     }
     const lastOf = (from: number, raw: string) => from + Math.max(0, raw.split('\n').length - 1 - (raw.endsWith('\n') ? 1 : 0))
+    const head = part.length === 1 && t.type === 'heading' ? headings[headings.length - 1].id : undefined
     let items: [number, number][] | undefined
     if (part.length === 1 && t.type === 'list') {
       let l = start
       items = t.items.map((it: { raw: string }) => { const a = l; l += it.raw.split('\n').length - 1; return [a, lastOf(a, it.raw)] as [number, number] })
     }
     blocks.push({
-      line: start, end: lastOf(start, all), html, ...(items ? { items } : {}),
+      line: start, end: lastOf(start, all), html, ...(items ? { items } : {}), ...(head ? { head } : {}),
       ...(part.length === 1 && t.type === 'table' ? { table: true } : {}), ...(part.some(hasHtml) ? { raw: true } : {}),
       ...(part.length === 1 && t.type === 'code' && /^mermaid\b/i.test(t.lang ?? '') ? { mermaid: t.text } : {}),
     })
@@ -378,25 +386,98 @@ export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink 
   }, [blocks])
 
   // The text and its outline (main) never move for the comment cards (FileNotes.tsx): they go at the
-  // right of both when there is room, and float over the text when not.
+  // right of the text when there is room, and float over the text when not.
   const wrap = useRef<HTMLDivElement>(null), main = useRef<HTMLDivElement>(null)
   const blockEls = (a: number, b: number) => [...el.current?.querySelectorAll<HTMLElement>('.fb-blk') ?? []]
     .filter((x) => Number(x.dataset.end) >= a && Number(x.dataset.line) <= b)
 
+  // The outline: the heading you read now is the last one above the top of the view.
+  const outline = headings.filter((h) => h.depth <= 3)
+  const top = Math.min(...outline.map((h) => h.depth))
+  // The sections that fold in the outline: those of the top level, or of the level under a single title.
+  const lead = outline.filter((h) => h.depth === top).length === 1 && outline.some((h) => h.depth > top)
+    ? Math.min(...outline.filter((h) => h.depth > top).map((h) => h.depth)) : top
+  const parentOf = new Map<string, string>()
+  const hasKids = new Set<string>()
+  for (let i = 0, cur: string | null = null; i < outline.length; i++) {
+    const h = outline[i]
+    if (h.depth <= lead) cur = h.depth === lead ? h.id : null
+    else if (cur) { parentOf.set(h.id, cur); hasKids.add(cur) }
+  }
+  const [folded, setFolded] = useState<Set<string>>(() => new Set(foldedOf.get(path)))
+  useEffect(() => { setFolded(new Set(foldedOf.get(path))) }, [path])
+  const fold = (id: string) => setFolded((o) => {
+    const n = new Set(o)
+    if (!n.delete(id)) n.add(id)
+    foldedOf.set(path, n)
+    return n
+  })
+  const allFolded = hasKids.size > 0 && [...hasKids].every((id) => folded.has(id))
+  const foldAll = () => { const n = new Set(allFolded ? [] : hasKids); foldedOf.set(path, n); setFolded(n) }
+  // The sections folded in the text: the blocks after the heading, up to the next heading of its level or above.
+  const [shut, setShut] = useState<Set<string>>(() => new Set(shutOf.get(path)))
+  useEffect(() => { setShut(new Set(shutOf.get(path))) }, [path])
+  const setShutTo = (f: (o: Set<string>) => Set<string>) => setShut((o) => { const n = f(o); shutOf.set(path, n); return n })
+  const depthOf = new Map(outline.map((h) => [h.id, h.depth]))
+  const sectionOf: (string | null)[] = []
+  for (let i = 0, cur: string | null = null; i < blocks.length; i++) {
+    const d = blocks[i].head ? depthOf.get(blocks[i].head!) ?? 9 : 9
+    if (d <= lead) { sectionOf.push(null); cur = d === lead && outline.length >= 2 ? blocks[i].head! : null } else sectionOf.push(cur)
+  }
+  const sections = new Set(sectionOf.filter((x): x is string => !!x))
+  // The folded section that holds the line a link shows: it opens first.
+  const lineAt = line ? blocks.findIndex((x) => x.end >= line && x.line <= line) : -1
+  const lineShut = lineAt >= 0 && sectionOf[lineAt] && shut.has(sectionOf[lineAt]!) ? sectionOf[lineAt] : null
   // A link to a line (from a sent comment, or a path with :line) shows its block.
   useLayoutEffect(() => {
     if (!line) return
     const b = blockEls(line, line)[0]
     if (!b) return
+    if (lineShut) { open(lineShut); return }
     b.scrollIntoView({ block: 'center' })
     b.classList.remove('flash')
     void b.offsetWidth
     b.classList.add('flash')
-  }, [line, at, blocks])
-
-  // The outline: the heading you read now is the last one above the top of the view.
-  const outline = headings.filter((h) => h.depth <= 3)
-  const top = Math.min(...outline.map((h) => h.depth))
+  }, [line, at, blocks, lineShut])
+  const open = (id: string | null | undefined) => { if (id && shut.has(id)) setShutTo((o) => { const n = new Set(o); n.delete(id); return n }) }
+  // Each section's heading gets a button that folds it (the heading's HTML comes from the file, so the button goes in after it renders).
+  useLayoutEffect(() => {
+    el.current?.querySelectorAll<HTMLElement>('.fb-blk').forEach((b, i) => {
+      const id = blocks[i]?.head
+      const h = b.firstElementChild
+      let btn = h?.querySelector<HTMLButtonElement>(':scope > .fb-fold') ?? null
+      if (!h || !id || !sections.has(id)) { btn?.remove(); return }
+      if (!btn) {
+        btn = document.createElement('button')
+        btn.className = 'fb-fold'
+        btn.innerHTML = FOLD
+        btn.dataset.pid = 'md-fold-section'
+        h.append(btn)
+      }
+      btn.dataset.fold = id
+      btn.classList.toggle('open', !shut.has(id))
+      btn.setAttribute('aria-expanded', String(!shut.has(id)))
+      btn.setAttribute('aria-label', shut.has(id) ? 'Open the section' : 'Fold the section')
+    })
+  })
+  useEffect(() => {
+    const root = el.current
+    if (!root) return
+    const click = (e: MouseEvent) => {
+      const id = (e.target as Element).closest<HTMLElement>('.fb-fold')?.dataset.fold
+      if (!id) return
+      e.preventDefault()
+      setShutTo((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n })
+    }
+    root.addEventListener('click', click)
+    return () => root.removeEventListener('click', click)
+  }, [path])
+  const shutAll = sections.size > 0 && [...sections].every((id) => shut.has(id))
+  const [shown, setShown] = useState(() => localStorage.getItem(OUTLINE) !== '0')
+  // The outline's width: a drag on its left edge changes it, for all documents; at most half the pane.
+  const [navW, setNavW] = useWidth('md-outline', 300)
+  const maxW = Math.max(240, (wrap.current?.clientWidth ?? 1200) / 2)
+  const show = (on: boolean) => { localStorage.setItem(OUTLINE, on ? '1' : '0'); setShown(on) }
   const [here, setHere] = useState<string | null>(null)
   const headingEl = (id: string) => el.current?.querySelector<HTMLElement>(`[id="${CSS.escape(`md-${id}`)}"]`)
   useEffect(() => {
@@ -405,17 +486,98 @@ export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink 
     const look = () => {
       const y = scroller.getBoundingClientRect().top + 24
       let cur: string | null = null
-      for (const h of outline) { const e = headingEl(h.id); if (e && e.getBoundingClientRect().top <= y) cur = h.id }
+      for (const h of outline) { const e = headingEl(h.id); if (e && e.getClientRects().length && e.getBoundingClientRect().top <= y) cur = h.id }
       setHere(cur ?? outline[0].id)
     }
     look()
     scroller.addEventListener('scroll', look, { passive: true })
     return () => scroller.removeEventListener('scroll', look)
-  }, [blocks])
+  }, [blocks, shut])
+  // The heading you read now in the outline: its section's heading when the section is folded.
+  const mark = here && parentOf.has(here) && folded.has(parentOf.get(here)!) ? parentOf.get(here)! : here
+  // A heading from the outline: images above it can load while the text scrolls and move it down, so
+  // at the end of the scroll it scrolls again, until it is at the top.
+  const goTo = (id: string) => {
+    const i = blocks.findIndex((b) => b.head === id)
+    const sec = sectionOf[i]
+    const scroller = el.current?.closest<HTMLElement>('.fb-content')
+    const go = (tries: number, smooth: boolean) => {
+      const h = headingEl(id)
+      if (!h || !scroller) return
+      h.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' })
+      if (!tries) return
+      const t0 = Date.now()
+      const end = () => {
+        if (Date.now() - t0 > 2500) return
+        const off = h.getBoundingClientRect().top - scroller.getBoundingClientRect().top - parseFloat(getComputedStyle(h).scrollMarginTop || '0')
+        if (Math.abs(off) > 2) go(tries - 1, false)
+      }
+      if (smooth) scroller.addEventListener('scrollend', end, { once: true })
+      else requestAnimationFrame(() => requestAnimationFrame(end))
+    }
+    if (sec && shut.has(sec)) { open(sec); requestAnimationFrame(() => go(3, false)) }
+    else go(3, true)
+  }
+  const nav = useRef<HTMLElement>(null)
+  // The outline is as tall as what shows of the pane, less its top and bottom gaps.
+  useLayoutEffect(() => {
+    const scroller = el.current?.closest<HTMLElement>('.fb-content'), n = nav.current
+    if (!scroller || !n) return
+    const fit = () => { n.style.maxHeight = `${Math.max(120, scroller.clientHeight - 40)}px` }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(scroller)
+    return () => ro.disconnect()
+  }, [shown, outline.length >= 2])
+  useEffect(() => {
+    // Not scrollIntoView: it would stop a smooth scroll of the text.
+    const n = nav.current, a = mark && n?.querySelector<HTMLElement>(`[data-id="${CSS.escape(mark)}"]`)
+    if (!n || !a) return
+    const r = a.getBoundingClientRect(), b = n.getBoundingClientRect()
+    if (r.top < b.top) n.scrollTop -= b.top - r.top + 8
+    else if (r.bottom > b.bottom) n.scrollTop += r.bottom - b.bottom + 8
+  }, [mark])
 
   return (
     <div ref={wrap} className="fb-doc-wrap">
       <div ref={main} className="fb-doc-main">
+      {outline.length >= 2 && (shown ? (
+        <>
+        <Splitter width={Math.min(navW, maxW)} setWidth={setNavW} min={180} max={maxW} initial={300} reverse onClick={() => show(false)} tip="Drag to resize · click to hide" />
+        <nav ref={nav} className="fb-outline" data-pid="md-outline" aria-label="Outline" style={{ width: Math.min(navW, maxW) }}>
+          <div className="fb-outline-head">
+            <span>Contents</span>
+            {hasKids.size > 0 && (
+              <button className="fb-outline-all" data-pid="md-outline-fold-all" onClick={foldAll}>{allFolded ? 'Open all' : 'Fold all'}</button>
+            )}
+            {sections.size > 0 && (
+              <button className="fb-outline-all" data-pid="md-text-fold-all" onClick={() => setShutTo(() => new Set(shutAll ? [] : sections))}>{shutAll ? 'Open text' : 'Fold text'}</button>
+            )}
+            <button className="icon-btn" data-pid="md-outline-hide" aria-label="Hide the contents" onClick={() => show(false)}><HideLeftIcon size={14} /></button>
+          </div>
+          {outline.map((h) => {
+            const p = parentOf.get(h.id)
+            if (p && folded.has(p)) return null
+            const kids = hasKids.has(h.id)
+            return (
+              <div key={h.id} className="fb-outline-row">
+                {kids
+                  ? <button className={`fb-outline-fold${folded.has(h.id) ? '' : ' open'}`} aria-label={folded.has(h.id) ? 'Open the section' : 'Fold the section'}
+                      aria-expanded={!folded.has(h.id)} style={{ left: (h.depth - top) * 12 }} onClick={() => fold(h.id)}><ChevronIcon size={12} /></button>
+                  : null}
+                <a href={`#${h.id}`} data-id={h.id} className={`${mark === h.id ? 'on' : ''}${h.depth === lead && hasKids.size ? ' sec' : ''}`}
+                  style={{ paddingLeft: 22 + (h.depth - top) * 12 }}
+                  onClick={(e) => { e.preventDefault(); goTo(h.id) }}>{h.text}</a>
+              </div>
+            )
+          })}
+        </nav>
+        </>
+      ) : (
+        <div className="fb-outline-closed">
+          <button className="icon-btn" data-pid="md-outline-show" aria-label="Show the contents" onClick={() => show(true)}><ListIcon size={15} /></button>
+        </div>
+      ))}
       <article ref={el} className="md fb-doc" data-pid="md-doc">
         {front && front.length > 0 && (
           <dl className="fb-front" data-pid="md-front-matter">
@@ -424,21 +586,13 @@ export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink 
         )}
         {blocks.map((b, i) => (
           <Fragment key={`${i}:${b.line}`}>
-            <div className={b.raw ? 'fb-blk fb-raw' : 'fb-blk'} data-line={b.line} data-end={b.end} dangerouslySetInnerHTML={{ __html: b.html }} />
+            <div className={`fb-blk${b.raw ? ' fb-raw' : ''}${sectionOf[i] && shut.has(sectionOf[i]!) ? ' shut' : ''}`} data-line={b.line} data-end={b.end} dangerouslySetInnerHTML={{ __html: b.html }} />
           </Fragment>
         ))}
         {!blocks.length && !front?.length && <p className="muted">This file is empty.</p>}
       </article>
-      {outline.length >= 2 && (
-        <nav className="fb-outline" data-pid="md-outline" aria-label="Outline">
-          {outline.map((h) => (
-            <a key={h.id} href={`#${h.id}`} className={here === h.id ? 'on' : ''} style={{ paddingLeft: 8 + (h.depth - top) * 12 }}
-              onClick={(e) => { e.preventDefault(); headingEl(h.id)?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }}>{h.text}</a>
-          ))}
-        </nav>
-      )}
       </div>
-      <FileNotes sid={sid} path={path} rel={rel} group={group} root={el} box={wrap} column={main} unit=".fb-blk" gutter deps={blocks} />
+      <FileNotes sid={sid} path={path} rel={rel} group={group} root={el} box={wrap} column={el} unit=".fb-blk" gutter deps={blocks} />
     </div>
   )
 }

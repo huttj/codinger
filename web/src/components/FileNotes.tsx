@@ -171,8 +171,9 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
     const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5
     return { el, line: Number(el.dataset.line), end: Number(el.dataset.end), ...(el.dataset.old ? { old: true } : {}), top: b.top - d.top + parseFloat(cs.paddingTop || '0') + lh / 2 }
   }
-  // A list is not one passage: each of its items is; nor is a table: each of its rows is.
-  const targets = () => [...doc.current?.querySelectorAll<HTMLElement>('[data-line]') ?? []].filter((x) => !x.querySelector('[data-line]'))
+  // A list is not one passage: each of its items is; nor is a table: each of its rows is. A passage in a
+  // folded section of a document (MdDoc.tsx) has no box, and no gutter.
+  const targets = () => [...doc.current?.querySelectorAll<HTMLElement>('[data-line]') ?? []].filter((x) => !x.querySelector('[data-line]') && x.getClientRects().length > 0)
 
   // Where each passage with reactions is, again after each change of the layout.
   const key = (line: number, end: number, old?: boolean) => `${old ? 'o' : ''}${line}-${end}`

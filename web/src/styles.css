@@ -572,7 +572,7 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .fb-md { font-size: calc(13.5px * var(--fs, 1)); }
 .fb-md img { max-width: 100%; }
 /* A markdown file as a document (MdDoc.tsx): a column that is easy to read, the gutter of reactions at
-   its left, and the outline of its headings at the right when there is room. */
+   its left, and the outline of its headings at the left of both when there is room. */
 .fb-doc-wrap { position: relative; display: flex; justify-content: center; gap: 28px; padding: 20px 8px 48px 44px; }
 .fb-doc-main { display: flex; gap: 28px; flex: 0 1 auto; min-width: 0; }
 .md.fb-doc { position: relative; flex: 0 1 46rem; min-width: 0; font-size: calc(15px * var(--fs, 1)); line-height: 1.68; color: var(--text); }
@@ -596,6 +596,14 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .md.fb-doc img { max-width: 100%; border-radius: 6px; }
 /* A block with HTML of its own (MdDoc.tsx), and a markdown part of the changes view: what it positions (fixed or absolute) stays in its box,
    and nothing in it paints outside the box, so it cannot cover Codinger's own controls. */
+/* An image at its own size, at most the column's width and half the window's height. */
+.md.fb-doc .fb-blk img { width: auto; height: auto; max-height: 50vh; object-fit: contain; }
+/* A folded section of the document (MdDoc.tsx): its heading stays, with a button that opens it again. */
+.md.fb-doc .fb-blk.shut { display: none; }
+.md.fb-doc .fb-fold { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; width: 24px; height: 24px; margin: -4px 0 -2px 6px; padding: 0; border: none; border-radius: 5px; background: none; color: var(--muted); }
+.md.fb-doc .fb-fold:hover { color: var(--text); background: var(--card); }
+.md.fb-doc .fb-fold .icon { transition: transform .12s; }
+.md.fb-doc .fb-fold.open .icon { transform: rotate(90deg); }
 .md.fb-doc .fb-blk.fb-raw, .md.fb-md { contain: paint; }
 .md.fb-doc details > summary { cursor: pointer; }
 .md.fb-doc kbd { font: .85em var(--mono); padding: .1em .4em; border-radius: 4px; border: 1px solid var(--line); background: var(--card); }
@@ -619,11 +627,32 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .fb-code.notes { position: relative; padding-left: 28px; }
 /* Room at the left for the gutter of reactions (FileNotes.tsx). */
 .fb-mdiff { position: relative; padding-left: 34px; }
-.fb-outline { display: none; flex: none; width: 180px; align-self: flex-start; position: sticky; top: 20px; max-height: calc(100vh - 140px); overflow-y: auto; font-size: calc(12.5px * var(--fs, 1)); line-height: 1.35; }
+/* The outline just at the left of the text, both centred; its width is set by a drag on the splitter at its left
+   (MdDoc.tsx). The space between the outline and the text holds the gutter of reactions. */
+.fb-doc-main:has(> .fb-outline-closed) { gap: 48px; }
+.fb-doc-main:has(> .fb-outline) { gap: 0; }
+.fb-doc-main > .splitter { display: none; align-self: stretch; margin: 0 4px 0 0; }
+.fb-doc-main > .fb-outline { margin-right: 44px; }
+.fb-outline, .fb-outline-closed { display: none; flex: none; align-self: flex-start; position: sticky; top: 20px; }
+.fb-outline { overflow-y: auto; font-size: calc(12.5px * var(--fs, 1)); line-height: 1.35; }
+.fb-outline-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 0 0 6px 8px; background: var(--bg); color: var(--muted); font-size: .92em; font-weight: 600; }
+.fb-outline-head > span { flex: 1; }
+.fb-outline-all { border: none; background: none; padding: 2px 6px; border-radius: 5px; color: var(--muted); font: inherit; font-weight: 400; }
+.fb-outline-all:hover { color: var(--text); background: var(--card); }
+.fb-outline-row { position: relative; }
 .fb-outline a { display: block; padding: 3px 8px; border-radius: 5px; color: var(--muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb-outline a:hover { color: var(--text); background: var(--card); }
 .fb-outline a.on { color: var(--text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-@container (min-width: 940px) { .fb-outline { display: block; } }
+.fb-outline a.sec { color: var(--text); font-weight: 550; }
+.fb-outline-row + .fb-outline-row:has(> a.sec) { margin-top: 4px; }
+.fb-outline-fold { position: absolute; top: 0; bottom: 0; z-index: 1; width: 22px; display: flex; align-items: center; justify-content: center; border: none; background: none; padding: 0; color: var(--muted); border-radius: 5px; }
+.fb-outline-fold:hover { color: var(--text); }
+.fb-outline-fold .icon { transition: transform .12s; }
+.fb-outline-fold.open .icon { transform: rotate(90deg); }
+@container (min-width: 940px) {
+  .fb-outline, .fb-outline-closed, .fb-doc-main > .splitter { display: block; }
+}
+.fb-outline-fold:focus:not(:focus-visible), .md.fb-doc .fb-fold:focus:not(:focus-visible) { outline: none; }
 .fb-content:has(> .fb-doc-wrap) { padding: 0; background: var(--bg); }
 .sent-line.doc .sent-react { margin-right: 4px; }
 /* The changes of a markdown file, rendered (FileView.tsx MarkdownChanges): removed runs red, added runs green. */
