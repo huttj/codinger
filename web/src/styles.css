@@ -601,6 +601,13 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 /* A folded section of the document (MdDoc.tsx): its heading stays, with a button that opens it again. */
 .md.fb-doc .fb-blk.shut { display: none; }
 .md.fb-doc .fb-fold { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; width: 24px; height: 24px; margin: -4px 0 -2px 6px; padding: 0; border: none; border-radius: 5px; background: none; color: var(--muted); }
+.md.fb-doc a.fb-video { position: relative; display: inline-block; max-width: 100%; vertical-align: top; line-height: 0; }
+.md.fb-doc a.fb-video .fb-play { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; padding-left: 3px; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff; transition: background .12s, scale .12s; }
+.md.fb-doc a.fb-video:hover .fb-play { background: rgba(0, 0, 0, .8); scale: 1.06; }
+/* The player that a click on a video's thumbnail loads (MdDoc.tsx). */
+.md.fb-doc .fb-player { display: block; width: 100%; max-width: 640px; aspect-ratio: 16 / 9; border: none; border-radius: 6px; background: #000; }
+.md.fb-doc .fb-player.vertical { width: auto; height: min(80vh, 640px); aspect-ratio: 9 / 16; }
+.md.fb-doc .fb-player.tweet { max-width: 550px; aspect-ratio: auto; height: 600px; background: none; }
 .md.fb-doc .fb-fold:hover { color: var(--text); background: var(--card); }
 .md.fb-doc .fb-fold .icon { transition: transform .12s; }
 .md.fb-doc .fb-fold.open .icon { transform: rotate(90deg); }
@@ -637,6 +644,7 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .fb-outline { overflow-y: auto; font-size: calc(12.5px * var(--fs, 1)); line-height: 1.35; }
 .fb-outline-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 0 0 6px 8px; background: var(--bg); color: var(--muted); font-size: .92em; font-weight: 600; }
 .fb-outline-head > span { flex: 1; }
+.fb-outline-title { font-size: .85em; font-weight: 400; text-transform: uppercase; letter-spacing: .07em; opacity: .75; }
 .fb-outline-all { border: none; background: none; padding: 2px 6px; border-radius: 5px; color: var(--muted); font: inherit; font-weight: 400; }
 .fb-outline-all:hover { color: var(--text); background: var(--card); }
 .fb-outline-row { position: relative; }

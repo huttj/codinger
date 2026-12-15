@@ -6,6 +6,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { lexer, type Token } from 'marked'
+import { embedOf } from '../../../shared/media.ts'
 import DOMPurify from 'dompurify'
 import { marked } from '../util.ts'
 import { FileNotes } from './FileNotes.tsx'
@@ -110,6 +111,32 @@ type Heading = { depth: number; text: string; id: string }
 const OUTLINE = 'codinger:md-outline'
 const foldedOf = new Map<string, Set<string>>(), shutOf = new Map<string, Set<string>>()
 const FOLD = '<svg class="icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5"/></svg>'
+
+// A linked thumbnail of a video (a YouTube, Vimeo or X address): the player that a click loads in its
+// place. Nothing loads from those sites before the click. vertical: a YouTube Short.
+const PLAY = '<span class="fb-play" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>'
+function playerOf(href: string): { src: string; vertical?: boolean; tweet?: boolean } | null {
+  let u: URL
+  try { u = new URL(href) } catch { return null }
+  const host = u.hostname.replace(/^(www|m|mobile)\./, '')
+  const tweet = (host === 'x.com' || host === 'twitter.com') && /^\/[^/]+\/status\/(\d+)/.exec(u.pathname)?.[1]
+  if (tweet) {
+    const root = document.documentElement.dataset.theme
+    const dark = root ? root === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+    return { src: `https://platform.twitter.com/embed/Tweet.html?id=${tweet}&dnt=true&theme=${dark ? 'dark' : 'light'}`, tweet: true }
+  }
+  const embed = embedOf(href)
+  return embed ? { src: `${embed}?autoplay=1`, vertical: /\/shorts\//.test(u.pathname) } : null
+}
+// An X post in a frame says its height in a message; its frame takes that height.
+addEventListener('message', (e) => {
+  if (e.origin !== 'https://platform.twitter.com') return
+  let d: any = e.data
+  try { if (typeof d === 'string') d = JSON.parse(d) } catch { return }
+  const p = d?.['twttr.embed']
+  if (p?.method !== 'twttr.private.resize' || !p.params?.[0]?.height) return
+  for (const f of document.querySelectorAll<HTMLIFrameElement>('iframe.fb-player.tweet')) if (f.contentWindow === e.source) f.style.height = `${Math.ceil(p.params[0].height)}px`
+})
 
 // GitHub's names for headings: lower case, no punctuation, a hyphen for each space; a second one gets -1.
 // The element's id has md- before it, so it is not the id of something else on the page.
@@ -369,6 +396,35 @@ export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink 
   useEffect(() => {
     el.current?.querySelectorAll<HTMLElement>('.fb-blk').forEach((b, i) => { const src = blocks[i]?.mermaid; if (src) void showDiagram(b, src) })
   }, [blocks])
+  // Linked thumbnails of videos get a play button; a click puts the player in place of the link.
+  useLayoutEffect(() => {
+    for (const a of el.current?.querySelectorAll<HTMLAnchorElement>('.fb-blk a[href]:not(.fb-video)') ?? []) {
+      if (a.children.length !== 1 || a.firstElementChild?.tagName !== 'IMG' || !playerOf(a.href)) continue
+      a.classList.add('fb-video')
+      a.insertAdjacentHTML('beforeend', PLAY)
+    }
+  }, [blocks])
+  useEffect(() => {
+    const root = el.current
+    if (!root) return
+    const click = (e: MouseEvent) => {
+      const a = (e.target as Element).closest?.<HTMLAnchorElement>('a.fb-video')
+      // Cmd+click or Ctrl+click opens the post in a new tab, as a link does.
+      if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return
+      const p = playerOf(a.href)
+      if (!p) return
+      e.preventDefault()
+      const f = document.createElement('iframe')
+      f.className = `fb-player${p.vertical ? ' vertical' : ''}${p.tweet ? ' tweet' : ''}`
+      f.src = p.src
+      f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
+      f.allowFullscreen = true
+      f.setAttribute('aria-label', a.querySelector('img')?.alt || 'Video')
+      a.replaceWith(f)
+    }
+    root.addEventListener('click', click)
+    return () => root.removeEventListener('click', click)
+  }, [])
   // Each item of a list and each row of a table knows its lines, for comments and reactions on it alone.
   useLayoutEffect(() => {
     const set = (x: HTMLElement, a: number, b: number) => { x.dataset.line = String(a); x.dataset.end = String(b) }
@@ -546,7 +602,7 @@ export function MdDoc({ sid, path, rel, group, text, line, at, url, dir, onLink 
         <Splitter width={Math.min(navW, maxW)} setWidth={setNavW} min={180} max={maxW} initial={300} reverse onClick={() => show(false)} tip="Drag to resize · click to hide" />
         <nav ref={nav} className="fb-outline" data-pid="md-outline" aria-label="Outline" style={{ width: Math.min(navW, maxW) }}>
           <div className="fb-outline-head">
-            <span>Contents</span>
+            <span className="fb-outline-title">Contents</span>
             {hasKids.size > 0 && (
               <button className="fb-outline-all" data-pid="md-outline-fold-all" onClick={foldAll}>{allFolded ? 'Open all' : 'Fold all'}</button>
             )}
