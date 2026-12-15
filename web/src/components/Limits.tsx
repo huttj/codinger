@@ -268,7 +268,7 @@ function Face({ u, plans, show, c, cap }: { u: Usage; plans: Plan[]; show: Show;
   const many = plans.length > 1
   // A 5-hour share close to its limit shows next to the other choices.
   const hot = show.kind === 'pct' && show.span === 'five' ? undefined : plans.filter((p) => (p.five ?? 0) >= 0.8).sort((a, b) => b.five! - a.five!)[0]
-  const hotPart = hot && <><span className="usage-dot">·</span><span className={level(hot.five!)}>5h {pct(hot.five!)}{many ? ` ${PROVIDER_NAMES[hot.id].name}` : ''}</span></>
+  const hotPart = hot && <><span className="usage-dot">·</span><span className={`usage-each ${level(hot.five!)}`}>{many && <AgentLogo id={hot.id} size={10} />}5h {pct(hot.five!)}</span></>
   const rows = measure(show, plans, u, c)
   if (show.kind === 'pct' && show.span === 'week' && !show.each) {
     const r = rollUp(plans.map((p) => ({ id: p.id, share: shareOf(p), usd: p.usd })))!
