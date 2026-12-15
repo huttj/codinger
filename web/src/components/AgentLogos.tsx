@@ -96,7 +96,7 @@ export function AgentLogo({ id, size = 14, className }: { id: ProviderId; size?:
   // into the variables the mark's parts read, or into the text colour with Color logos off.
   const vars: Record<string, string> = Object.fromEntries(grads.map((g) => [`--${g.key}-url`, `url(#${uid}-${g.key})`]))
   return (
-    <svg className={`icon agent-logo mark${className ? ' ' + className : ''}`} width={size} height={size} viewBox="0 0 16 16" fill="none"
+    <svg className={`icon agent-logo mark mark-${id}${className ? ' ' + className : ''}`} width={size} height={size} viewBox="0 0 16 16" fill="none"
       stroke="currentColor" strokeWidth={id === 'codex' ? 1.2 : id === 'copilot' ? 1.9 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden
       style={{ ...(COLORS[id] ? { '--brand': COLORS[id] } : {}), ...vars } as React.CSSProperties}>
       {grads.length > 0 && <defs>{grads.map((g) => {

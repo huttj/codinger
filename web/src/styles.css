@@ -2516,6 +2516,8 @@ mark.pv-mark { background: var(--hl-draft); color: inherit; border-radius: 2px; 
 .side-foot-mid .usage { align-items: baseline; }
 .usage-each, .usage-logos { display: inline-block; white-space: nowrap; }
 .usage-each .agent-logo, .usage-logos .agent-logo { display: inline-block; vertical-align: baseline; position: relative; top: calc(6px - .5cap); }
+/* Claude's burst looked 1px low there, the ChatGPT knot did not: the burst stays 1px higher. */
+.usage-each .agent-logo.mark-claude, .usage-logos .agent-logo.mark-claude { top: calc(5px - .5cap); }
 .usage-each .agent-logo { margin-right: 3px; }
 .usage-logos .agent-logo + .agent-logo { margin-left: 2px; }
 .artifact-card-icon { color: var(--accent); line-height: 0; }
