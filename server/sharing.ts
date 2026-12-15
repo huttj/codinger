@@ -127,7 +127,7 @@ export function filterMsg(who: Who, m: ServerMsg): ServerMsg | null {
     case 'settings': return { ...m, settings: filterSettings(acc, m.settings) }
     case 'tasks': return { ...m, tasks: m.tasks.filter((t) => sees(t.sid)) }
     case 'artifacts': return { ...m, artifacts: filterArtifacts(acc, m.artifacts) }
-    case 'event': case 'delta': case 'truncate': case 'run': case 'preview': return sees(m.sessionId) ? m : null
+    case 'event': case 'delta': case 'truncate': case 'run': case 'preview': case 'board': return sees(m.sessionId) ? m : null
     case 'file': return acc.manage ? m : null
     default: return m
   }

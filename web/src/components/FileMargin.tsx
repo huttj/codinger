@@ -27,9 +27,10 @@ type Props = {
   rangesOf(c: LineComment): Range[]              // the passage of a comment on view
   gutter: boolean                               // cards beside the text when there is room
   onGutter?(on: boolean): void                  // there is room for the gutter, or not
+  hover?: boolean                               // false: a card shows only after a click on its passage (the Board)
 }
 
-export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: want, onGutter }: Props) {
+export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: want, onGutter, hover = true }: Props) {
   useStore()
   const layer = useRef<HTMLDivElement>(null)
   const focused = useRef<string | null>(null)
@@ -67,8 +68,10 @@ export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: w
         card.style.left = `${cb.right - ib.left + GUTTER_GAP}px`
         card.style.width = `${Math.min(CARD_W, ib.right - cb.right - GUTTER_GAP - 12)}px`
       } else {
-        // Centred on the passage's last line, inside what shows of the text.
-        const vis = { left: Math.max(cb.left, ib.left), right: Math.min(cb.right, ib.right) }
+        // Centred on the passage's last line, inside what shows of the text, or inside the passage's own
+        // box when it has one (the Board's cards, [data-note-box]).
+        const own = ranges[0]?.startContainer.parentElement?.closest<HTMLElement>('[data-note-box]')?.getBoundingClientRect()
+        const vis = { left: Math.max(own?.left ?? cb.left, ib.left), right: Math.min(own?.right ?? cb.right, ib.right) }
         const w = Math.min(CARD_W, vis.right - vis.left - 8)
         const mid = (last!.left + last!.right) / 2 - ib.left
         card.style.width = `${w}px`
@@ -126,8 +129,18 @@ export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: w
       requestAnimationFrame(() => focusField(layer.current?.querySelector<HTMLElement>(`.note-card[data-id="${CSS.escape(c.id)}"] .ri-edit`)))
     }
     let leave = 0
+    // The gap between a passage and its card under it counts as on the passage (as in the chat, Margin.tsx).
+    const bridge = (x: number, y: number) => {
+      const c = itemsRef.current.find((i) => i.id === peekRef.current)
+      const card = c && layer.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(c.id)}"]`)
+      if (!c || !card || card.style.display === 'none') return false
+      const b = card.getBoundingClientRect()
+      const bottom = Math.max(...rangesOf(c).flatMap((r) => [...r.getClientRects()].map((q) => q.bottom)))
+      return x >= b.left && x <= b.right && y >= bottom - 2 && y <= b.top + 2
+    }
     const move = (e: MouseEvent) => {
-      if ((e.target as Element).closest?.('.note-card')) { cancelAnimationFrame(leave); return }
+      if (!hover) return
+      if ((e.target as Element).closest?.('.note-card, .sent-card') || bridge(e.clientX, e.clientY)) { cancelAnimationFrame(leave); return }
       const c = hit(e.clientX, e.clientY)
       cancelAnimationFrame(leave)
       if (c) { setPeek(c.id); return }

@@ -25,7 +25,8 @@ const GAP = 10
 type Card = NoteDraft | ArtDraft | LineDraft
 const isEmpty = (d: Card) => !d.text.trim() && !(d.kind !== 'line' && d.images.length)
 // Where a comment is: the reactions to the same passage are the ones with the same place.
-const placeOf = (d: Card) => d.kind === 'line' ? JSON.stringify([d.path, d.line, d.end, !!d.old]) : JSON.stringify(d.anchor)
+// A comment on lines is at its lines and its quote: two words of one line are two places.
+const placeOf = (d: Card) => d.kind === 'line' ? JSON.stringify([d.path, d.line, d.end, !!d.old, d.quote ?? '']) : JSON.stringify(d.anchor)
 
 const msgEl = (sid: string, msg: string) => document.querySelector<HTMLElement>(`[data-sid="${sid}"][data-msg="${msg}"]`)
 export const rangesOfNote = (sid: string, d: { anchor: NoteDraft['anchor'] }) => {

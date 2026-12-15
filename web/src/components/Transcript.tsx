@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { AgentActivity, Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
-import { addDraft, api, draftsOf, media, removeDraft, rewind, select, sendAsksOf, sentEventsOf, state, streamKey, uid, useKey, useStore, here } from '../store.ts'
+import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, select, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here } from '../store.ts'
 import { HoldCard, HoldDone, ReadDone, RemoteHold, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
@@ -16,6 +16,8 @@ import { highlight, langOfPath } from '../highlight.ts'
 import { CARD_W, GUTTER_GAP, Margin, focusPassage, rangesOfNote } from './Margin.tsx'
 import { StateMark, TasksDialog, lastDraw, stateLabel } from './TasksDialog.tsx'
 import { cacheOf, minutes, moneyLong } from '../cache.ts'
+import { BoardIcon } from './BoardIcons.tsx'
+import { BOARD_PATH } from '../../../shared/board.ts'
 import { AgentsIcon, MailIcon, BlockIcon, CheckIcon, ChevronIcon, DashIcon, XIcon, FileIcon, GlobeIcon, ListIcon, PencilIcon, SearchIcon, OpenIcon, TerminalIcon, TimerIcon, ToolIcon, TrashIcon } from './Icons.tsx'
 import { shortPath } from './DirPicker.tsx'
 import { ArtifactIcon, ArtifactLine, SHOW_ARTIFACT, showArtifactIn } from './Artifacts.tsx'
@@ -711,7 +713,7 @@ function UserTurn({ sid, e }: { sid: string; e: Extract<Event, { t: 'user' }> })
   const replies = e.parts.filter((p) => !plain(p))
   const shown = open ? e.parts : e.parts.filter(plain)
   return (
-    <div className="user-wrap" onMouseLeave={() => setConfirm(false)}>
+    <div className="user-wrap" data-seq={e.seq} onMouseLeave={() => setConfirm(false)}>
     <div className={`user-turn${e.from ? ` other${e.from === 'mail' ? ' mail' : ''}` : ''}`}>
       {e.from && e.from !== 'mail' && <div className="from" title={e.from === 'codinger' ? viaCodinger(e, tasks) : undefined}>via {e.from === 'master' ? 'lead' : e.from}</div>}
       {e.via && <div className="from">sent from {e.via}</div>}
@@ -780,7 +782,8 @@ function repliesSummary(parts: Part[]): string {
   const lines = parts.reduce((s, p) => s + (p.kind === 'review' ? p.comments.length : 0), 0)
   const out: string[] = []
   const add = (k: number, one: string, many: string) => { if (k) out.push(`${k} ${k === 1 ? one : many}`) }
-  add(verdicts, 'verdict', 'verdicts'); add(comments + lines, 'comment', 'comments'); add(reactions.length, 'reaction', 'reactions'); add(n('answer'), 'answer', 'answers'); add(done, 'done', 'done'); add(dismissed, 'dismissed', 'dismissed'); add(pending, 'left open', 'left open')
+  const board = parts.reduce((s, p) => s + (p.kind === 'board' ? p.items.length : 0), 0)
+  add(board, 'board reply', 'board replies'); add(verdicts, 'verdict', 'verdicts'); add(comments + lines, 'comment', 'comments'); add(reactions.length, 'reaction', 'reactions'); add(n('answer'), 'answer', 'answers'); add(done, 'done', 'done'); add(dismissed, 'dismissed', 'dismissed'); add(pending, 'left open', 'left open')
   return out.join(', ')
 }
 
@@ -858,8 +861,23 @@ function PartHead({ p, sid }: { p: Part; sid?: string }) {
       <div className="sent-dismiss sent-done"><CheckIcon size={11} /> {i.label}</div>
       <WithPastes text={i.text!} render={renderText} sid={sid} className="md sent-reply" />
     </div>)}
+    {p.kind === 'board' && <SentBoard p={p} sid={sid} />}
     {p.kind === 'answer' && <div className="answer-q" dangerouslySetInnerHTML={{ __html: renderInline(p.question.split('\n')[0]) }} />}
     {p.kind === 'answer' && p.choices?.length ? <div className="answer-choices">{p.choices.join('; ')}</div> : null}
+  </>
+}
+
+// Replies on the board (Board.tsx): each item's title, then what you did on it. A click opens the board.
+function SentBoard({ p, sid }: { p: Extract<Part, { kind: 'board' }>; sid?: string }) {
+  const open = () => { if (sid) { setPanel(sid, { tab: 'board' }); changed() } }
+  return <>
+    {p.items.map((i, k) => i.act === 'ask'
+      ? <div key={k} className="sent-dismiss sent-board"><BoardIcon size={11} /> You asked for a board</div>
+      : <div key={k} className="sent-board-item">
+        <button className="link sent-dismiss sent-board" onClick={open}>{i.act === 'ack' || i.act === 'done' ? <CheckIcon size={11} /> : i.act === 'hide' ? <XIcon size={11} /> : <BoardIcon size={11} />} {i.title}{({ ack: ': got it', done: ': done', delegate: ': you decide', hide: ': hidden' } as Record<string, string>)[i.act] ?? ''}</button>
+        {i.choices?.length ? <div className="answer-choices">{i.choices.join('; ')}</div> : null}
+        {i.text?.trim() && <WithPastes text={i.text} render={renderText} sid={sid} className="md sent-reply" />}
+      </div>)}
   </>
 }
 
@@ -874,7 +892,9 @@ function SentReview({ p, sid }: { p: Extract<Part, { kind: 'review' }>; sid?: st
     {p.comments.map((c, i) => c.quote != null ? (
       // A comment or a reaction on a passage of a markdown document (MdDoc.tsx): the passage, then the comment.
       <div key={i} className="sent-line doc">
-        <button className="link mono" onClick={() => sid && openFile(sid, `${c.path}:${c.line}`)}>{baseName(c.rel)}:{c.line}{c.end > c.line ? `–${c.end}` : ''}</button>
+        {c.path === BOARD_PATH
+          ? <button className="link sent-dismiss sent-board" onClick={() => { if (sid) { setPanel(sid, { tab: 'board' }); changed() } }}><BoardIcon size={11} /> Board</button>
+          : <button className="link mono" onClick={() => sid && openFile(sid, `${c.path}:${c.line}`)}>{baseName(c.rel)}:{c.line}{c.end > c.line ? `–${c.end}` : ''}</button>}
         {c.reaction ? <span className="sent-react">{c.text.trim()}</span> : null}
         <SentQuote quote={c.quote} />
         {!c.reaction && <WithPastes text={c.text} render={renderText} sid={sid} className="md sent-reply" />}

@@ -67,7 +67,7 @@ function apply(q: URLSearchParams, look: boolean) {
   const ws = q.get('ws')
   if (ws) state.workspace = ws
   const pane = q.get('pane')
-  if (!phone.matches && pane && s) setPanel(s, { tab: pane === 'off' ? null : (['preview', 'files', 'items'] as const).find((t) => t === pane) ?? panelOf(s).tab, swap: q.get('swap') === '1', left: q.get('pleft') == null ? undefined : q.get('pleft') === '1' })
+  if (!phone.matches && pane && s) setPanel(s, { tab: pane === 'off' ? null : (['board', 'preview', 'files', 'items'] as const).find((t) => t === pane) ?? panelOf(s).tab, swap: q.get('swap') === '1', left: q.get('pleft') == null ? undefined : q.get('pleft') === '1' })
   state.sideHiddenIn = { ...state.sideHiddenIn, [state.workspace]: q.get('side') === 'hidden' }
   state.sideAll = q.get('rows') === 'all'
 }

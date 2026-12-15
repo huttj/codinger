@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { formatAnswer, formatArtifactNote, formatNote } from '../shared/asks.ts'
 import { formatDismissed, formatDone, formatPending, itemsOf, raiseItems } from '../shared/blocks.ts'
+import { formatBoardReplies } from '../shared/board.ts'
 import { fromUser } from '../shared/inbox.ts'
 import { formatReview } from '../shared/review.ts'
 import { formatMail } from '../shared/mail.ts'
@@ -954,6 +955,7 @@ function partText(p: Part): string {
     : p.kind === 'done' ? formatDone(p.items)
     : p.kind === 'review' ? formatReview(p.files, p.comments)
     : p.kind === 'mail' ? formatMail(p)
+    : p.kind === 'board' ? formatBoardReplies(p.items)
     : p.text
 }
 

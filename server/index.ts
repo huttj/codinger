@@ -15,10 +15,11 @@ import type { Event, Part, PermissionMode, ServerMsg, SessionMeta, Settings, Usa
 import { criticalUnanswered } from '../shared/inbox.ts'
 import { execFile, spawn } from 'node:child_process'
 import os from 'node:os'
-import { Session, pushBody, slashCommand, type Hooks, type Launch, type SlashCommand } from './session.ts'
+import { Session, pushBody, slashCommand, toolSummary, type Hooks, type Launch, type SlashCommand } from './session.ts'
 import { Proc } from './proc.ts'
 import { findHistory, importTranscript, lastCache, listDirs, listHistory } from './history.ts'
-import { LOOK_NOTE, WORKER_PROMPT, forAgent, lookPrompt, workerNotesPrompt } from './prompts.ts'
+import { boardOf, boardTool, initBoards, recordReplies, syncAuto, unhandledNote } from './board.ts'
+import { BOARD_PROMPT, LOOK_NOTE, WORKER_PROMPT, forAgent, lookPrompt, workerNotesPrompt } from './prompts.ts'
 import { LOOK_OPTIONS, LOOK_SLOTS, cleanLook, describeLook } from '../shared/looks.ts'
 import { cleanAppearance } from '../shared/appearance.ts'
 import { bumpEmoji, bumpSessionEmoji, cleanEmojiUse, isTone, setOwnTone } from '../shared/emoji.ts'
@@ -44,7 +45,7 @@ import { backfillCompactSpend } from './hiddenspend.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { forgetIcon, setIcon } from './icons.ts'
 import { previewOf, searchTranscripts } from './search.ts'
-import { MAIL_TOOLS, flushMail, mailTools, noteTo, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey, userEdit, userNow } from './mail.ts'
+import { MAIL_TOOLS, flushMail, mailTools, noteFrom, noteTo, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey, userEdit, userNow } from './mail.ts'
 import { decideRemote, inboxList, mayWrite, startRemoteMail } from './remotemail.ts'
 import { fromBody } from './mailfiles.ts'
 import { AUTOPILOT_MODES, amount, nudge, startAutopilot, usedOf, verdict } from './autopilot.ts'
@@ -300,7 +301,7 @@ function turnOf(events: Event[], seq: number): number | undefined {
 }
 
 const hooks: Hooks = {
-  meta: (s) => { notifyOnChange(s); metaChanged() },
+  meta: (s) => { notifyOnChange(s); metaChanged(); boardsSoon() },
   event: (s, event) => {
     broadcast({ type: 'event', sessionId: s.meta.id, event })
     metaChanged()
@@ -338,7 +339,7 @@ const hooks: Hooks = {
 // with (Session.promptFile), so nothing here may change with the session's own state.
 function promptOf(meta: SessionMeta): string {
   const claude = providerOf(meta) === 'claude'
-  const p = WORKER_PROMPT + (settings.estimates !== false ? estimatesPrompt() : '') + lookPrompt() + titlePrompt() + mcpPrompt(meta) + artifactsPrompt()
+  const p = WORKER_PROMPT + (settings.estimates !== false ? estimatesPrompt() : '') + lookPrompt() + titlePrompt() + mcpPrompt(meta) + artifactsPrompt() + BOARD_PROMPT
     + (settings.notes !== false ? workerNotesPrompt(notesFile(meta.id)) : '') + agentsPrompt()
   return claude ? p : forAgent(p, PROVIDER_NAMES[providerOf(meta)].cli)
 }
@@ -562,6 +563,17 @@ startNotes({ sessions: () => sessions.values(), settings: () => settings, usage:
 startTasks({ changed: (tasks) => broadcast({ type: 'tasks', tasks }), ended: taskEnded })
 startModelCheck()
 void providers()
+initBoards({ meta: (id) => sessions.get(id)?.meta, changed: (sessionId, board) => broadcast({ type: 'board', sessionId, board }), push: (n) => void remoteNotify(n) })
+// Waits for the user's permission and unanswered critical items, on the boards (server/board.ts).
+function boardsAuto() {
+  syncAuto([...sessions.values()].map((s) => ({
+    meta: s.meta,
+    waiting: () => { const p = s.getEvents().findLast((e) => e.t === 'permission'); return p?.t === 'permission' ? `${p.toolName}: ${toolSummary(p.toolName, p.input) || p.description || ''}`.slice(0, 300) : '' },
+  })), (child, parent, text) => { const c = sessions.get(child), p = sessions.get(parent); if (c && p) noteFrom(p, c, text) })
+}
+let autoTimer: NodeJS.Timeout | null = null
+const boardsSoon = () => { if (!autoTimer) autoTimer = setTimeout(() => { autoTimer = null; boardsAuto() }, 500) }
+setInterval(boardsAuto, 15_000).unref()
 startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify, cacheGuard: () => settings.cacheGuard ?? DEFAULT_CACHE_GUARD, interrupts: () => ({ on: !settings.noInterrupts, critical: !!settings.interruptCritical }) })
 // Messages to and from sessions on your other machines (server/remotemail.ts).
 startRemoteMail({
@@ -652,6 +664,8 @@ function hiddenFor(s: Session, parts: Part[]): { hidden?: string; tasks?: string
   out.push(...ended.map(endText))
   // Here, not in the system prompt: a session keeps that prompt as it is (promptOf).
   if (!s.meta.look || !Object.keys(s.meta.look).length) out.push(LOOK_NOTE)
+  const board = unhandledNote(s.meta.id)
+  if (board) out.push(board)
   return out.length ? { hidden: out.join('\n\n'), ...(ended.length ? { tasks: ended.map((t) => t.id) } : {}) } : {}
 }
 
@@ -1242,6 +1256,14 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     if (id && b === 'stop' && method === 'POST') return send(res, 200, stopTask(id, 'user'))
     if (id && !b && method === 'DELETE') { removeTask(id); return send(res, 200, { ok: true }) }
   }
+  // A chrome:// page from a board (Board.tsx): a page cannot open one itself. Only Chrome's own
+  // pages, only on a Mac, and only from this machine's page.
+  if (a === 'open-url' && method === 'POST') {
+    const u = String((await json(req)).url ?? '')
+    if (req.headers['x-codinger-remote'] || process.platform !== 'darwin' || !/^chrome:\/\/[\w./?=&#-]+$/.test(u)) throw new HttpError(400, 'Codinger opens only chrome:// pages, on a Mac')
+    execFile('open', ['-a', 'Google Chrome', u], () => {})
+    return send(res, 200, { ok: true })
+  }
   if (a === 'images' && method === 'POST') return send(res, 200, saveImage(String((await json(req)).dataUrl ?? '')))
   // Attention data from the page (server/attention.ts): a batch of records, and the sums for Settings.
   if (a === 'attention' && !id && method === 'POST') return send(res, 200, recordAttention(await json(req)))
@@ -1722,6 +1744,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     for (const [p, t] of touchedBy(s.meta, s.getEvents())) if (!isSecret(p) && fs.existsSync(p)) out.push({ path: p, ...t })
     return send(res, 200, out.reverse())
   }
+  if (b === 'board' && method === 'GET') return send(res, 200, boardOf(s.meta.id))
   if (b === 'uncommitted' && method === 'GET') return send(res, 200, { files: await uncommitted(s.meta.cwd) })
   if (b === 'diff' && method === 'GET') {
     const abs = allowed(s.meta, s.getEvents(), url.searchParams.get('path') || '')
@@ -1785,6 +1808,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       const via = who.remote ? { via: who.via } : {}
       // seq: the page counts the message as sent until its events have it (web/src/store.ts sentEventsOf).
       const seq = s.send(p, { ...h, ...via })
+      recordReplies(s.meta.id, p, seq)
       userWrote(s)
       return send(res, 200, { ok: true, seq })
     }
@@ -1935,7 +1959,7 @@ const server = http.createServer(async (req, res) => {
     // this machine's token (a caller would then act as this machine there).
     if (req.headers['x-codinger-remote'] && (url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/'))) throw new HttpError(403, 'Not through web.codinger.app')
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
-    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
+    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), boardTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
     // The web UI asks this first; here it is a machine's own page.
     if (url.pathname === '/_remote/whoami') return send(res, 200, { web: false })
     if (url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || /^\/api\/remote\/push\/(key|subscribe|unsubscribe)$/.test(url.pathname)) return await remoteProxy(req, res, url)

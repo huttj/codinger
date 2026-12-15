@@ -1,0 +1,679 @@
+// The Board tab (docs/board-design.md, shared/board.ts): what the agent keeps for the user to
+// attend to now. Sections with a band each (a click folds one): Needs you, Later, You can test now,
+// In work; the filed items in an archive view of their own (a button in the top bar). Cards of different priority fill each column from the top, then the next column;
+// cards of the same priority pack tight (Pack). A selection comments as in the Files tab
+// (FileNotes.tsx, with no gutter): each passage has data-line (a number from its item and part, so that
+// it stays when the board changes). The kind icon of a card is its reaction button (KindReact). The
+// other actions on an item (a choice, a value, Got it, Done, You decide, Hide) are drafts
+// (store.ts BoardDraft). All go with the next message, from the chat's Send or the board's own.
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { api, boardDraft, changed, composerOf, media, draftsOf, dropBoardDraft, hasContent, loadBoard, localId, removeDraft, requestSend, select, setBoardDraft, setPanel, useStore, type BoardDraft, type LineDraft } from '../store.ts'
+import { BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, stepsOf, type BoardItem, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
+import { renderInline, renderText, timeAgo } from '../util.ts'
+import { addLine } from '../review.ts'
+import { RichInput } from './Inputs.tsx'
+import { TasksDialog } from './TasksDialog.tsx'
+import { FileNotes } from './FileNotes.tsx'
+import { EmojiPicker } from './EmojiPicker.tsx'
+import { lastEmoji, topEmoji, usedEmoji } from '../emoji.ts'
+import { Lucide } from './BoardIcons.tsx'
+import { critterUrl } from '../critterIcon.tsx'
+import { sessionUrl } from '../url.ts'
+import { ChevronIcon, CommentIcon, PlusIcon, UndoIcon, XIcon } from './Icons.tsx'
+import type { Task } from '../../../shared/types.ts'
+import '../board.css'
+
+const session = (id: string) => renderInline(`[](session:${id})`)
+
+// When the user last saw each board (this browser): items changed after it are new.
+const seenKey = (sid: string) => `codinger.boardSeen.${sid}`
+const seenAt = (sid: string) => Number(localStorage.getItem(seenKey(sid)) ?? 0)
+
+// The order of the sections, on every board (this browser): a drag of a band onto another swaps them.
+const ORDER_KEY = 'codinger.board.order'
+const SECTIONS = ['needs', 'later', 'live', 'work']
+const savedOrder = () => { try { const o = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]'); return Array.isArray(o) && o.length === SECTIONS.length && SECTIONS.every((k) => o.includes(k)) ? o as string[] : SECTIONS } catch { return SECTIONS } }
+
+// The size of the picture of a section you drag.
+const GHOST = 0.35
+
+// The sections you folded, on every board (this browser).
+const FOLD_KEY = 'codinger.board.folded'
+const foldedSet = () => { try { return new Set<string>(JSON.parse(localStorage.getItem(FOLD_KEY) ?? '[]')) } catch { return new Set<string>() } }
+
+// The line number of a passage for comments (FileNotes.tsx): from its item and part, so that a
+// comment stays on its passage when the board changes around it.
+function lineOf(key: string): number {
+  let h = 5381
+  for (let i = 0; i < key.length; i++) h = ((h * 33) ^ key.charCodeAt(i)) >>> 0
+  return (h % 2_000_000_000) + 1
+}
+const P = (key: string) => { const n = String(lineOf(key)); return { 'data-line': n, 'data-end': n } }
+
+// The age of an item, short: "now", "13m", "3h", "2d".
+export function ago(ts: number): string {
+  const m = Math.round((Date.now() - ts) / 60_000)
+  return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 60 * 24 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`
+}
+
+export function Board({ sid, visible = true }: { sid: string; visible?: boolean }) {
+  const st = useStore()
+  useEffect(() => loadBoard(sid), [sid])
+  const b = st.boards[sid]
+  // What was new when the board came into view stays marked while it shows.
+  const [seen, setSeen] = useState(() => seenAt(sid))
+  useEffect(() => { if (visible) setSeen(seenAt(sid)) }, [visible, sid])
+  useEffect(() => { if (visible && b) { localStorage.setItem(seenKey(sid), String(Date.now())); changed() } }, [visible, b?.updated, sid])
+  const box = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null)
+  const [wide, setWide] = useState(false)
+  // How many columns of sections: 1, 2 or 4 (each 300px or more), never 3.
+  const [ncols, setNcols] = useState(1)
+  const [folded, setFolded] = useState(foldedSet)
+  const [order, setOrder] = useState(savedOrder)
+  const [drag, setDrag] = useState<{ from: string; over: string | null } | null>(null)
+  // The archive: the filed items, newest first, in place of the sections.
+  const [archive, setArchive] = useState(false)
+  // A press on a band: a click folds its section; a drag (5px or more) onto another band swaps the two.
+  const grab = (k: string, click: () => void) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    const x0 = e.clientX, y0 = e.clientY
+    let moving = false, over: string | null = null
+    // A small picture of the whole section follows the pointer, as a row does in the sidebar.
+    let ghost: HTMLElement | null = null, grabAt = { x: 0, y: 0 }
+    const sectionEl = (e.currentTarget as HTMLElement).closest<HTMLElement>('[data-section]')
+    const move = (m: PointerEvent) => {
+      if (!moving && Math.hypot(m.clientX - x0, m.clientY - y0) < 5) return
+      if (!moving && sectionEl) {
+        ghost = document.createElement('div')
+        ghost.className = 'board-ghost'
+        // A folded section shows its content in the picture (it is in the page, hidden).
+        const copy = sectionEl.cloneNode(true) as HTMLElement
+        copy.classList.remove('closed', 'dragging', 'drop')
+        copy.querySelector(':scope > .board-section-body')?.removeAttribute('hidden')
+        copy.style.width = `${sectionEl.offsetWidth}px`
+        ghost.style.width = `${sectionEl.offsetWidth * GHOST}px`
+        ghost.append(copy)
+        document.body.append(ghost)
+        // Exactly as tall as the small picture (a scaled element keeps its full height in the page).
+        ghost.style.height = `${Math.min(copy.getBoundingClientRect().height, 320)}px`
+        document.body.classList.add('board-dragging')
+        // The picture is the section at GHOST of its size; the point you grabbed stays under the pointer.
+        const r = sectionEl.getBoundingClientRect()
+        grabAt = { x: (x0 - r.left) * GHOST, y: (y0 - r.top) * GHOST }
+      }
+      moving = true
+      if (ghost) ghost.style.transform = `translate(${m.clientX - grabAt.x}px, ${m.clientY - grabAt.y}px)`
+      // Where it goes: in the column under the pointer, the section whose space it is in. A section's
+      // space reaches down to the next section of its column, and the last one's to the bottom.
+      const col = [...document.querySelectorAll<HTMLElement>('.board-body .board-col')].find((c) => { const r = c.getBoundingClientRect(); return m.clientX >= r.left && m.clientX <= r.right })
+      const secs = col ? [...col.querySelectorAll<HTMLElement>(':scope > [data-section]')] : []
+      const at = secs.filter((x) => x.getBoundingClientRect().top <= m.clientY).at(-1) ?? secs[0]
+      over = at && at.dataset.section !== k ? at.dataset.section! : null
+      setDrag({ from: k, over })
+    }
+    const up = () => {
+      document.removeEventListener('pointermove', move)
+      document.removeEventListener('pointerup', up)
+      ghost?.remove()
+      document.body.classList.remove('board-dragging')
+      setDrag(null)
+      if (!moving) return click()
+      if (!over) return
+      const next = [...order], a = next.indexOf(k), b = next.indexOf(over)
+      ;[next[a], next[b]] = [next[b], next[a]]
+      localStorage.setItem(ORDER_KEY, JSON.stringify(next))
+      setOrder(next)
+    }
+    document.addEventListener('pointermove', move)
+    document.addEventListener('pointerup', up)
+  }
+  const fold = (k: string) => {
+    const next = new Set(folded)
+    if (next.has(k)) next.delete(k); else next.add(k)
+    localStorage.setItem(FOLD_KEY, JSON.stringify([...next]))
+    setFolded(next)
+  }
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el) return
+    const ro = new ResizeObserver(() => { const w = el.clientWidth; setWide(w >= 620); setNcols(w >= 4 * 300 + 3 * 12 ? 4 : w >= 2 * 300 + 12 ? 2 : 1) })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [!!b])
+  const queued = draftsOf(sid).filter(hasContent).length + (composerOf(sid).text.trim() || composerOf(sid).images.length ? 1 : 0)
+  const send = queued > 0 && <button className="primary board-send" data-pid="board-send" onClick={() => requestSend(sid)}><Lucide name="send" size={13} /> Send {queued}</button>
+
+  if (!b || !boardUsed(b)) {
+    const asked = boardDraft(sid, '', 'ask')
+    return (
+      <div className="board board-empty" data-pid="board">
+        {!b ? <p className="muted">Loading…</p> : asked ? <>
+          <p>Your request for a board goes with your next message.</p>
+          <div className="board-row">{send}<button className="reply-btn" onClick={() => dropBoardDraft(sid, '')}><UndoIcon size={13} /> Undo</button></div>
+        </> : <>
+          <p className="muted">This session has no board.</p>
+          <button className="reply-btn" data-pid="board-ask" onClick={() => setBoardDraft(sid, '', '', 'ask')}><Lucide name="board" size={13} /> Ask for a board</button>
+        </>}
+      </div>
+    )
+  }
+
+  const shown = b.items.filter((i) => !i.hidden)
+  const due = shown.filter((i) => !i.later && i.kind !== 'todo')
+  const later = shown.filter((i) => i.later || i.kind === 'todo')
+  // Most important first: what blocks work, then what holds something back, then decisions,
+  // actions and info; else in the agent's order. Important items before the rest of their rank.
+  const KIND_RANK = { decide: 0, do: 1, todo: 1, info: 2 }
+  const rank = (i: BoardItem) => (blocking(i) ? 0 : 10) + (i.blocks ? 0 : 5) + (i.important ? 0 : 3) + KIND_RANK[i.kind]
+  const sorted = (list: BoardItem[]) => [...list].sort((x, y) => rank(x) - rank(y) || b.items.indexOf(x) - b.items.indexOf(y))
+  const card = (i: BoardItem) => <ItemCard key={i.id} sid={sid} item={i} fresh={seen > 0 && i.changed > seen} />
+  // Cards of one priority pack tight; cards of different priorities keep their order, column by column.
+  const prio = (i: BoardItem) => `${blocking(i)}${!!i.blocks}${!!i.important}`
+  const cards = (list: BoardItem[]) => {
+    const s = sorted(list)
+    return new Set(s.map(prio)).size <= 1 ? <Pack keys={s.map((i) => i.id)}>{s.map(card)}</Pack> : <div className="board-cols">{s.map(card)}</div>
+  }
+  const work = Object.entries(b.work)
+  const hidden = b.items.filter((i) => i.hidden)
+  const sections: Record<string, React.ReactNode> = {
+    needs: <Section key="needs" k="needs" grab={grab} drag={drag} icon="decide" text="Needs you" n={due.length} folded={folded} fold={fold}>{due.length ? cards(due) : <Empty text="Nothing needs you now." />}</Section>,
+    later: later.length > 0 && <Section key="later" k="later" grab={grab} drag={drag} icon="later" text="Later" n={later.length} folded={folded} fold={fold}>{cards(later)}</Section>,
+    live: <Section key="live" k="live" grab={grab} drag={drag} icon="live" text="You can test now" folded={folded} fold={fold}><Live sid={sid} /></Section>,
+    work: work.length > 0 && <Section key="work" k="work" grab={grab} drag={drag} icon="work" text="In work" n={work.length} folded={folded} fold={fold}><Work sid={sid} /></Section>,
+  }
+  // The columns take the sections in your order, left to right, then top to bottom: 1 2 3 4, or
+  // 1 2 / 3 4, or all in one.
+  const groups = (n: number): string[][] => Array.from({ length: n }, (_, c) => order.filter((_, i) => i % n === c))
+  return (
+    <div className="board" data-pid="board">
+      <div className="board-top">
+        <span className="board-title">{b.title || 'Board'}</span>
+        <span className="muted board-updated">Updated {timeAgo(b.updated)}</span>
+        <span className="grow" />
+        {(b.filed.length > 0 || hidden.length > 0) && (
+          <button className={`reply-btn board-archive-btn${archive ? ' on' : ''}`} data-pid="board-archive" aria-pressed={archive} onClick={() => setArchive(!archive)}>
+            {archive ? <><ChevronIcon size={11} className="back" /> Board</> : <><Lucide name="filed" size={13} /> Filed <span className="board-n">{b.filed.length + hidden.length}</span></>}
+          </button>
+        )}
+        {send}
+      </div>
+      <div ref={box} className="board-box">
+        {/* The sections in columns: 1 2 3 4, 1 2 / 3 4, or one. A section that folds lets the one
+            under it move up. The archive takes their place. */}
+        <div ref={root} className={`board-body${wide ? ' wide' : ''} cols-${archive ? 1 : ncols}`} onClick={copyOnClick}>
+          {archive ? <Filed sid={sid} filed={b.filed} hidden={hidden} /> : groups(ncols).map((g, i) => <div key={i} className="board-col">{g.map((k) => sections[k])}</div>)}
+        </div>
+        <FileNotes sid={sid} path={BOARD_PATH} rel="Board" root={root} box={box} column={root} unit="[data-line]" gutter={false} deps={`${b.updated}:${[...folded].join()}:${wide}:${archive}`} reactions={false} />
+      </div>
+    </div>
+  )
+}
+
+// A section: a band from edge to edge with its name; a click folds what is under it.
+// start: folded until you open it (Filed).
+function Section({ k, icon, text, n, folded, fold, start, grab, drag, children }: { k: string; icon: string; text: string; n?: number; folded: Set<string>; fold(k: string): void; start?: boolean; grab(k: string, click: () => void): (e: React.PointerEvent) => void; drag: { from: string; over: string | null } | null; children: React.ReactNode }) {
+  const closed = start ? !folded.has(`open:${k}`) : folded.has(k)
+  return (
+    <section className={`board-section${closed ? ' closed' : ''}${drag?.from === k ? ' dragging' : ''}${drag?.over === k ? ' drop' : ''}`} data-pid={`board-${k}`} data-section={k}>
+      <button className="board-band" aria-expanded={!closed} onPointerDown={grab(k, () => fold(start ? `open:${k}` : k))} onClick={(e) => { if (e.detail === 0) fold(start ? `open:${k}` : k) }}>
+        <ChevronIcon size={11} className="chevron" /><Lucide name={icon} size={13} /> {text}{n ? <span className="board-n">{n}</span> : null}
+      </button>
+      <div className="board-section-body" hidden={closed}>{children}</div>
+    </section>
+  )
+}
+
+const Empty = ({ text }: { text: string }) => <div className="board-none muted">{text}</div>
+
+// A click on a value in inline code, or on a value marked data-copy, copies it; not the end of a selection.
+function copyOnClick(e: React.MouseEvent) {
+  const t = e.target as HTMLElement
+  if (t.closest('a, button, input, textarea, [contenteditable], .note-card') || getSelection()?.isCollapsed === false) return
+  const el = t.closest<HTMLElement>('code, [data-copy]')
+  if (!el || t.closest('pre')) return
+  const text = el.dataset.copy ?? el.textContent ?? ''
+  if (!text.trim()) return
+  void navigator.clipboard.writeText(text.trim()).then(() => {
+    el.classList.remove('copied'); void el.offsetWidth; el.classList.add('copied')
+    setTimeout(() => el.classList.remove('copied'), 1200)
+  })
+}
+
+// One card for every kind of item: the title with Hide (X) at its top right, the body, the choices
+// or the box for a value, the thread, then a foot with the age, the category and the sessions at
+// the left, and Reply and the primary action at the right. Reply opens a comment on the title, as
+// in the chat. Only an item that blocks work is red; an important one has a glowing border.
+const PRIMARY: Partial<Record<BoardItem['kind'], { act: BoardDraft['act']; label: string; icon: string }>> = {
+  info: { act: 'ack', label: 'Got it', icon: 'ack' },
+  do: { act: 'done', label: 'Done', icon: 'ack' },
+  decide: { act: 'delegate', label: 'You decide', icon: 'go' },
+}
+const FOLDED: Record<string, string> = { ack: 'Got it', done: 'Done', delegate: 'You decide', hide: 'Hidden' }
+
+function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: boolean }) {
+  useStore()
+  const d = boardDraft(sid, item.id)
+  const [open, setOpen] = useState(false)
+  const set = (act: BoardDraft['act'], patch: Partial<Pick<BoardDraft, 'choices' | 'text' | 'images'>> = {}) => setBoardDraft(sid, item.id, item.title, act, patch)
+  const undo = () => dropBoardDraft(sid, item.id)
+  const changedSince = item.changed - item.since > 60_000
+  const titlePlace: Place = { code: item.id, line: lineOf(`${item.id}:title`), quote: item.title }
+  const primary = PRIMARY[item.kind] ?? (item.kind === 'todo' && item.who === 'user' ? PRIMARY.do : undefined)
+  const pid = `board-item-${item.id}`
+  // Got it, Done, You decide or hidden in this message: a line with Undo. Acknowledged before: its title only, soft, until a click.
+  if (d && d.act !== 'reply') {
+    return (
+      <div className="board-item folded drafted" data-pid={pid}>
+        <Lucide name={d.act === 'hide' ? 'hide' : 'ack'} size={13} />
+        <span className="bi-title">{item.title}</span>
+        <span className="muted bi-state">{FOLDED[d.act] ?? ''}</span>
+        <button className="icon-btn" data-tip="Undo" onClick={undo}><UndoIcon size={13} /></button>
+      </div>
+    )
+  }
+  if (item.ack && !open) {
+    return (
+      <button className="board-item folded acked" data-pid={pid} onClick={() => setOpen(true)}>
+        <Lucide name="ack" size={13} /><span className="bi-title">{item.title}</span>
+      </button>
+    )
+  }
+  const value = d?.act === 'reply' ? d : undefined
+  const picked = new Set(value?.choices ?? [])
+  const pick = (o: string) => set('reply', { choices: picked.has(o) ? [] : [o] })
+  const last = item.thread?.at(-1)
+  return (
+    <div className={`board-item${blocking(item) ? ' urgent' : item.important ? ' important' : ''}${value && hasContent(value) ? ' drafted' : ''}`} data-pid={pid} data-item={item.id} data-note-box="">
+      <div className="bi-head">
+        {fresh && <span className="bi-new" aria-label="New" />}
+        <div className="bi-title" {...P(`${item.id}:title`)}><ReactButton sid={sid} place={titlePlace} mode="icon" className={`bi-kindreact k-${item.kind}`} idle={<Lucide name={item.kind} size={13} />} /><span dangerouslySetInnerHTML={{ __html: renderInline(item.title) }} /></div>
+        {item.sessions?.map((s) => <Critter key={s} id={s} />)}
+        <button className="icon-btn bi-hide" aria-label="Hide" data-pid={`board-hide-${item.id}`} onClick={() => set('hide')}><XIcon size={13} /></button>
+      </div>
+      {item.blocks && <div className="bi-blocks" {...P(`${item.id}:blocks`)}><Lucide name="blocks" size={13} /> <b>Holds back:</b> {item.blocks}</div>}
+      {item.later && <div className="bi-later" {...P(`${item.id}:later`)}>{item.later}</div>}
+      {item.body && <div className="bi-body md" {...P(`${item.id}:body`)} dangerouslySetInnerHTML={{ __html: renderText(item.body) }} />}
+      {item.options?.length ? (
+        <div className="bi-options">{item.options.map((o) => <button key={o} className={`chip${picked.has(o) ? ' on' : ''}`} onClick={() => pick(o)} dangerouslySetInnerHTML={{ __html: renderInline(o) }} />)}</div>
+      ) : null}
+      {/* The agent answers by changing the card, not in a thread under it. */}
+      {last?.from === 'user' && <div className="muted bi-wait">The agent has your reply.</div>}
+      {/* An item that asks for a value has its own box for it, from the start: it does not move the card. */}
+      {item.input && (
+        <div className="bi-box">
+          <RichInput value={value?.text ?? ''} onChange={(t) => set('reply', { text: t })} images={value?.images ?? []} onImages={(images) => set('reply', { images })} placeholder="Type or paste here" minRows={1} />
+        </div>
+      )}
+      <div className="bi-foot">
+        {item.tag && <TagPill tag={item.tag} />}
+        <span className="bi-time" data-tip={changedSince ? `Changed ${timeAgo(item.changed)}, added ${timeAgo(item.since)}` : undefined}>{ago(changedSince ? item.changed : item.since)}</span>
+        <span className="grow" />
+        {item.ack && <button className="reply-btn" onClick={() => setOpen(false)}>Fold</button>}
+        {value && hasContent(value) && <button className="reply-btn" onClick={undo}><UndoIcon size={13} /> Clear</button>}
+        {item.auto && item.sessions?.[0] && <button className="reply-btn bi-primary" onClick={() => select(item.sessions![0])}><Lucide name="go" size={13} /> Go to the session</button>}
+        {primary && !item.ack && !item.auto && !(item.kind === 'decide' && item.later) && <button className="reply-btn bi-primary" data-pid={`board-${primary.act}-${item.id}`}
+          // An item that asks for a value is done only with one, which goes with it.
+          disabled={!!item.input && !(value && hasContent(value))}
+          onClick={() => set(primary.act, item.input && value ? { text: value.text, images: value.images } : {})}><Lucide name={primary.icon} size={13} /> {primary.label}</button>}
+      </div>
+    </div>
+  )
+}
+
+// Reactions on the board, as beside a reply in the chat, but with no gutter: the kind icon at the
+// start of a card's title (the card's reactions show over it, overlapping each other), and the
+// bullet or number of each line of a list (its reactions show in place of the bullet). On hover the
+// button shows your last emoji, which a click adds; a press held for a moment, or a drag up, opens
+// the row of emoji, with + for more and a comment button. A reaction is a comment with an emoji alone
+// on its place (FileNotes.tsx LineDraft, reaction): its item (code), its line and its quote.
+type Place = { code: string; line: number; quote: string }
+const plainText = (md: string) => md.replace(/[*_`]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim()
+
+// Only reactions not sent yet show: once they went, the agent acts on them, and the board is fresh.
+function reactsOf(sid: string, p: Place) {
+  const mine = draftsOf(sid).filter((d): d is LineDraft => d.kind === 'line' && !!d.reaction && d.path === BOARD_PATH && d.code === p.code && d.line === p.line && d.quote === p.quote)
+  return { mine, shown: [...new Set(mine.map((d) => d.text.trim()))] }
+}
+
+// The card's reactions fit in its corner box, which never grows: one at full size; more,
+// smaller, and overlapping so that together they are as wide as one.
+const overStyle = (n: number): React.CSSProperties => {
+  if (n < 2) return {}
+  const size = n === 2 ? 16 : 14, room = 22
+  return { '--em': `${size}px`, '--ov': `${-(size - (room - size) / (n - 1))}px` } as React.CSSProperties
+}
+
+// mode: icon (the card's kind icon; its reactions over it), stack (its reactions only),
+// marker (its reactions, else its idle look: a bullet or a number).
+function ReactButton({ sid, place, mode, idle, className = '' }: { sid: string; place: Place; mode: 'icon' | 'stack' | 'marker'; idle?: React.ReactNode; className?: string }) {
+  useStore()
+  const [row, setRow] = useState(false)
+  const [search, setSearch] = useState(false)
+  const btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null)
+  const { mine, shown } = reactsOf(sid, place)
+  const base = { path: BOARD_PATH, rel: 'Board', line: place.line, end: place.line, code: place.code, quote: place.quote, verdict: 'unsure' as const }
+  const toggle = (e: string) => {
+    setRow(false)
+    if (e === '+') { setSearch(true); return }
+    setSearch(false)
+    if (e === 'comment') { addLine(sid, { ...base, text: '' }); return }
+    const same = mine.find((d) => d.text.trim() === e)
+    if (same) { removeDraft(sid, same.id); return }
+    usedEmoji(e, sid)
+    addLine(sid, { ...base, reaction: true, whole: true, text: e })
+  }
+  // A click does the button's own thing; a press held for 350 ms, or a drag up, opens the row.
+  const press = (click: () => void) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const y0 = e.clientY
+    let opened = false
+    const open = () => { if (!opened) { opened = true; setRow(true) } }
+    const timer = setTimeout(open, 350)
+    const move = (m: PointerEvent) => { if (y0 - m.clientY > 8) { clearTimeout(timer); open() } }
+    const up = () => {
+      clearTimeout(timer)
+      document.removeEventListener('pointermove', move)
+      document.removeEventListener('pointerup', up)
+      if (!opened) click()
+    }
+    document.addEventListener('pointermove', move)
+    document.addEventListener('pointerup', up)
+  }
+  // The row opens above the button, in the page's body (the board's scroll would clip it).
+  // Its first emoji sits right over the button's box (for a card, the box in its corner).
+  useLayoutEffect(() => {
+    const el = pop.current, at = btn.current
+    if (!el || !at) return
+    const card = mode === 'icon' ? at.closest<HTMLElement>('.board-item') : null
+    const cr = card?.getBoundingClientRect()
+    const box = cr ? { left: cr.left + 1, top: cr.top + 1, right: cr.left + 29, bottom: cr.top + 29 } : at.getBoundingClientRect()
+    const own = el.getBoundingClientRect(), first = el.querySelector('.ack-row button')?.getBoundingClientRect()
+    const firstMid = first ? first.left + first.width / 2 - own.left : 20
+    const mid = (box.left + box.right) / 2
+    el.style.left = `${Math.max(8, Math.min(mid - firstMid, innerWidth - own.width - 8))}px`
+    el.style.top = `${box.top - 4 - own.height < 8 ? box.bottom + 4 : box.top - 4 - own.height}px`
+  })
+  useEffect(() => {
+    if (!row) return
+    const down = (e: PointerEvent) => { if (!(e.target as Element).closest('.ack-pop') && !btn.current?.contains(e.target as Node)) setRow(false) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setRow(false) }
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
+  }, [row])
+  if (mode === 'stack' && !shown.length) return null
+  const stack = mode === 'stack' || (mode === 'marker' && shown.length > 0)
+  // icon: its reactions go over the icon, at full size, overlapping each other; the text does not move.
+  const over = mode === 'icon' && shown.length > 0
+  const on = new Set(mine.map((d) => d.text.trim()))
+  return <>
+    <button ref={btn} className={`board-react ${mode}${stack || over ? ' has' : ''}${mine.length ? ' draft' : ''} ${className}`} aria-label="React"
+      onPointerDown={press(() => stack || over ? toggle('comment') : toggle(lastEmoji()))}>
+      {stack ? <span className="br-stack">{shown.map((e) => <span key={e} className="em">{e}</span>)}</span> : <>
+        <span className="br-idle">{idle}</span>
+        {over ? <span className="br-over" style={overStyle(shown.length)}>{shown.map((e) => <span key={e} className="em">{e}</span>)}</span> : <span className="br-last">{lastEmoji()}</span>}
+      </>}
+    </button>
+    {row && createPortal(
+      <div className="ack-pop" ref={pop}>
+        <div className="ack-row">
+          {[...new Set([...on, ...topEmoji(8, sid)])].slice(0, Math.max(8, on.size)).map((e) => <button key={e} className={on.has(e) ? 'on' : ''} onClick={() => toggle(e)}><span>{e}</span></button>)}
+          <button className="more-emoji" aria-label="More emoji" onClick={() => toggle('+')}><span><PlusIcon size={17} /></span></button>
+          <button className="more-emoji" aria-label="Comment" onClick={() => toggle('comment')}><span><CommentIcon size={17} /></span></button>
+        </div>
+      </div>, document.body)}
+    {search && <EmojiPicker sid={sid} onPick={(e) => toggle(e)} onClose={() => setSearch(false)} />}
+  </>
+}
+
+// Cards of the same priority, packed tight: as many columns as fit (300px or more each), and each
+// card in turn in the shortest column, by the heights the cards had when last drawn.
+function Pack({ keys, children, min = 300, gap = 10 }: { keys: string[]; children: React.ReactNode[]; min?: number; gap?: number }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [w, setW] = useState(0)
+  const [hs, setHs] = useState<Record<string, number>>({})
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setW(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  // Measure each card after each draw; a change draws again with the new heights.
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const next: Record<string, number> = {}
+    el.querySelectorAll<HTMLElement>('[data-pack]').forEach((c) => { next[c.dataset.pack!] = c.offsetHeight })
+    if (Object.keys(next).length !== Object.keys(hs).length || Object.entries(next).some(([k, v]) => Math.abs((hs[k] ?? 0) - v) > 1)) setHs(next)
+  })
+  const n = Math.max(1, Math.floor((w + gap) / (min + gap)))
+  const cols: number[][] = Array.from({ length: n }, () => [])
+  const tall = new Array(n).fill(0)
+  keys.forEach((k, i) => {
+    const c = tall.indexOf(Math.min(...tall))
+    cols[c].push(i)
+    tall[c] += (hs[k] ?? 100) + gap
+  })
+  return (
+    <div ref={box} className="board-pack" style={{ gap }}>
+      {cols.map((list, c) => <div key={c} className="board-pack-col" style={{ gap }}>{list.map((i) => <div key={keys[i]} data-pack={keys[i]}>{children[i]}</div>)}</div>)}
+    </div>
+  )
+}
+
+// The category as a tiny pill: its icon in its colour, and its name.
+const TagPill = ({ tag }: { tag: string }) => {
+  const known = (BOARD_TAGS as readonly string[]).includes(tag)
+  return <span className={`bi-tag${known ? ` t-${tag}` : ''}`}><Lucide name={known ? tag : 'tag'} size={10} />{tag}</span>
+}
+
+// A session as its critter alone, a link that shows it; its name is in the tip.
+function Critter({ id }: { id: string }) {
+  const st = useStore()
+  const s = st.sessions.find((x) => x.id === id || localId(x.id) === id)
+  if (!s) return null
+  return <a className="session-link has-critter bi-critter" href={sessionUrl(s.id, s)} data-session={localId(s.id)} data-tip={s.title}><span className="session-link-critter" style={{ backgroundImage: `url('${critterUrl(s.look)}')` }} /></a>
+}
+
+// A port that a task's command or title names, for a link to what it serves.
+function portOf(t: Task): number | null {
+  const m = /(?:--port[ =]|PORT=|localhost:|127\.0\.0\.1:|-p )(\d{2,5})\b/.exec(`${t.title} ${t.command}`)
+  return m ? Number(m[1]) : null
+}
+
+// You can test now: the values at the left, the lists to react to ("New since your last look") at the
+// right. A value in inline code, or a value with no link, copies on a click.
+function Live({ sid }: { sid: string }) {
+  const st = useStore()
+  const b = st.boards[sid]
+  const [open, setOpen] = useState(false)
+  const [log, setLog] = useState<string | null>(null)
+  const mine = new Set([sid, ...st.sessions.filter((s) => s.parentId === sid).map((s) => s.id)])
+  const running = st.tasks.filter((t) => mine.has(t.sid) && !t.ended)
+  if (!b) return null
+  const values = b.live.filter((x) => !x.lines?.length), lists = b.live.filter((x) => x.lines?.length)
+  return <>
+    {b.live.length ? (
+      <div className="bl-split">
+        {values.length > 0 && <div className="board-card" data-note-box="">{values.map((x) => <LiveRow key={x.id} x={x} />)}</div>}
+        {lists.length > 0 && (
+          <div className="board-card" data-note-box="">
+            {lists.map((x) => (
+              <div key={x.id} className="bl-list" data-item={`live:${x.id}`} data-pid={`board-live-${x.id}`}>
+                <div className="bl-list-head" {...P(`live:${x.id}:head`)}>{x.label}{x.value && <span className="muted"> · {x.value}</span>}{x.session && <Critter id={x.session} />}</div>
+                {x.note && <div className="bl-note" dangerouslySetInnerHTML={{ __html: renderInline(x.note) }} />}
+                <ul className="bl-lines">{x.lines!.map((l, i) => <ListLine key={i} sid={sid} code={`live:${x.id}`} part={`live:${x.id}:${lineText(l)}`} text={lineText(l)} marker="•" detail={typeof l === 'string' ? undefined : l} />)}</ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    ) : <Empty text="Nothing to test now." />}
+    {running.length > 0 && <>
+      <button className={`board-fold${open ? ' on' : ''}`} data-pid="board-running" onClick={() => setOpen(!open)}><ChevronIcon size={11} className="chevron" /> Running now <span className="board-n">{running.length}</span></button>
+      {open && (
+        <div className="board-card">
+          {running.map((t) => {
+            const port = portOf(t)
+            return (
+              <div key={t.id} className="bl-row">
+                <div className="bl-label">{t.sid !== sid ? <span dangerouslySetInnerHTML={{ __html: session(t.sid) }} /> : 'This session'}</div>
+                <div>
+                  <span className="bl-value">{t.title}</span>
+                  {port && <> · <a href={`http://localhost:${port}/`} target="_blank" rel="noopener">http://localhost:{port}/</a></>}
+                  {' · '}<button className="link" onClick={() => setLog(t.id)}>Log</button>
+                  <div className="bl-note mono">{t.command.slice(0, 160)}</div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </>}
+    {log && <TasksDialog first={log} onClose={() => setLog(null)} />}
+  </>
+}
+
+function LiveRow({ x }: { x: LiveEntry }) {
+  const web = !!x.url && /^https?:/.test(x.url)
+  // A value with no link and no inline code is one block to copy.
+  const plain = !x.url && !/`/.test(x.value)
+  return (
+    <div className="bl-row" data-item={`live:${x.id}`} data-pid={`board-live-${x.id}`} {...P(`live:${x.id}`)}>
+      <div className="bl-label">{x.label}</div>
+      <div>
+        {web ? <a className="bl-value" href={x.url} target="_blank" rel="noopener">{x.value}</a>
+          : x.url ? <ChromeLink url={x.url} text={x.value} />
+          : <span className={`bl-value${plain ? ' copyable' : ''}`} {...(plain ? { 'data-copy': x.value } : {})} dangerouslySetInnerHTML={{ __html: renderInline(x.value) }} />}
+        {x.session && <Critter id={x.session} />}
+        {x.note && <div className="bl-note" dangerouslySetInnerHTML={{ __html: renderInline(x.note) }} />}
+      </div>
+    </div>
+  )
+}
+
+// A chrome:// page: a page cannot open one, so Codinger opens it in Chrome (server/index.ts open-url).
+// Where it cannot (not a Mac, a remote page), a click copies the address.
+function ChromeLink({ url, text }: { url: string; text: string }) {
+  const [note, setNote] = useState('')
+  const go = async () => {
+    try { await api('/api/open-url', 'POST', { url }); setNote('Opened in Chrome') }
+    catch { await navigator.clipboard.writeText(url).catch(() => {}); setNote('Copied: paste it in the address bar') }
+    setTimeout(() => setNote(''), 2500)
+  }
+  return <><button className="link bl-value" onClick={() => void go()}>{text}</button>{note && <span className="muted bl-flash"> {note}</span>}</>
+}
+
+// In work: one card for each session, one column. A crossed-off step has its check at the right.
+function Work({ sid }: { sid: string }) {
+  const st = useStore()
+  const b = st.boards[sid]
+  if (!b) return null
+  // This session first, then its children in the order they came.
+  const rows = Object.entries(b.work).sort(([a, x], [c, y]) => (a === sid ? -1 : c === sid ? 1 : x.t - y.t))
+  return (
+    <Pack keys={rows.map(([id]) => id)} min={340}>
+      {rows.map(([id, w]) => {
+        const s = st.sessions.find((x) => x.id === id || localId(x.id) === id)
+        const steps = stepsOf(w)
+        return (
+          <div key={id} className="board-card bw-row" data-pid={`board-work-${id}`} data-item={`work:${id}`} data-note-box="">
+            <div className="bw-who"><span dangerouslySetInnerHTML={{ __html: session(id) }} />{s && <span className={`bw-status st-${s.status}`}>{s.status === 'working' ? 'working' : s.status === 'asking' ? 'waits for you' : s.status === 'permission' ? 'needs permission' : 'idle'}</span>}<span className="grow" /><span className="bi-time" data-tip={`Updated ${timeAgo(w.t)}`}>{ago(w.t)}</span></div>
+            {w.now && <div className="bw-now" {...P(`work:${id}:now:${w.now}`)} dangerouslySetInnerHTML={{ __html: renderInline(w.now) }} />}
+            {steps.length > 0 && (
+              <ol className="bw-next">
+                {steps.map((n, i) => (
+                  <ListLine key={i} sid={sid} code={`work:${id}`} part={`work:${id}:step:${n.text}`} text={n.text} marker={`${i + 1}.`} className={n.done ? 'done' : ''}
+                    after={n.done ? <Lucide name="ack" size={13} className="bw-check" /> : null} />
+                ))}
+              </ol>
+            )}
+          </div>
+        )
+      })}
+    </Pack>
+  )
+}
+
+// A line of a list whose bullet or number is its reaction button (ReactButton, marker).
+// A line with details (LiveLine) shows them while the pointer is on it or on them; a click on the
+// line keeps them open until a click elsewhere.
+function ListLine({ sid, code, part, text, marker, className = '', after, detail }: { sid: string; code: string; part: string; text: string; marker: string; className?: string; after?: React.ReactNode; detail?: { note?: string; url?: string; image?: string } }) {
+  const [pinned, setPinned] = useState(false)
+  const li = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (!pinned) return
+    const away = (e: PointerEvent) => { if (!li.current?.contains(e.target as Node)) setPinned(false) }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [pinned])
+  return (
+    <li ref={li} className={`board-li ${className}${detail ? ' has-detail' : ''}${pinned ? ' pinned' : ''}`} {...P(part)}
+      onClick={detail ? (e) => { if (!(e.target as Element).closest('a, button') && getSelection()?.isCollapsed !== false) setPinned(!pinned) } : undefined}>
+      <ReactButton sid={sid} place={{ code, line: lineOf(part), quote: plainText(text) }} mode="marker" className="board-marker" idle={marker} />
+      <span className="bw-step" dangerouslySetInnerHTML={{ __html: renderInline(text) }} />{after}
+      {detail && <Lucide name="info" size={12} className="bl-info" />}
+      {detail && (
+        <div className="bl-detail" data-note-box="">
+          {detail.note && <div className="md" dangerouslySetInnerHTML={{ __html: renderText(detail.note) }} />}
+          {detail.url && (/^https?:/.test(detail.url) ? <a href={detail.url} target="_blank" rel="noopener">{detail.url}</a> : <ChromeLink url={detail.url} text={detail.url} />)}
+          {detail.image && <img src={media(detail.image)} alt="" loading="lazy" />}
+        </div>
+      )}
+    </li>
+  )
+}
+
+// The user's message with a reply, in the transcript: it shows the conversation, then that message.
+function showMessage(sid: string, seq: string) {
+  setPanel(sid, { wide: false })
+  changed()
+  requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>(`.user-wrap[data-seq="${CSS.escape(seq)}"]`)
+    if (!el) return
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash')
+  })
+}
+
+function Filed({ sid, filed, hidden }: { sid: string; filed: FiledItem[]; hidden: BoardItem[] }) {
+  return (
+    <div className="board-filed-list">
+      {hidden.map((i) => (
+        <div key={i.id} className="board-card bf-row hidden-item">
+          <div className="bf-title">{i.title}</div>
+          <div className="muted">You hid it. The agent files or removes it.</div>
+        </div>
+      ))}
+      {filed.map((f, k) => (
+        <div key={`${f.id}-${k}`} className="board-card bf-row" data-pid={`board-filed-${f.id}`} data-item={f.id} data-note-box="">
+          <div className="bf-meta"><span className="muted bi-time">{new Date(f.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>{f.tag && <TagPill tag={f.tag} />}</div>
+          <div className="bf-title" {...P(`filed:${f.id}:${f.t}`)}>{f.title}</div>
+          {f.result && <div className="bf-result" dangerouslySetInnerHTML={{ __html: renderInline(f.result) }} />}
+          {f.quote && <div className="bf-quote">You: {f.quote}</div>}
+          {f.source && (/^\d+$/.test(f.source)
+            ? <button className="link bf-source" onClick={() => showMessage(sid, f.source!)}>Show your reply in the chat</button>
+            : <div className="bf-source muted" dangerouslySetInnerHTML={{ __html: renderInline(/^session:/.test(f.source) ? `[](${f.source})` : `\`${f.source}\``) }} />)}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// The tab's count: the items of Needs you that are new since the user last saw the board, or that
+// block work (then red). Acknowledged, hidden, and drafted items do not count.
+export function BoardCount({ sid }: { sid: string }) {
+  const st = useStore()
+  useEffect(() => loadBoard(sid), [sid])
+  const b = st.boards[sid]
+  if (!b) return null
+  const seen = seenAt(sid)
+  const open = b.items.filter((i) => !i.hidden && !i.ack && !i.later && i.kind !== 'todo' && !boardDraft(sid, i.id))
+  const block = open.filter(blocking).length
+  const n = open.filter((i) => blocking(i) || i.changed > seen).length
+  return n > 0 ? <span className={`count board-count${block ? ' blocks' : ''}`}>{n}</span> : null
+}

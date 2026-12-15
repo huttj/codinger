@@ -1,4 +1,4 @@
-// The panel beside a session, one tab at a time: its questions and items (Issues, AttentionPanel.tsx),
+// The panel beside a session, one tab at a time: its board (Board, Board.tsx), its questions and items (Issues, AttentionPanel.tsx),
 // what its agent showed (Artifacts, Artifacts.tsx), and its files (Files, FileBrowser.tsx).
 // wide: it takes the conversation's place too, because you asked or because the two do not fit
 // side by side (auto). swap: it takes the large space, and the conversation the column at the side.
@@ -10,13 +10,15 @@ import { useItems } from '../items.ts'
 import { ArtifactIcon, ArtifactPane, NarrowIcon, WideIcon } from './Artifacts.tsx'
 import { AttentionPanel, ItemCount } from './AttentionPanel.tsx'
 import { FileBrowser } from './FileBrowser.tsx'
+import { Board, BoardCount } from './Board.tsx'
+import { BoardIcon } from './BoardIcons.tsx'
 import { useReview } from './Review.tsx'
 import { FolderIcon, PanelIcon, SwapIcon } from './Icons.tsx'
 import { dragSwap } from '../panelDrag.ts'
 import type { SessionMeta } from '../../../shared/types.ts'
 
-const LABEL: Record<PanelTab, string> = { preview: 'Artifacts', files: 'Files', items: 'Issues' }
-const ICON: Record<PanelTab, React.ReactNode> = { preview: <ArtifactIcon size={13} />, files: <FolderIcon size={13} />, items: <PanelIcon size={13} /> }
+const LABEL: Record<PanelTab, string> = { board: 'Board', preview: 'Artifacts', files: 'Files', items: 'Issues' }
+const ICON: Record<PanelTab, React.ReactNode> = { board: <BoardIcon size={13} />, preview: <ArtifactIcon size={13} />, files: <FolderIcon size={13} />, items: <PanelIcon size={13} /> }
 
 // full: the session's width, which the panel takes when wide. swap: the panel is in the large space
 // and the conversation in the column at the side (SessionView.tsx).
@@ -41,7 +43,7 @@ export function SidePanel({ m, tab, tabs, width, full, wide, auto, swap, onTab, 
       <div className="panel-tabs" role="tablist" onPointerDown={grab}>
         {tabs.map((t) => (
           <button key={t} role="tab" aria-selected={t === tab} className={`panel-tab${t === tab ? ' on' : ''}`} data-pid={`panel-tab-${t}`} onClick={() => onTab(t)}>
-            {ICON[t]}<span>{LABEL[t]}</span>{t === 'items' && waiting.length > 0 && <ItemCount items={waiting} />}{t === 'files' && left > 0 && <span className="count rv-count">{left}</span>}
+            {ICON[t]}<span>{LABEL[t]}</span>{t === 'items' && waiting.length > 0 && <ItemCount items={waiting} />}{t === 'board' && <BoardCount sid={m.id} />}{t === 'files' && left > 0 && <span className="count rv-count">{left}</span>}
           </button>
         ))}
         <span className="grow" />
@@ -50,7 +52,7 @@ export function SidePanel({ m, tab, tabs, width, full, wide, auto, swap, onTab, 
       </div>
       {tabs.filter((t) => seen.has(t)).map((t) => (
         <div key={t} className="panel-body" hidden={t !== tab}>
-          {t === 'preview' ? <ArtifactPane sid={m.id} openChat={() => { if (auto) onHide(); else if (wide) onWide() }} /> : t === 'files' ? <FileBrowser m={m} width={wide ? full : swap ? full - width : width} /> : <AttentionPanel sid={m.id} />}
+          {t === 'board' ? <Board sid={m.id} visible={t === tab} /> : t === 'preview' ? <ArtifactPane sid={m.id} openChat={() => { if (auto) onHide(); else if (wide) onWide() }} /> : t === 'files' ? <FileBrowser m={m} width={wide ? full : swap ? full - width : width} /> : <AttentionPanel sid={m.id} />}
         </div>
       ))}
     </aside>

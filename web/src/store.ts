@@ -10,6 +10,7 @@ import { applyAppearance, holdingAppearance } from './appearance.ts'
 import { isReaction } from './emoji.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
 import type { LineComment, Verdict } from '../../shared/review.ts'
+import type { Board, BoardReplyPart } from '../../shared/board.ts'
 import { DEFAULT_HUB, hubName } from '../../shared/hub.ts'
 import { MAIN, changesOf, cleanWorkspaces, latestWs, listOf, mergeWs, sameWs, workspaceIn, type Workspace, type WsState } from '../../shared/workspaces.ts'
 
@@ -31,7 +32,9 @@ export type LineDraft = { id: string; kind: 'line'; createdAt: number } & LineCo
 // A comment on an artifact in the preview pane (ArtifactNotes.tsx); reaction: an emoji alone.
 export type ArtDraft = { id: string; kind: 'artifact'; anchor: ArtifactAnchor; quote: string; text: string; images: ImageRef[]; createdAt: number; reaction?: boolean }
 // editedAt: your last change to its text (attention data, server/attention.ts).
-export type Draft = (NoteDraft | ArtDraft | AnswerDraft | DismissDraft | DoneDraft | VerdictDraft | LineDraft) & { editedAt?: number }
+// A reply on an item of the session's board (Board.tsx); item '' with act 'ask': the user asks for a board.
+export type BoardDraft = { id: string; kind: 'board'; item: string; title: string; act: BoardReplyPart['act']; choices: string[]; text: string; images: ImageRef[]; createdAt: number }
+export type Draft = (NoteDraft | ArtDraft | AnswerDraft | DismissDraft | DoneDraft | VerdictDraft | LineDraft | BoardDraft) & { editedAt?: number }
 // startedAt and editedAt: the first and the last keystroke in the text (attention data).
 export type Composer = { text: string; images: ImageRef[]; startedAt?: number; editedAt?: number }
 
@@ -57,7 +60,7 @@ export type Machine = {
 }
 
 // The tabs of the panel beside a session: what its agent showed, its files, its questions and items.
-export type PanelTab = 'preview' | 'files' | 'items'
+export type PanelTab = 'board' | 'preview' | 'files' | 'items'
 // The panel of one session: its tab (null: closed), the tab it opens on again, whether it
 // takes the conversation's place too, whether it swapped places with the conversation (swap: the
 // panel in the large space, the conversation in the narrow column at the side), whether the panel
@@ -78,6 +81,7 @@ type State = {
   streaming: Record<string, string>
   selected: string
   drafts: Record<string, Draft[]>
+  boards: Record<string, Board>   // each session's board, once loaded (loadBoard) or sent
   composer: Record<string, Composer>
   focus: string | null       // a draft id whose textarea should take focus
   showArchived: boolean
@@ -149,6 +153,7 @@ export const state = {
   // .v2: see sharedKey below; the first load after the change reads the old key.
   drafts: saved('codinger.drafts.v2', null) ?? saved('codinger.drafts', {}),
   composer: saved('codinger.composer.v2', null) ?? saved('codinger.composer', {}),
+  boards: {},
   focus: null,
   showArchived: false,
   sideOpen: false,
@@ -671,6 +676,7 @@ function onServer(m: ServerMsg, machine: string) {
     case 'tasks': M.tasks = m.tasks; break
     // Artifacts run on this page's own machine (on the web, the first one).
     case 'artifacts': if (looks) { state.artifacts = m.artifacts; state.artifactsPort = m.port; state.artifactsDir = m.dir ?? ''; state.prolifica = m.prolifica }; break
+    case 'board': state.boards = { ...state.boards, [g(m.sessionId)]: m.board }; break
     // An agent showed a page: it opens in the Preview tab (agentShows: in the large space only when you are not in its chat).
     case 'preview': {
       const sid = g(m.sessionId)
@@ -727,7 +733,7 @@ function onServer(m: ServerMsg, machine: string) {
       // Comments and answers on messages that are gone go with them.
       const gone = (msg: string) => Number(msg.split(/[.:]/)[0]) >= m.seq
       // Comments on artifacts stay: they are on no message.
-      state.drafts[sid] = draftsOf(sid).filter((d) => d.kind === 'artifact' || !gone(d.kind === 'note' ? d.anchor.msg : d.kind === 'answer' ? d.askKey : d.kind === 'verdict' || d.kind === 'line' ? d.group ?? '' : d.key))
+      state.drafts[sid] = draftsOf(sid).filter((d) => d.kind === 'artifact' || d.kind === 'board' || !gone(d.kind === 'note' ? d.anchor.msg : d.kind === 'answer' ? d.askKey : d.kind === 'verdict' || d.kind === 'line' ? d.group ?? '' : d.key))
       break
     }
   }
@@ -963,6 +969,7 @@ const cmp = (a: number[], b: number[]) => { for (let i = 0; i < Math.max(a.lengt
 
 export function hasContent(d: Draft): boolean {
   if (d.kind === 'dismiss' || d.kind === 'done' || d.kind === 'verdict') return true
+  if (d.kind === 'board') return d.act !== 'reply' || !!(d.text.trim() || d.images.length || d.choices.length)
   if (d.kind === 'line') return !!d.text.trim()
   // A draft goes back when edited, or approved as it is.
   if (d.kind === 'answer' && d.original != null) return !!d.text.trim() && (d.text.trim() !== d.original.trim() || !!d.approved)
@@ -1049,6 +1056,14 @@ export function queuedParts(sid: string, leftOpen: { key: string; label: string 
     return [{ ...c, ...at(d) }]
   })
   if (files.length || comments.length) parts.push({ kind: 'review', text: '', files, comments })
+  // Replies on the board, in the order you wrote them, as one part; their images go with it.
+  const board = mine.filter((d): d is BoardDraft => d.kind === 'board' && hasContent(d))
+  if (board.length) parts.push({
+    kind: 'board', text: '',
+    items: board.map((d) => ({ id: d.item, title: d.title, act: d.act, ...(d.choices.length ? { choices: d.choices } : {}), ...(d.text.trim() ? { text: d.text.trim() } : {}), ...(d.images.length ? { images: d.images.length } : {}) })),
+    images: board.flatMap((d) => d.images),
+    ...(keep ? { createdAt: Math.min(...board.map((d) => d.createdAt)) } : {}),
+  })
   if (done.length) parts.push({ kind: 'done', text: '', items: done })
   if (dismissed.length) parts.push({ kind: 'dismiss', text: '', items: dismissed })
   if (pending.length) parts.push({ kind: 'pending', text: '', items: pending })
@@ -1215,3 +1230,28 @@ export function moveToWorkspace(s: SessionMeta, ws: string) {
   changed()
   void api(`/api/sessions/${s.id}`, 'PATCH', { workspace: ws })
 }
+
+// ---- boards (Board.tsx, shared/board.ts) ---------------------------------------------
+
+const boardLoads = new Set<string>()
+export function loadBoard(sid: string) {
+  if (state.boards[sid] || boardLoads.has(sid)) return
+  boardLoads.add(sid)
+  void api<Board>(`/api/sessions/${sid}/board`, 'GET').then((b) => { if (!state.boards[sid]) { state.boards = { ...state.boards, [sid]: b }; changed() } }).catch(() => {}).finally(() => boardLoads.delete(sid))
+}
+export const boardDraft = (sid: string, item: string, act?: BoardDraft['act']) => draftsOf(sid).find((d): d is BoardDraft => d.kind === 'board' && d.item === item && (!act || d.act === act))
+// The one draft of an item: a reply, an acknowledgment or a hide replaces another of the same item.
+export function setBoardDraft(sid: string, item: string, title: string, act: BoardDraft['act'], patch: Partial<Pick<BoardDraft, 'choices' | 'text' | 'images'>> = {}) {
+  const before = draftsOf(sid)
+  const was = boardDraft(sid, item)
+  const d: BoardDraft = was && was.act === act ? { ...was, ...patch } : { id: uid(), kind: 'board', item, title, act, choices: [], text: '', images: [], createdAt: Date.now(), ...patch }
+  state.drafts[sid] = was ? before.map((x) => x === was ? { ...d, ...('text' in patch ? { editedAt: Date.now() } : {}) } : x) : [...before, d]
+  if (was && was.act === act && Object.keys(patch).every((k) => k === 'text')) draftsChanged(sid, before)
+  else changed()
+}
+export function dropBoardDraft(sid: string, item: string) {
+  state.drafts[sid] = draftsOf(sid).filter((d) => !(d.kind === 'board' && d.item === item))
+  changed()
+}
+// The board's Send button sends through the composer (SessionView.tsx), with its checks.
+export const requestSend = (sid: string) => window.dispatchEvent(new CustomEvent('codinger:send', { detail: { sid } }))

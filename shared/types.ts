@@ -4,6 +4,7 @@ import type { ProviderId } from './providers.ts'
 
 import type { PreviewMode } from './linkpreview.ts'
 import type { Look } from './looks.ts'
+import type { Board, BoardReplyPart } from './board.ts'
 import type { Appearance } from './appearance.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from './artifacts.ts'
 import type { UpdateMode, UpdateStatus } from './update.ts'
@@ -231,6 +232,8 @@ export type Part = Stamps & (
   // Verdicts on the agent's changes and comments on their lines (shared/review.ts).
   | { kind: 'review'; text: string; files: FileVerdict[]; comments: LineComment[]; images?: ImageRef[] }
   // A message from another session (see Mail); relation: what the sender is to this session.
+  // The user's replies on the session's board (shared/board.ts); images: pasted in the replies.
+  | { kind: 'board'; text: string; items: BoardReplyPart[]; images?: ImageRef[] }
   | { kind: 'mail'; text: string; id: string; from: string; title: string; relation?: 'parent' | 'child'; replyTo?: { id: string; text: string }; idle?: boolean; decided?: boolean; endTurn?: boolean; interrupt?: boolean; waits?: boolean; images?: ImageRef[]; files?: MailFile[] })
 
 export type Block =
@@ -349,6 +352,8 @@ export type ServerMsg =
   | { type: 'artifacts'; artifacts: Artifact[]; port: number; prolifica: ProlificaState; dir?: string }
   // An agent showed something in its session's preview pane (show_artifact).
   | { type: 'preview'; sessionId: string; target: PreviewTarget; at: number }
+  // A session's board changed (server/board.ts).
+  | { type: 'board'; sessionId: string; board: Board }
 
 // A long-running command an agent started with start_task (server/tasks.ts).
 // notify: how the agent hears that it ended: with its next message, in a turn of

@@ -152,6 +152,8 @@ export function postRemote(to: Session, from: string, title: string, text: strin
 
 // Codinger's note to a session (server/remotemail.ts: your answer about its message to another machine).
 export const noteTo = (s: Session, text: string) => { post(s, { from: s.meta.id, title: s.meta.title, text, decided: true }) }
+// Codinger's note to a lead about its child (server/board.ts: the child waits for the user's permission).
+export const noteFrom = (to: Session, from: Session, text: string) => { post(to, { from: from.meta.id, title: from.meta.title, text, decided: true }) }
 
 // What the sender hears of its message.
 // A child's prompt cache: a message after it expires writes the whole context to the cache again.

@@ -586,6 +586,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
   const answers = drafts.filter((d) => d.kind === 'answer').length
   const dismissed = drafts.filter((d) => d.kind === 'dismiss').length
   const done = drafts.filter((d) => d.kind === 'done').length
+  const boardReplies = drafts.filter((d) => d.kind === 'board').length
   const [sending, setSending] = useState(false)
   const busy = m.status === 'working' || m.status === 'permission'
   // Sending while questions or items are still open warns once; sending again
@@ -650,10 +651,18 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
     commentSends.set(m.id, go)
     return () => { if (commentSends.get(m.id) === go) commentSends.delete(m.id) }
   }, [m.id])
+  // The Send button of the board (Board.tsx) sends the same queue, with the same checks.
+  const submitRef = useRef(submit)
+  submitRef.current = submit
+  useEffect(() => {
+    const on = (e: Event) => { if ((e as CustomEvent<{ sid: string }>).detail.sid === m.id) submitRef.current() }
+    window.addEventListener('codinger:send', on)
+    return () => window.removeEventListener('codinger:send', on)
+  }, [m.id])
   return (
     <div className="composer">
       <RunningTasks sid={m.id} bg={m.background} />
-      {(!!m.mail?.length || notes > 0 || verdicts > 0 || reactions > 0 || answers > 0 || dismissed > 0 || done > 0 || open.length > 0) && (
+      {(!!m.mail?.length || notes > 0 || verdicts > 0 || reactions > 0 || answers > 0 || dismissed > 0 || done > 0 || boardReplies > 0 || open.length > 0) && (
         <div className="queue">
           <Mailbox m={m} />
           {verdicts > 0 && <span className="chip static">{verdicts} {verdicts === 1 ? 'verdict' : 'verdicts'}</span>}
@@ -661,6 +670,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
           {reactions > 0 && <span className="chip static">{reactions} {reactions === 1 ? 'reaction' : 'reactions'}</span>}
           {answers > 0 && <span className="chip static">{answers} {answers === 1 ? 'answer' : 'answers'}</span>}
           {done > 0 && <span className="chip static">{done} done</span>}
+          {boardReplies > 0 && <button className="chip" onClick={() => { setPanel(m.id, { tab: 'board' }); changed() }}>{boardReplies} board {boardReplies === 1 ? 'reply' : 'replies'}</button>}
           {dismissed > 0 && <DismissedChip sid={m.id} />}
           {open.length > 0 && <button className={`chip open-chip${warned ? ' warn' : ''}`} onClick={() => revealItem(open[0].key)}>{open.length} open</button>}
         </div>
@@ -753,7 +763,8 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
   // nothing for does not show. Each session has its own tab, wide and width; the tab and wide of
   // the selected one are in the page's address (url.ts).
   const canPreview = hasPreview(id)
-  const tabs = (['items', 'preview', 'files'] as const).filter((t) => t === 'files' || (t === 'preview' ? canPreview : items.length > 0))
+  // Every session has a board (Board.tsx); an empty one offers to ask the agent for one.
+  const tabs = (['board', 'items', 'files', 'preview'] as const).filter((t) => t === 'files' || t === 'board' || (t === 'preview' ? canPreview : items.length > 0))
   const panel = panelOf(id)
   const tab = panel.tab && tabs.includes(panel.tab) ? panel.tab : null
   const setTab = (t: PanelTab | null) => { setPanel(id, { tab: t }); changed() }
@@ -801,7 +812,7 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
       <SessionHeader m={m} extra={<>
         {extra}
       </>} end={
-        <button className={`panel-toggle icon-tall${tab ? ' on' : ''}`} data-tip={tab ? 'Hide the panel' : 'Show the panel: issues, artifacts, files'} onClick={togglePanel}><PanelIcon size={15} />{open.length > 0 && <ItemCount items={open} />}</button>
+        <button className={`panel-toggle icon-tall${tab ? ' on' : ''}`} data-tip={tab ? 'Hide the panel' : 'Show the panel: board, issues, files, artifacts'} onClick={togglePanel}><PanelIcon size={15} />{open.length > 0 && <ItemCount items={open} />}</button>
       } />
       <div ref={body} className={`session-body${wide ? ' panel-wide' : swap ? ' panel-swap' : ''}${tab && left ? ' panel-left' : ''}`}>
         <DropZone m={m} width={swap && !wide ? fit : undefined}>

@@ -1,0 +1,242 @@
+/* The Board tab (components/Board.tsx). The same text size and reading scale as the chat
+   (.transcript-wrap in styles.css); compact cards, 4px corners (~/.claude/ui-style-guide.md, section 9).
+   Normal text is dark; only what does not matter now is muted. Colour means urgency (red) and
+   importance (a glowing yellow border). A selection comments (FileNotes.tsx, no gutter); the kind
+   icon at the start of a card's title is its reaction button. */
+.board { --fs: var(--read-scale, 1); --gut: 12px; --hover-line: color-mix(in srgb, var(--text) 28%, var(--line)); flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); padding: 0 12px 24px 0; font-size: calc(14px * var(--fs)); line-height: 1.45; color: var(--text); }
+.board .grow { flex: 1; }
+.board-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 12px; }
+.board-empty p { margin: 0; }
+.board-row { display: flex; gap: 8px; align-items: center; }
+/* Its height does not change when the Send button comes or goes. */
+.board-top { display: flex; align-items: center; gap: 8px; min-height: calc(30px * var(--fs, 1)); box-sizing: content-box; padding: 6px 0 4px var(--gut); position: sticky; top: 0; background: var(--panel); z-index: 5; }
+.board-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; font-size: calc(15px * var(--fs, 1)); }
+.board-updated { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; font-size: calc(12.5px * var(--fs, 1)); }
+/* The Send button keeps its size; the title and the time give way. */
+.board-send { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; border-radius: 4px; padding: 2px 10px; align-self: center; }
+.board-box { position: relative; }
+.board-body { position: relative; padding-left: var(--gut); }
+/* One column for each section when there is room; the band then heads its column. */
+.board-body.cols-2, .board-body.cols-4 { display: flex; gap: 12px; align-items: flex-start; }
+.board-body.cols-2 > .board-col, .board-body.cols-4 > .board-col { flex: 1 1 0; }
+.board-body:not(.cols-1) .board-band { width: 100%; margin: 0 0 8px; padding: 4px 8px; border-radius: 4px; }
+.board-body:not(.cols-1) .board-section.closed .board-band { margin-bottom: 0; }
+.board-body:not(.cols-1) .bl-split { grid-template-columns: 1fr !important; }
+.board-col { min-width: 0; }
+/* Packed cards (Pack in Board.tsx): columns of cards, each card in the shortest column. */
+.board-pack { display: flex; align-items: flex-start; }
+.board-pack-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.board-pack-col > * > .board-item, .board-pack-col > * > .board-card { margin: 0; }
+
+/* A section: a subtle band from edge to edge; a click folds what is under it. */
+.board-section { margin-top: 10px; }
+.board-band { display: flex; align-items: center; gap: 6px; width: calc(100% + var(--gut) + 12px); margin: 0 -12px 8px calc(-1 * var(--gut)); padding: 4px 12px 4px calc(var(--gut) - 4px);
+  border: none; border-radius: 0; background: light-dark(color-mix(in srgb, var(--muted) 9%, transparent), rgba(0, 0, 0, .28)); color: var(--text); text-align: left; cursor: pointer;
+  font-size: calc(12px * var(--fs, 1)); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.board-band:hover { background: light-dark(color-mix(in srgb, var(--muted) 15%, transparent), rgba(0, 0, 0, .38)); }
+.board-band { touch-action: none; user-select: none; }
+body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
+/* A section you drag, the small picture of it that follows the pointer, and the whole section it would swap with. */
+.board-section.dragging { opacity: .45; }
+.board-section.drop { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.board-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; overflow: hidden; border-radius: 4px; background: var(--panel); box-shadow: 0 6px 20px rgba(0, 0, 0, .3); opacity: .95; }
+.board-ghost > * { transform: scale(.35); transform-origin: 0 0; margin: 0; }
+.board-band .chevron { transition: transform .15s; transform: rotate(90deg); color: var(--muted); }
+.board-section.closed .board-band { margin-bottom: 0; }
+.board-section.closed .board-band .chevron { transform: none; }
+.board-band .icon { position: relative; top: -0.04em; }
+.board-n { font-weight: 500; color: var(--muted); }
+.board-none { font-size: calc(13px * var(--fs, 1)); padding: 2px 0 4px; }
+
+/* Cards fill each column from the top, then the next column. The gap between columns holds the
+   gutter of the cards at its right. */
+.board-cols { columns: 300px; column-gap: 10px; }
+.board-cols > * { break-inside: avoid; margin-bottom: 8px; }
+
+.board-item, .board-card { display: block; width: 100%; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 9px; color: var(--text); font: inherit; }
+.board-item { display: flex; flex-direction: column; }
+.board-item.urgent { background: color-mix(in srgb, var(--bad) 6%, var(--card)); border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); }
+.board-item.drafted { box-shadow: 0 0 0 1px var(--accent); border-color: var(--accent); }
+.board-item.folded { flex-direction: row; align-items: center; gap: 6px; padding: 4px 10px; }
+.board-item.folded .bi-title { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-item.acked { cursor: pointer; color: var(--muted); background: var(--panel); }
+.board-item.acked:hover { color: var(--text); }
+.bi-state { font-size: calc(13px * var(--fs, 1)); }
+
+/* Important, not urgent: a glowing yellow border that turns and breathes. */
+@property --board-turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.board-item.important { position: relative; border-color: transparent; isolation: isolate; animation: board-glow 3.2s ease-in-out infinite; }
+.board-item.important::before { content: ""; position: absolute; inset: -1px; border-radius: 5px; padding: 1.5px; pointer-events: none;
+  background: conic-gradient(from var(--board-turn), #f5c518, #fff0a0, #e0a000, #ffe066, #f5c518);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: board-turn 5s linear infinite; }
+@keyframes board-turn { to { --board-turn: 360deg; } }
+@keyframes board-glow { 0%, 100% { box-shadow: 0 0 6px 0 rgba(245, 197, 24, .35); } 50% { box-shadow: 0 0 14px 2px rgba(245, 197, 24, .6); } }
+@media (prefers-reduced-motion: reduce) { .board-item.important, .board-item.important::before { animation: none; } .board-item.important { box-shadow: 0 0 8px 1px rgba(245, 197, 24, .45); } }
+
+.bi-head { display: flex; align-items: flex-start; gap: 6px; }
+.bi-head .bi-title { flex: 1; min-width: 0; font-weight: 650; }
+.bi-head .bi-critter { margin-top: .15em; }
+/* Reactions (ReactButton in Board.tsx). On hover a button shows your last emoji, at the size of the text. */
+.board-react { display: inline-flex; align-items: center; justify-content: center; padding: 0 1px; border: none; border-radius: 4px; background: none; cursor: pointer; touch-action: none; user-select: none; line-height: 1; color: inherit; font: inherit; }
+.board-react { position: relative; }
+/* On hover, your last emoji over the icon or the marker, at full size, without moving the text. */
+.board-react .br-last { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: calc(18px * var(--fs, 1)); line-height: 1; pointer-events: none; }
+.board-react:not(.has):hover .br-idle { visibility: hidden; }
+.board-react:not(.has):hover .br-last { display: block; }
+.board-react.has { gap: 1px; }
+.board-react.has .em { font-size: calc(15px * var(--fs, 1)); line-height: 1.2; }
+.board-react.draft { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.board-react:not(.stack):hover { background: color-mix(in srgb, var(--muted) 14%, transparent); }
+/* The kind icon, inline at the start of a card's title. */
+.bi-kindreact { vertical-align: -0.12em; margin-right: 6px; padding: 0; justify-content: flex-start; }
+.bi-kindreact .br-idle { display: inline-flex; color: var(--muted); }
+.bi-kindreact.k-decide .br-idle { color: var(--blue); }
+.bi-kindreact.k-do .br-idle { color: var(--hot); }
+.bi-kindreact.k-info .br-idle { color: var(--accent); }
+.board-item { position: relative; }
+/* A card's reactions, and your last emoji on hover: a box in the card's top-left corner, flush with
+   its edge, over the card's padding and the kind icon, with a border as beside a reply in the chat.
+   The button stays in the title (the box is placed from the card), so the text never moves. */
+.bi-kindreact { position: static; }
+.bi-kindreact .br-over, .bi-kindreact .br-last { position: absolute; left: 0; top: 0; transform: none; z-index: 2; display: none; align-items: center; justify-content: center;
+  width: calc(28px * var(--fs, 1)); height: calc(28px * var(--fs, 1)); padding: 0; overflow: hidden; border: 1px solid transparent; border-radius: 4px; background: none; pointer-events: auto; }
+/* As in the chat's gutter: the hover preview on the page's ground with a darker line; a reaction not sent yet tinted. */
+.bi-kindreact .br-last { background: var(--bg); border-color: var(--hover-line); }
+.bi-kindreact .br-over { display: flex; }
+.bi-kindreact .br-over .em, .bi-kindreact .br-last { font-size: calc(var(--em, 20px) * var(--fs, 1)); line-height: 1; }
+.bi-kindreact .br-over .em + .em { margin-left: calc(var(--ov, 0px) * var(--fs, 1)); }
+.bi-kindreact:not(.has):hover .br-last { display: flex; }
+.bi-kindreact.has .br-idle { visibility: hidden; }
+.bi-kindreact.draft { background: none; }
+.bi-kindreact.draft .br-over { background: var(--accent-soft); }
+.bi-kindreact:hover { background: none; }
+.bi-kindreact:hover .br-over { border-color: var(--hover-line); }
+/* A line of a list: its bullet or number is its reaction button, in a slot of fixed size. Its
+   reactions and the hover preview sit over the slot, as in the chat's gutter (18px emoji in a 24px
+   box), so the text never moves. */
+.board-li { position: relative; display: flex; align-items: flex-start; list-style: none; padding: 3px 0; }
+.board-marker { position: relative; flex: none; justify-content: flex-end; width: 1.6em; height: 1.45em; margin-right: 7px; padding: 0; color: var(--muted); }
+.board-marker.has, .board-marker.has:hover { background: none; }
+.board-marker .br-stack { position: absolute; right: -4px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; height: calc(24px * var(--fs, 1)); padding: 0 3px; border: 1px solid transparent; border-radius: 6px; }
+.board-marker .br-stack .em { font-size: calc(18px * var(--fs, 1)); line-height: 1; }
+.board-marker .br-stack .em + .em { margin-left: -6px; }
+.board-marker.draft .br-stack { background: var(--accent-soft); }
+.board-marker:hover .br-stack { border-color: var(--hover-line); }
+.board-marker .br-last { left: auto; right: -4px; transform: translateY(-50%); font-size: calc(18px * var(--fs, 1)); padding: 0 3px; line-height: calc(24px * var(--fs, 1)); border: 1px solid var(--hover-line); border-radius: 6px; background: var(--bg); }
+/* The details of a line: while the pointer is on the line or on them, or after a click on the line. */
+.board-li.has-detail { cursor: pointer; }
+.bl-info { flex: none; margin: 0 0 0 5px; position: relative; top: .2em; color: var(--muted); }
+.bl-detail { display: none; position: absolute; left: calc(1.6em + 7px); top: 100%; z-index: 6; width: min(380px, 100%); padding: 6px 10px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); cursor: auto; }
+.board-li:hover > .bl-detail, .board-li.pinned > .bl-detail { display: block; }
+.bl-detail > * + * { margin-top: 6px; }
+.bl-detail .md > :first-child { margin-top: 0; }
+.bl-detail .md > :last-child { margin-bottom: 0; }
+.bl-detail a { display: block; overflow-wrap: anywhere; }
+.bl-detail img { display: block; max-width: 100%; border-radius: 4px; border: 1px solid var(--line); }
+/* New since the user last saw the board. */
+.bi-new { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); margin-top: .5em; }
+.bi-hide { flex: none; margin: -1px -6px 0 0; padding: 2px; color: var(--muted); }
+.bi-hide:hover { color: var(--text); }
+.bi-blocks { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: calc(13px * var(--fs, 1)); }
+.bi-blocks b { font-weight: 600; }
+.bi-later { margin-top: 1px; }
+.board-item.urgent .bi-blocks { color: var(--bad); }
+.bi-blocks .icon, .bi-later .icon { position: relative; top: -0.02em; }
+.bi-body { overflow-wrap: anywhere; margin-top: 1px; }
+.bi-body > :first-child { margin-top: 0; }
+.bi-body > :last-child { margin-bottom: 0; }
+.bi-body p { margin: 3px 0; white-space: pre-line; }
+.bi-options { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.bi-options .chip { border-radius: 4px; padding: 1px 8px; font-size: calc(13.5px * var(--fs, 1)); background: var(--card); }
+.bi-options .chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.bi-thread { margin-top: 6px; display: grid; gap: 3px; }
+.bi-msg { display: flex; gap: 6px; padding: 3px 8px; border-radius: 4px; background: var(--panel); }
+.bi-msg .md > :first-child { margin-top: 0; }
+.bi-msg .md > :last-child { margin-bottom: 0; }
+.bi-who { flex: none; font-weight: 650; }
+.bi-msg.from-agent .bi-who { color: var(--accent); }
+.bi-wait { font-size: calc(13px * var(--fs, 1)); }
+.bi-box { margin-top: 6px; }
+
+/* The foot: the age, the category and the sessions at the left; the actions at the right. It never wraps. */
+.bi-foot { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 6px; margin-top: auto; padding-top: 6px; }
+.bi-time { font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); white-space: nowrap; flex: none; }
+.bi-foot .reply-btn { padding: 1px 8px; border-radius: 4px; flex: none; }
+.bi-foot .bi-primary { color: var(--text); font-weight: 600; }
+/* The category: a tiny pill with its icon and name, in its colour. Its name gives way first. */
+.bi-tag { --c: var(--muted); display: inline-flex; align-items: center; gap: 3px; min-width: 0; flex: 0 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  border: 1px solid color-mix(in srgb, var(--c) 35%, var(--line)); background: color-mix(in srgb, var(--c) 8%, var(--card)); color: color-mix(in srgb, var(--c) 85%, var(--text));
+  border-radius: 4px; padding: 0 4px 0 3px; margin: -2px 0; font-size: calc(11px * var(--fs, 1)); line-height: 16px; font-weight: 600; text-transform: capitalize; }
+.bi-tag .icon { flex: none; }
+/* The colours of the categories (the swarm board artifact's). */
+.bi-tag.t-code { --c: light-dark(#3b6fd4, #86a8f0); }
+.bi-tag.t-deployment { --c: light-dark(#8a4fd0, #b997ee); }
+.bi-tag.t-product { --c: light-dark(#1f8a70, #58d7bb); }
+.bi-tag.t-legal { --c: light-dark(#b4530a, #f0a35c); }
+.bi-tag.t-housekeeping { --c: light-dark(#6a6b65, #a2a39c); }
+.bi-tag.t-testing { --c: light-dark(#c2337a, #ee86b6); }
+/* A session as its critter alone. */
+.board .bi-critter { display: inline-flex; flex: none; text-decoration: none; padding: 0; gap: 0; }
+.board .bi-critter .session-link-critter { margin: 0; }
+.bl-list-head .bi-critter, .bl-row .bi-critter { margin-left: 6px; vertical-align: middle; }
+
+/* A value to copy: a click copies it, and it says so for a moment. */
+.board-body code, .board-body .copyable { cursor: copy; }
+.board-body .copyable:hover, .board-body code:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 3px; }
+.board-body .copied { position: relative; }
+.board-body .copied::after { content: "Copied"; position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%); padding: 1px 6px; border-radius: 4px;
+  background: var(--text); color: var(--bg); font: 600 calc(11px * var(--fs, 1)) / 1.5 var(--font); white-space: nowrap; pointer-events: none; }
+
+/* You can test now: values at the left, the lists to react to at the right (stacked when narrow). */
+.bl-split { display: grid; grid-template-columns: 1fr; gap: 8px var(--gut); align-items: start; }
+.board-body.wide .bl-split:has(> :nth-child(2)) { grid-template-columns: 1fr 1fr; }
+.bl-row { padding: 3px 0; }
+.bl-row + .bl-row { margin-top: 4px; }
+/* The label above its value. */
+.bl-label { color: var(--muted); font-size: calc(12.5px * var(--fs, 1)); }
+.bl-value { font-weight: 600; overflow-wrap: break-word; }
+.bl-note { font-size: calc(13px * var(--fs, 1)); overflow-wrap: anywhere; }
+.bl-note.mono { font-family: var(--mono); font-size: calc(12px * var(--fs, 1)); color: var(--muted); }
+.bl-flash { font-size: calc(13px * var(--fs, 1)); }
+.board button.link.bl-value { font: inherit; font-weight: 600; padding: 0; margin: 0; border: none; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.bl-list + .bl-list { margin-top: 8px; }
+.bl-list-head { font-weight: 650; padding: 3px 0 1px; }
+/* A bullet list: the reaction button of a line shows at its bullet. */
+.bl-lines { margin: 2px 0 2px; padding-left: 0; }
+.board-fold { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 5px; padding: 0; border: none; background: none; font-size: calc(12px * var(--fs, 1)); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--text); cursor: pointer; }
+.board-fold .chevron { transition: transform .15s; }
+.board-fold.on .chevron { transform: rotate(90deg); }
+
+/* In work: one column. A crossed-off step has its check at the right edge, level with its text. */
+.bw-who { display: flex; align-items: center; gap: 6px; font-weight: 650; }
+.bw-who .bi-time { font-weight: 400; }
+.bw-status { font-size: calc(12px * var(--fs, 1)); font-weight: 500; border-radius: 4px; padding: 0 5px; background: var(--panel); }
+.bw-status.st-working { color: var(--ok); }
+.bw-status.st-asking, .bw-status.st-permission { color: var(--hot); }
+.bw-now { margin-top: 2px; }
+.bw-next { margin: 4px 0 2px; padding-left: 0; }
+.bw-next li { margin: 2px 0; }
+.bw-next li > .bw-step { display: inline; }
+.bw-next li.done { color: var(--muted); }
+.bw-next li.done .board-marker { color: var(--muted); }
+.bw-next li.done .bw-step { text-decoration: line-through; }
+/* The check of a crossed-off step, right after its text, level with it. */
+.bw-check { color: var(--ok); margin-left: 6px; vertical-align: -0.14em; }
+
+.board-filed-list { display: grid; gap: 6px; }
+.bf-row { padding: 5px 10px; }
+.bf-row .bf-title { font-weight: 600; }
+.bf-meta { display: flex; align-items: center; gap: 6px; }
+.bf-result { margin-top: 1px; }
+.bf-quote { margin-top: 2px; font-style: italic; }
+.bf-source { font-size: calc(13px * var(--fs, 1)); margin-top: 2px; }
+.bf-row.hidden-item { color: var(--muted); }
+
+/* The tab's count and the sent replies in the transcript. */
+.board-archive-btn { flex: none; white-space: nowrap; align-self: center; border-radius: 4px; padding: 2px 8px; }
+.board-archive-btn .back { transform: rotate(180deg); }
+.board-filed-list { max-width: 720px; }
+.count.board-count { background: var(--blue); }
+.count.board-count.blocks { background: var(--bad); }
+.sent-board-item + .sent-board-item { margin-top: 3px; }

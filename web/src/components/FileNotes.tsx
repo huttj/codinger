@@ -59,12 +59,21 @@ type Props = {
   unit: string                                  // a selector for the parts of the text in order, each with its lines
   gutter: boolean                               // cards beside the text when there is room
   deps: unknown                                 // changes when the text renders anew
+  // false: no gutter of reactions (the Board, which has its own); a reaction on words keeps its
+  // highlight, and a click on it opens a comment there, with the reaction in its row. Comments that
+  // went do not show, and a card shows only after a click on its passage.
+  reactions?: boolean
 }
 
-export function FileNotes({ sid, path, rel, group, root, box, column, unit, gutter, deps }: Props) {
+// The id of what a passage is on (the Board's item: its closest [data-item]), for the comment's code.
+const itemOf = (el: Element | null | undefined) => el?.closest<HTMLElement>('[data-item]')?.dataset.item ?? ''
+
+export function FileNotes({ sid, path, rel, group, root, box, column, unit, gutter, deps, reactions = true }: Props) {
   const all = linesOf(sid, path)
   const notes = all.filter((d) => !d.reaction)
-  const sent = sentOn(sid, path)
+  const sent = reactions ? sentOn(sid, path) : []
+  // With no gutter (reactions false), a reaction keeps its passage highlighted, and its card shows its emoji.
+  const reacted = reactions ? [] : all.filter((d) => d.reaction && !d.whole).map(({ id, kind: _, createdAt: __, ...c }) => ({ ...c, id: `react:${id}` }))
   // The parts of the text with lines from a to b (on the same side of a change).
   const units = (a: number, b: number, old?: boolean) => [...root.current?.querySelectorAll<HTMLElement>(unit) ?? []]
     .filter((x) => Number(x.dataset.end) >= a && Number(x.dataset.line) <= b && !!x.dataset.old === !!old)
@@ -82,7 +91,7 @@ export function FileNotes({ sid, path, rel, group, root, box, column, unit, gutt
 
   // The passage of each comment in yellow, as in the chat: darker for one not sent yet. A comment
   // on whole lines (from their numbers) has its lines marked instead; a reaction has none.
-  const key = JSON.stringify([notes.map((d) => [d.id, d.line, d.end, d.quote]), sent.map((c) => [c.line, c.end, c.quote, c.reaction])])
+  const key = JSON.stringify([notes.map((d) => [d.id, d.line, d.end, d.quote]), reacted.map((d) => [d.id, d.quote]), sent.map((c) => [c.line, c.end, c.quote, c.reaction])])
   useEffect(() => {
     const keys: string[] = []
     const mark = (k: string, kind: string, c: LineComment) => {
@@ -90,9 +99,26 @@ export function FileNotes({ sid, path, rel, group, root, box, column, unit, gutt
       if (r) { keys.push(k); setHighlights(k, kind, [r]) }
     }
     for (const d of notes) mark(`fbnote:${d.id}`, 'draft', d)
-    for (const c of sent) if (!c.reaction) mark(`fbnote:${c.id}`, 'sent', c)
+    for (const d of reacted) mark(`fbnote:${d.id}`, 'draft', d)
+    for (const c of sent) if (!c.reaction || (!reactions && !c.whole)) mark(`fbnote:${c.id}`, 'sent', c)
     return () => { for (const k of keys) setHighlights(k, 'draft', []) }
   }, [key, deps])
+
+  // With no gutter, a click on the highlight of a reaction opens a comment at its place: the card's
+  // row of emoji shows the reaction, to take it off or add words.
+  useEffect(() => {
+    const el = root.current
+    if (reactions || !el) return
+    const click = (e: MouseEvent) => {
+      if (!getSelection()?.isCollapsed || (e.target as Element).closest('.note-card, a, button')) return
+      const r = all.find((d) => d.reaction && !d.whole && rangesOf(d).some((x) => [...x.getClientRects()].some((b) => e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom)))
+      if (!r || notes.some((d) => d.line === r.line && d.quote === r.quote)) return
+      const { id: _, kind: __, createdAt: ___, reaction: ____, ...place } = r
+      addLine(sid, { ...place, text: '' })
+    }
+    el.addEventListener('click', click)
+    return () => el.removeEventListener('click', click)
+  })
 
   // A selection in the text starts a comment on it.
   useEffect(() => {
@@ -119,7 +145,7 @@ export function FileNotes({ sid, path, rel, group, root, box, column, unit, gutt
       const old = !!a.dataset.old && !!b.dataset.old
       const ends = [a, b].filter((x) => !!x.dataset.old === old)
       sel.removeAllRanges()
-      addLine(sid, { group, path, rel, line: Math.min(...ends.map((x) => Number(x.dataset.line))), end: Math.max(...ends.map((x) => Number(x.dataset.end))), ...(old ? { old } : {}), code: '', quote, verdict: 'unsure', text: '' })
+      addLine(sid, { group, path, rel, line: Math.min(...ends.map((x) => Number(x.dataset.line))), end: Math.max(...ends.map((x) => Number(x.dataset.end))), ...(old ? { old } : {}), code: itemOf(a), quote, verdict: 'unsure', text: '' })
     }
     const up = () => setTimeout(comment, 0)
     // On a touch screen the selection settles after the last move of its handles.
@@ -139,8 +165,8 @@ export function FileNotes({ sid, path, rel, group, root, box, column, unit, gutt
   }, [sid, path, rel, group, deps])
 
   return <>
-    <Gutter sid={sid} doc={root} path={path} rel={rel} group={group} drafts={all.filter((d) => d.reaction)} sent={sent.filter((c) => c.reaction)} deps={deps} />
-    <FileMargin sid={sid} box={box} column={column} drafts={notes} sent={sent.filter((c) => !c.reaction)} rangesOf={rangesOf} gutter={gutter} />
+    {reactions && <Gutter sid={sid} doc={root} path={path} rel={rel} group={group} drafts={all.filter((d) => d.reaction)} sent={sent.filter((c) => c.reaction)} deps={deps} />}
+    <FileMargin sid={sid} box={box} column={column} drafts={notes} sent={sent.filter((c) => !c.reaction)} rangesOf={rangesOf} gutter={gutter} hover={reactions} />
   </>
 }
 
