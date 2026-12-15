@@ -10,11 +10,12 @@
 // A line that a shell command added but that the command's text does not have is "not sure" (who.maybe):
 // it keeps no author (who null) unless the edits of exactly one session have it, and maybe names the
 // session that ran the command. A line that only the guess by the run gives an author is not sure
-// too, with the guess in maybe.
+// too, with the guess in maybe. A line that git wrote in a command of a session (who.git: a checkout,
+// merge, stash, ...) has no author either; git names that session.
 
 export type Author = { id: string; title: string; edits: { old?: string; new: string; ts: number }[] }
 // who: the session's id, or 'you'; null when Codinger does not know.
-export type DiffRow = { kind: 'add' | 'del' | 'ctx'; text: string; o: number; n: number; who?: string | null; maybe?: string }
+export type DiffRow = { kind: 'add' | 'del' | 'ctx'; text: string; o: number; n: number; who?: string | null; maybe?: string; git?: string }
 export type Hunk = { head: string; rows: DiffRow[] }
 
 export function parseDiff(diff: string): Hunk[] {
@@ -33,7 +34,7 @@ export function parseDiff(diff: string): Hunk[] {
   return out
 }
 
-export type Who = { add: Record<number, string>; del: Record<number, string>; maybe?: Record<number, string> }
+export type Who = { add: Record<number, string>; del: Record<number, string>; maybe?: Record<number, string>; git?: Record<number, string> }
 
 export function attribute(hunks: Hunk[], authors: Author[], who?: Who | null) {
   // For each line of text: the sessions whose edits have it, with the time of the newest such edit.
@@ -58,12 +59,14 @@ export function attribute(hunks: Hunk[], authors: Author[], who?: Who | null) {
       const known = (r: DiffRow) => r.kind === 'add' ? who?.add[r.n] : r.kind === 'del' ? who?.del[r.o] : undefined
       for (const r of run) {
         r.who = known(r) ?? undefined
+        const g = r.kind === 'add' && !r.who ? who?.git?.[r.n] : undefined
+        if (g) { r.who = null; r.git = g; continue }
         const m = r.kind === 'add' && !r.who ? who?.maybe?.[r.n] : undefined
         if (m) r.maybe = m
       }
-      if (run.every((r) => r.who || r.maybe)) {
+      if (run.every((r) => r.who || r.maybe || r.git)) {
         // Not sure: only the edits of one session can give the line an author.
-        for (const r of run) if (!r.who) { const c = index.add.get(r.text.trim()); r.who = c?.size === 1 ? [...c.keys()][0] : null; if (r.who) delete r.maybe }
+        for (const r of run) if (!r.who && !r.git) { const c = index.add.get(r.text.trim()); r.who = c?.size === 1 ? [...c.keys()][0] : null; if (r.who) delete r.maybe }
         continue
       }
       const cands = run.map((r) => (r.kind === 'ctx' ? undefined : index[r.kind].get(r.text.trim())) ?? new Map<string, number>())
@@ -73,7 +76,7 @@ export function attribute(hunks: Hunk[], authors: Author[], who?: Who | null) {
       if (!count.size) cands.forEach((c) => { if (c.size === 1) { const id = [...c.keys()][0]; count.set(id, (count.get(id) ?? 0) + 1) } })
       const most = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
       run.forEach((r, k) => {
-        if (r.who) return
+        if (r.who || r.git) return
         if (r.maybe) { const c = cands[k]; r.who = c.size === 1 ? [...c.keys()][0] : null; if (r.who) delete r.maybe; return }
         const c = cands[k]
         if (c.size === 1) { r.who = [...c.keys()][0]; return }
@@ -94,5 +97,6 @@ export const mineOf = (hunks: Hunk[], me: string) => hunks.filter((h) => h.rows.
 // The other sessions that changed lines of the file.
 export const othersOf = (hunks: Hunk[], me: string) => new Set(hunks.flatMap((h) => h.rows.flatMap((r) => r.who && r.who !== me ? [r.who] : [])))
 
-// The author mark of a row: its author, or "?" and the possible author for a line that is not sure.
-export const authorKey = (r: DiffRow) => r.who ?? (r.maybe ? `?${r.maybe}` : null)
+// The author mark of a row: its author, "?" and the possible author for a line that is not sure, or
+// "git:" and the session whose git command wrote the line.
+export const authorKey = (r: DiffRow) => r.who ?? (r.git ? `git:${r.git}` : r.maybe ? `?${r.maybe}` : null)

@@ -11,7 +11,9 @@
 // A shell command can change a file in any way, and another session's change that Codinger did not
 // see yet can be in the same version. So the lines that a version from a shell command adds are the
 // session's only where the command's text has them (checkLines); the others are "not sure" (maybe),
-// with the session as the possible author.
+// with the session as the possible author. A command that runs git to write files (checkout, merge,
+// stash, ...) gets lines that no command holds from git's history: those are "from git" (git), with
+// the session that ran the command.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -26,13 +28,16 @@ import { perf } from './attribperf.ts'
 // claim: the session said these changes are its own (claim_changes): lines of text (from 1), or all.
 // maybe: lines of text (from 1) that the version added and whose author is not sure: the text of the
 // shell command that made the version does not have them. who is the possible author.
-type Version = { ts: number; who: string; text: string; claim?: [number, number][] | 'all'; maybe?: [number, number][] }
+// git: as maybe, for a command that ran git to write files: git wrote these lines, in a command of who.
+type Version = { ts: number; who: string; text: string; claim?: [number, number][] | 'all'; maybe?: [number, number][]; git?: [number, number][] }
 
 const DIR = path.join(DATA, 'changes')
 fs.mkdirSync(DIR, { recursive: true })
 const MAX = 1024 * 1024   // a longer file keeps no versions
 const TOOLS = /^(Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Agent|Task|Delete|Move)$/   // the tool calls that can change files (PowerShell: Claude Code on Windows; Delete, Move: ACP agents)
 const SHELL = /^(Bash|PowerShell)$/
+// A git command that writes files from git's history (with options such as -C <dir> before it).
+const GIT_WRITE = /\bgit\s+(?:-[Cc]\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*(?:checkout|switch|restore|reset|merge|rebase|cherry-pick|revert|stash|pull|apply|am)\b/
 
 const fileOf = (p: string) => path.join(DIR, `${createHash('sha1').update(p).digest('hex').slice(0, 16)}.jsonl`)
 const cache = new Map<string, Version[]>()
@@ -113,7 +118,8 @@ export function toolEnded(cwd: string, id: string, tool: string, input: any, sid
   let only: string | undefined
   const one = /^(Edit|MultiEdit|Write)$/.test(tool) ? file : tool === 'NotebookEdit' ? nb : null
   if (one) try { only = fs.realpathSync(one) } catch { only = one }
-  queue(cwd, () => look(cwd, sid, started, Infinity, file && edits.every((e) => typeof e.old === 'string' && typeof e.new === 'string') ? { file, edits } : undefined, evidence, tool, only))
+  const shell = evidence != null ? { text: evidence, git: GIT_WRITE.test(String(input.command)) } : undefined
+  queue(cwd, () => look(cwd, sid, started, Infinity, file && edits.every((e) => typeof e.old === 'string' && typeof e.new === 'string') ? { file, edits } : undefined, shell, tool, only))
 }
 
 // ---- the text check ------------------------------------------------------------------
@@ -173,13 +179,16 @@ export function checkLines(prev: string, next: string, evidence: string): { mayb
   for (const j of added) { const t = b[j].trim(); if (!neutral(t)) verdict.set(j, found(t)) }
   const runs: number[][] = []
   for (const j of added) { const r = runs.at(-1); if (r && r.at(-1) === j - 1) r.push(j); else runs.push([j]) }
+  // The nearest verdict of each line in its run, from one pass forward and one back (a run can have
+  // thousands of lines, such as a JSON file that a command wrote).
   const bad = new Set<number>()
   for (const r of runs) {
-    const known = r.filter((j) => verdict.has(j))
-    if (!known.length) continue
-    for (const j of r) {
-      const v = verdict.get(j) ?? verdict.get(known.reduce((x, y) => Math.abs(y - j) < Math.abs(x - j) ? y : x))!
-      if (!v) bad.add(j)
+    const back: (number | null)[] = new Array(r.length).fill(null)
+    for (let i = r.length - 1, at: number | null = null; i >= 0; i--) { if (verdict.has(r[i])) at = i; back[i] = at }
+    for (let i = 0, at: number | null = null; i < r.length; i++) {
+      if (verdict.has(r[i])) at = i
+      const near = at == null ? back[i] : back[i] == null || i - at <= back[i]! - i ? at : back[i]
+      if (near != null && !verdict.get(r[near])) bad.add(r[i])
     }
   }
   const maybe: [number, number][] = []
@@ -209,15 +218,18 @@ export function refresh(cwd: string): Promise<void> {
   return queue(cwd, () => look(cwd, 'you', Infinity, until))
 }
 
-async function look(cwd: string, sid: string, started: number, until = Infinity, edit?: { file: string; edits: { old: string; new: string; all?: boolean }[] }, evidence?: string, tool?: string, only?: string) {
+// A shell command: the text to look for its lines in, and whether it ran git to write files.
+type Shell = { text: string; git: boolean }
+
+async function look(cwd: string, sid: string, started: number, until = Infinity, edit?: { file: string; edits: { old: string; new: string; all?: boolean }[] }, shell?: Shell, tool?: string, only?: string) {
   const t0 = performance.now()
   const checks: Parameters<typeof perf>[0]['checks'] = []
-  try { await lookIn(cwd, sid, started, until, edit, evidence, checks, only) } finally {
-    if (evidence != null) perf({ ts: Date.now(), sid, tool: tool ?? '', ms: performance.now() - t0, evLen: evidence.length, checks })
+  try { await lookIn(cwd, sid, started, until, edit, shell, checks, only) } finally {
+    if (shell) perf({ ts: Date.now(), sid, tool: tool ?? '', ms: performance.now() - t0, evLen: shell.text.length, ...(shell.git ? { git: true } : {}), checks })
   }
 }
 
-async function lookIn(cwd: string, sid: string, started: number, until: number, edit: { file: string; edits: { old: string; new: string; all?: boolean }[] } | undefined, evidence: string | undefined, checks: Parameters<typeof perf>[0]['checks'], only?: string) {
+async function lookIn(cwd: string, sid: string, started: number, until: number, edit: { file: string; edits: { old: string; new: string; all?: boolean }[] } | undefined, shell: Shell | undefined, checks: Parameters<typeof perf>[0]['checks'], only?: string) {
   let editReal: string | null = null
   if (edit) try { editReal = fs.realpathSync(edit.file) } catch {}
   const top = await topOf(cwd)
@@ -266,14 +278,14 @@ async function lookIn(cwd: string, sid: string, started: number, until: number, 
       const before = undo(text, edit!.edits)
       if (before != null && before !== vs.at(-1)!.text) add(p, { ts: Date.now(), who: had ? 'you' : 'unknown', text: before })
     }
-    let maybe: [number, number][] | undefined
-    if (mine && sid !== 'you' && evidence != null) {
+    let lines: { maybe?: [number, number][]; git?: [number, number][] } = {}
+    if (mine && sid !== 'you' && shell) {
       const t1 = performance.now()
-      const c = checkLines(vs.at(-1)!.text, text, evidence)
-      checks.push({ lines: text.split('\n').length, added: c.added, unsure: c.unsure, ms: performance.now() - t1 })
-      if (c.maybe.length) maybe = c.maybe
+      const c = checkLines(vs.at(-1)!.text, text, shell.text)
+      checks.push({ file: path.relative(top, p), lines: text.split('\n').length, added: c.added, unsure: c.unsure, ms: performance.now() - t1 })
+      if (c.maybe.length) lines = shell.git ? { git: c.maybe } : { maybe: c.maybe }
     }
-    add(p, { ts: Date.now(), who: mine ? sid : had ? 'you' : 'unknown', text, ...(maybe ? { maybe } : {}) })
+    add(p, { ts: Date.now(), who: mine ? sid : had ? 'you' : 'unknown', text, ...lines })
   }
 }
 
@@ -281,7 +293,8 @@ async function lookIn(cwd: string, sid: string, started: number, until: number, 
 // commit (by its number there); null where Codinger does not know. None when it keeps no versions.
 // The versions must start from the text of the last commit (a commit since then makes them useless).
 // maybe: the lines added whose author is not sure (Version.maybe), by number, with the possible author.
-export async function whoChanged(p: string): Promise<{ add: Record<number, string>; del: Record<number, string>; maybe: Record<number, string> } | null> {
+// git: the lines that git wrote (Version.git), with the session that ran the git command.
+export async function whoChanged(p: string): Promise<{ add: Record<number, string>; del: Record<number, string>; maybe: Record<number, string>; git: Record<number, string> } | null> {
   const vs = versions(p)
   if (vs.length < 2) return null
   const top = await topOf(path.dirname(p))
@@ -293,7 +306,9 @@ export async function whoChanged(p: string): Promise<{ add: Record<number, strin
   // By version: which one wrote each line now, and which one removed each line of the commit.
   let lines = vs[0].text.split('\n')
   let from: number[] = lines.map(() => 0)
-  let sure: boolean[] = lines.map(() => true)   // false: the version that added it is not sure it did
+  // How sure the version that added each line is: sure, maybe (not sure), or git (git wrote it).
+  let sure: ('sure' | 'maybe' | 'git')[] = lines.map(() => 'sure')
+  const inside = (r: [number, number][] | undefined, n: number) => !!r?.some(([a, b]) => n >= a && n <= b)
   let alive: (number | null)[] = lines.map((_, i) => i)   // where each line of the commit is now
   const removed: Record<number, number> = {}
   vs.forEach((v, k) => {
@@ -302,7 +317,7 @@ export async function whoChanged(p: string): Promise<{ add: Record<number, strin
     const kept = keep(lines, next)
     const back = new Map<number, number>()
     kept.forEach((x, j) => { if (x != null) back.set(x, j) })
-    sure = kept.map((x, j) => x == null ? !v.maybe?.some(([a, b]) => j + 1 >= a && j + 1 <= b) : sure[x])
+    sure = kept.map((x, j) => x != null ? sure[x] : inside(v.git, j + 1) ? 'git' : inside(v.maybe, j + 1) ? 'maybe' : 'sure')
     from = kept.map((x, j) => x == null ? k : from[x])
     alive = alive.map((at, i) => {
       if (at == null) return null
@@ -316,16 +331,16 @@ export async function whoChanged(p: string): Promise<{ add: Record<number, strin
       const take = from.map((f, j) => f > 0 && (v.claim === 'all' || (v.claim as [number, number][]).some(([a, b]) => j + 1 >= a && j + 1 <= b)))
       const by = new Set(from.filter((_, j) => take[j]))
       from = from.map((f, j) => take[j] ? k : f)
-      sure = sure.map((x, j) => take[j] || x)
+      sure = sure.map((x, j) => take[j] ? 'sure' : x)
       for (const [i, r] of Object.entries(removed)) if (v.claim === 'all' || by.has(r)) removed[Number(i)] = k
     }
   })
   const who = (k: number) => vs[k].who
-  const added: Record<number, string> = {}, maybe: Record<number, string> = {}
-  from.forEach((f, j) => { if (f > 0 && who(f) !== 'unknown') (sure[j] ? added : maybe)[j + 1] = who(f) })
+  const added: Record<number, string> = {}, maybe: Record<number, string> = {}, git: Record<number, string> = {}
+  from.forEach((f, j) => { if (f > 0 && who(f) !== 'unknown') ({ sure: added, maybe, git })[sure[j]][j + 1] = who(f) })
   const del: Record<number, string> = {}
   for (const [i, r] of Object.entries(removed)) if (who(r) !== 'unknown') del[Number(i)] = who(r)
-  return { add: added, del, maybe }
+  return { add: added, del, maybe, git }
 }
 
 // A session says that changes in a file are its own: lines of the file as it is now, or all of them.

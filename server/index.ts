@@ -1758,7 +1758,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     const who = await whoChanged(real)
     // The sessions that changed it with a shell command only have no edits, but a name.
     const authors = await authorsOf(abs)
-    for (const id of new Set([...Object.values(who?.add ?? {}), ...Object.values(who?.del ?? {}), ...Object.values(who?.maybe ?? {})])) {
+    for (const id of new Set([...Object.values(who?.add ?? {}), ...Object.values(who?.del ?? {}), ...Object.values(who?.maybe ?? {}), ...Object.values(who?.git ?? {})])) {
       const o = sessions.get(id)
       if (o && !authors.some((a) => a.id === id)) authors.push({ id, title: o.meta.title, edits: [] })
     }
