@@ -268,14 +268,15 @@ function Face({ u, plans, show, c, cap }: { u: Usage; plans: Plan[]; show: Show;
   const many = plans.length > 1
   // A 5-hour share close to its limit shows next to the other choices.
   const hot = show.kind === 'pct' && show.span === 'five' ? undefined : plans.filter((p) => (p.five ?? 0) >= 0.8).sort((a, b) => b.five! - a.five!)[0]
-  const hotPart = hot && <><span className="usage-dot">·</span><span className={`usage-each ${level(hot.five!)}`}>{many && <AgentLogo id={hot.id} size={10} />}5h {pct(hot.five!)}</span></>
+  const hotPart = hot && <><span className="usage-dot">·</span><span>5h</span>{many && <span className="usage-logos"><AgentLogo id={hot.id} size={10} /></span>}<span className={level(hot.five!)}>{pct(hot.five!)}</span></>
   const rows = measure(show, plans, u, c)
   if (show.kind === 'pct' && show.span === 'week' && !show.each) {
     const r = rollUp(plans.map((p) => ({ id: p.id, share: shareOf(p), usd: p.usd })))!
     // The logos of the plans in the number: a plan with no price is not in it while another has one.
     const counted = r.weighted ? plans.filter((p) => p.usd != null && p.usd > 0) : plans
+    // [span] [logos] [share]: no dot inside a group, a dot between the week and the 5-hour group.
     return <>
-      <span>{spanTag(show.span)}</span><span className="usage-dot">·</span>
+      <span>{spanTag(show.span)}</span>
       {counted.length > 1 && <span className="usage-logos">{counted.map((p) => <AgentLogo key={p.id} id={p.id} size={10} />)}</span>}
       <span className={level(Math.max(...counted.map(shareOf)))}>{pct(r.share)}</span>
       {hotPart}
