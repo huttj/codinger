@@ -214,7 +214,7 @@ export const renderText = cachedHtml((md) => DOMPurify.sanitize(textMarked.parse
 
 export const renderInline = cachedHtml((md) => DOMPurify.sanitize(marked.parseInline(md, { async: false }) as string))
 
-export const kTokens = (n: number) => n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n)
+export const kTokens = (n: number) => n >= 1e9 ? `${+(n / 1e9).toFixed(1)}B` : n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n)
 
 // How worn out a session is. Quality slips well before a 1M window is full,
 // so tiredness is measured against at most 400k tokens.
