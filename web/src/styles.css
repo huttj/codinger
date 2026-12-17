@@ -666,6 +666,9 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .fb-outline-fold.open .icon { transform: rotate(90deg); }
 @container (min-width: 940px) {
   .fb-outline, .fb-outline-closed, .fb-doc-main > .splitter { display: block; }
+  /* The text has as much space at its right as the outline has at its left: the wrap's 44px, the
+     splitter's 5px and its 4px margin. */
+  .fb-doc-wrap:has(> .fb-doc-main > .fb-outline) { padding-right: 53px; }
 }
 .fb-outline-fold:focus:not(:focus-visible), .md.fb-doc .fb-fold:focus:not(:focus-visible) { outline: none; }
 .fb-content:has(> .fb-doc-wrap) { padding: 0; background: var(--bg); }
