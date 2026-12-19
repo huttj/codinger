@@ -2002,9 +2002,10 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .children-pop { min-width: 220px; max-width: 360px; }
 .head-actions button.pinned { background: rgba(127, 127, 127, .14); }
 .children-pop::before { content: ''; position: absolute; left: 0; right: 0; top: -6px; height: 6px; }
-.head-actions .children-pop button { display: flex; align-items: center; gap: 8px; }
+.children-pop a.child-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 5px; color: inherit; text-decoration: none; font-size: calc(13px * var(--fs, 1)); }
+.children-pop a.child-row:hover { background: rgba(127, 127, 127, .12); }
 .children-pop .child-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.children-pop button.archived .child-title { opacity: .6; }
+.children-pop .child-row.archived .child-title { opacity: .6; }
 .children-pop .child-cost { min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
 .children-total { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin-top: 4px; padding: 8px 10px 4px; border-top: 1px solid var(--line); border-radius: 0; font-size: calc(13px * var(--fs, 1)); }
 .children-total .grand { font-weight: 600; }

@@ -6,6 +6,7 @@ import type { BgTask, Mail, PermissionMode, SessionMeta, SlashCommand } from '..
 import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
 import { agentCallOf, api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, idFrom, machineOf, labelOf, localId, panelOf, panelLeft, setPanel, revealTool, type PanelTab } from '../store.ts'
+import { newTab, sessionUrl } from '../url.ts'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { dragToGroup, RemoteMark } from './Sidebar.tsx'
@@ -245,7 +246,7 @@ function CompactDialog({ m, onClose }: { m: SessionMeta; onClose(): void }) {
 }
 
 // The sessions this one started, archived ones last, each with what it cost. Hover shows them, a
-// click keeps them open, and a click on one shows it. Under them: what this session and all the
+// click keeps them open, and a click on one shows it. Each one is a link, so Cmd+click opens it in a new tab. Under them: what this session and all the
 // sessions under it cost (their children too), this session alone, both together, and, for a child,
 // that with the sessions above it.
 function ChildrenButton({ m }: { m: SessionMeta }) {
@@ -276,12 +277,13 @@ function ChildrenButton({ m }: { m: SessionMeta }) {
       {open && (
         <div className="menu children-pop">
           {kids.map((k) => (
-            <button key={k.id} className={k.archived ? 'archived' : ''} onClick={() => go(k.id)}>
+            <a key={k.id} className={`child-row${k.archived ? ' archived' : ''}`} href={sessionUrl(k.id, k)} draggable={false}
+              onClick={(e) => { if (newTab(e)) return; e.preventDefault(); go(k.id) }}>
               <Mascot status={k.status} look={k.look} fatigue={fatigue(k.context.used, k.context.window)} size={18} child />
               <span className="child-title">{k.title}</span>
               <span className="muted">{k.archived ? 'archived' : STATUS_LABEL[k.status]}</span>
               <span className="muted child-cost">{spendOf(k)?.label ?? ''}</span>
-            </button>
+            </a>
           ))}
           <div className="children-total" data-pid="children-total">
             <span className="muted">All children</span><span className="muted child-cost">{spendOfAll(tree.slice(1)) ?? '–'}</span>
