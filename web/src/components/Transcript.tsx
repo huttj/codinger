@@ -9,7 +9,7 @@ import { holdKeyboard, kTokens, renderInline, renderMd, renderText } from '../ut
 import { AssistantMessage, type Reaction } from './AssistantMessage.tsx'
 import { focusField, RichInput, Thumbs } from './Inputs.tsx'
 import { foldItems, revealItem, trackItems, type TrackedItem } from '../items.ts'
-import { itemsOf } from '../../../shared/blocks.ts'
+import { itemsOf, segmentsOf, type Segment } from '../../../shared/blocks.ts'
 import { isReaction } from '../emoji.ts'
 import { ARTIFACT_QUOTE_WORDS, splitQuote } from '../../../shared/asks.ts'
 import { highlight, langOfPath } from '../highlight.ts'
@@ -389,7 +389,7 @@ type Group = { kind: 'one'; item: Item } | { kind: 'activity'; items: Item[] }
 
 // Claude's text between tool calls is a step on the way. Once the turn is over,
 // all but its last text fold into the activity rows, unless they hold questions,
-// items to consider or comments. Tool calls that only keep the session's own records
+// items to consider, an answer or comments. Tool calls that only keep the session's own records
 // (its notes, its memory, its name) do not end a step: an answer the agent wrote before
 // it updated its notes is still part of its last text. A turn with no user message
 // before it (Claude Code woke the agent when a background agent ended) continues the
@@ -404,13 +404,16 @@ function interim(events: Event[], f: Folded, drafted: Set<string>): Set<string> 
       else if (b.type === 'tool_use' && !upkeep(b)) for (const t of texts) t.work = true
     })
     else if (e.t === 'result') {
-      for (const t of texts.slice(0, -1)) if (t.work && !f.sent.has(t.key) && !f.reacts.has(t.key) && !drafted.has(t.key) && !itemsOf(t.text).length) out.add(t.key)
+      for (const t of texts.slice(0, -1)) if (t.work && !f.sent.has(t.key) && !f.reacts.has(t.key) && !drafted.has(t.key) && !itemsOf(t.text).length && !hasAnswer(segmentsOf(t.text))) out.add(t.key)
       // A later wake-up means work went on in the background since these texts.
       for (const t of texts) t.work = true
     }
   }
   return out
 }
+
+// An <answer> card in the text, at any depth.
+const hasAnswer = (segs: Segment[]): boolean => segs.some((s) => !('text' in s) && (s.kind === 'answer' || hasAnswer(s.body)))
 
 const UPKEEP_TOOL = new Set(['mcp__codinger__set_title', 'mcp__codinger__set_look', 'mcp__codinger__save_estimate', 'mcp__codinger__save_actual', 'mcp__codinger__claim_changes', 'ToolSearch', 'TodoWrite'])
 const upkeep = (b: Extract<Block, { type: 'tool_use' }>) =>
@@ -459,8 +462,9 @@ function items(events: Event[], f: Folded, steps: Set<string>): Item[] {
 function group(events: Event[], f: Folded, steps: Set<string>): Group[] {
   const out: Group[] = []
   let run: Item[] = []
+  // A lone tool call shows as its own line; lone thinking folds into a row, as in a longer run.
   const flush = () => {
-    if (run.length === 1) out.push({ kind: 'one', item: run[0] })
+    if (run.length === 1 && run[0].block?.type !== 'thinking') out.push({ kind: 'one', item: run[0] })
     else if (run.length) out.push({ kind: 'activity', items: run })
     run = []
   }
