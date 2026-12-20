@@ -11,7 +11,7 @@ import { setHighlights } from '../anchoring.ts'
 import { state, useStore, type LineDraft } from '../store.ts'
 import { visibleBox } from '../util.ts'
 import { focusField } from './Inputs.tsx'
-import { CARD_W, focusCard, grabCard, GUTTER_GAP, NoteCard, onPassage, SentCard, type Grab } from './Margin.tsx'
+import { CARD_W, focusCard, grabCard, GUTTER_GAP, NoteCard, onPassage, SentCard, Slides, type Grab } from './Margin.tsx'
 
 const GAP = 10
 
@@ -35,6 +35,8 @@ export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: w
   const layer = useRef<HTMLDivElement>(null)
   const focused = useRef<string | null>(null)
   const grab = useRef<Grab>(null)
+  const slides = useRef<Slides>(null)
+  slides.current ??= new Slides(() => layer.current, () => box.current?.closest<HTMLElement>('.fb-content'), () => keepRef.current())
   const [open, setOpen] = useState<string | null>(null)
   const [peek, setPeek] = useState<string | null>(null)
   const openRef = useRef(open), peekRef = useRef(peek)
@@ -93,6 +95,7 @@ export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: w
       for (let i = f + 1; i < placed.length; i++) top[i] = Math.max(placed[i].want, top[i - 1] + placed[i - 1].h + GAP)
     }
     placed.forEach((it, i) => { it.card.style.top = `${Math.max(0, top[i])}px` })
+    slides.current!.run()
   }
   const layoutRef = useRef(layout)
   layoutRef.current = layout
@@ -101,10 +104,12 @@ export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: w
   const keepInView = () => {
     const card = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.note-card')
     const sc = box.current?.closest<HTMLElement>('.fb-content')
-    if (!card || !sc || !layer.current?.contains(card)) return
+    if (!card || !sc || !layer.current?.contains(card) || slides.current!.running) return
     const over = card.getBoundingClientRect().bottom + 8 - Math.min(sc.getBoundingClientRect().bottom, visibleBox().bottom)
     if (over > 0) sc.scrollTop += over
   }
+  const keepRef = useRef(keepInView)
+  keepRef.current = keepInView
 
   useLayoutEffect(() => layout())
   useEffect(() => {
@@ -128,6 +133,7 @@ export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: w
       if (!getSelection()?.isCollapsed || (e.target as Element).closest('.note-card, a, button')) return
       const c = hit(e.clientX, e.clientY)
       if (!c) return
+      if (!layer.current?.querySelector(`.note-card[data-id="${CSS.escape(c.id)}"]`)?.contains(document.activeElement)) slides.current!.prepare()
       setOpen(c.id)
       requestAnimationFrame(() => focusField(layer.current?.querySelector<HTMLElement>(`.note-card[data-id="${CSS.escape(c.id)}"] .ri-edit`)))
     }
@@ -177,7 +183,7 @@ export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: w
             if (state.focus === c.id) state.focus = null
             focused.current = c.id
             setOpen(c.id)
-            focusCard(c.id, layer.current, box.current?.closest<HTMLElement>('.fb-content'), grab, layout, keepInView)
+            focusCard(c.id, grab, slides.current!, layout, keepInView)
             focusOn(c)
           }}
           onBlur={() => {
