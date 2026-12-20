@@ -133,7 +133,7 @@ export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: w
       if (!getSelection()?.isCollapsed || (e.target as Element).closest('.note-card, a, button')) return
       const c = hit(e.clientX, e.clientY)
       if (!c) return
-      if (!layer.current?.querySelector(`.note-card[data-id="${CSS.escape(c.id)}"]`)?.contains(document.activeElement)) slides.current!.prepare()
+      if (!layer.current?.querySelector(`.note-card[data-id="${CSS.escape(c.id)}"]`)?.contains(document.activeElement)) slides.current!.prepare(c.id)
       setOpen(c.id)
       requestAnimationFrame(() => focusField(layer.current?.querySelector<HTMLElement>(`.note-card[data-id="${CSS.escape(c.id)}"] .ri-edit`)))
     }

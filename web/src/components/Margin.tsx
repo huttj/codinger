@@ -64,31 +64,34 @@ export function grabCard(e: React.PointerEvent, grab: { current: Grab }) {
 export function focusCard(id: string, grab: { current: Grab }, slides: Slides, layout: () => void, keepInView: () => void) {
   const g = grab.current
   grab.current = null
-  if (g?.id === id && performance.now() - g.at < 1000) slides.prepare(id)
+  if (g?.id === id && performance.now() - g.at < 1000) slides.prepare(id, true)
   layout()
   keepInView()
 }
 
 // When a click pins a card, the cards slide to their new places over a short time, not at once:
-// prepare() notes where each card is before the change, and the next layout calls run(). With a card
-// to keep (one you pressed), the scroller scrolls by the distance that card moved, in step with the
-// cards, so that card keeps its place on the screen and the others move around it. A wheel or a
-// touch stops the slide where it is. Then after() runs (keepInView, which waits while cards slide).
+// prepare() notes where each card is before the change, and the next layout calls run(). When you
+// pressed the card (keep), the scroller scrolls by the distance that card moved, in step with the
+// cards, so that card keeps its place on the screen and the others move around it. Either way the
+// scroll also brings all of the card into view. A wheel or a touch stops the slide where it is.
+// Then after() runs (keepInView, which waits while cards slide).
 export class Slides {
   running = false
   private old: Map<HTMLElement, number> | null = null
   private at = 0
-  private keep: string | null = null
+  private target: string | null = null
+  private keep = false
   private stop: (() => void) | null = null
   constructor(private layer: () => HTMLElement | null, private scroller: () => HTMLElement | null | undefined, private after: () => void) {}
 
-  prepare(keep: string | null = null) {
+  prepare(target: string, keep = false) {
     this.stop?.()
     const cards = ([...this.layer()?.children ?? []] as HTMLElement[]).filter((c) => c.style.display !== 'none')
     this.old = new Map(cards.map((c) => [c, parseFloat(c.style.top) || 0]))
     // No transition of top: the slide moves the cards itself.
     for (const c of cards) c.style.transition = 'none'
     this.at = performance.now()
+    this.target = target
     this.keep = keep
   }
 
@@ -99,9 +102,19 @@ export class Slides {
     const cards = [...old.keys()]
     const top = (c: HTMLElement) => parseFloat(c.style.top) || 0
     const clear = () => { for (const c of cards) c.style.transform = c.style.transition = '' }
-    const kept = this.keep ? cards.find((c) => c.dataset.id === this.keep) : undefined
+    const card = this.layer()?.querySelector<HTMLElement>(`.note-card[data-id="${CSS.escape(this.target ?? '')}"]`)
     const s0 = sc?.scrollTop ?? 0
-    const s1 = sc && kept ? Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, s0 + top(kept) - old.get(kept)!)) : s0
+    let s1 = s0
+    if (sc && card && card.style.display !== 'none') {
+      if (this.keep && old.has(card)) s1 += top(card) - old.get(card)!
+      // The scroll that shows all of the card at the end; when it is too tall, its top.
+      const view = sc.getBoundingClientRect(), y0 = card.getBoundingClientRect().top, h = card.offsetHeight
+      const yAt = (s: number) => y0 - (s - s0)
+      const bottom = Math.min(view.bottom, visibleBox().bottom) - 8
+      if (yAt(s1) + h > bottom) s1 += yAt(s1) + h - bottom
+      if (yAt(s1) < view.top + 8) s1 -= view.top + 8 - yAt(s1)
+      s1 = Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, s1))
+    }
     const moved = cards.some((c) => c.isConnected && c.style.display !== 'none' && Math.abs(old.get(c)! - top(c)) > 1)
     if (!sc || performance.now() - this.at > 1000 || (Math.abs(s1 - s0) < 2 && !moved)) return clear()
     let raf = 0
@@ -269,7 +282,7 @@ export function Margin({ sid, inner, column, gutter, events }: Props) {
       if (!hit) return
       holdKeyboard()
       // Its card and the cards around it slide to their new places (Slides).
-      if (!layer.current?.querySelector(`.note-card[data-id="${CSS.escape(hit.id)}"]`)?.contains(document.activeElement)) slides.current!.prepare()
+      if (!layer.current?.querySelector(`.note-card[data-id="${CSS.escape(hit.id)}"]`)?.contains(document.activeElement)) slides.current!.prepare(hit.id)
       setOpen(hit.id)
       requestAnimationFrame(() => focusField(layer.current?.querySelector<HTMLElement>(`.note-card[data-id="${hit.id}"] .ri-edit`)))
     }
