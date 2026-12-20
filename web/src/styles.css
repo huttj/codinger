@@ -832,15 +832,20 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .head-main h1.rename { width: fit-content; max-width: calc(100% + 8px); box-sizing: border-box; padding: 1px 4px; margin: -1px -4px; }
 .head-main .title-edit { box-sizing: border-box; width: calc(100% + 8px); margin: -2px -4px; padding: 1px 3px; font-size: calc(17px * var(--fs, 1)); font-weight: 700; border-radius: 5px; }
 .narrow .head-main .title-edit { font-size: calc(15.5px * var(--fs, 1)); }
-.head-sub { display: flex; gap: 10px; align-items: center; font-size: calc(12px * var(--fs, 1)); min-width: 0; }
+/* All text on one baseline, whatever its font (the monospace path and id, the model, the parent). */
+.head-sub { display: flex; gap: 10px; align-items: baseline; font-size: calc(12px * var(--fs, 1)); min-width: 0; }
 .head-sub .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; min-width: 0; }
-.head-sub > .status-pill, .head-sub > .head-model, .head-sub > .head-effort { flex: none; }
+.head-sub > .status-pill, .head-sub > .head-agent, .head-sub > .head-model, .head-sub > .head-effort, .head-sub > .head-browser { flex: none; }
 /* In a narrow head the items after the status shrink with an ellipsis instead of going under the gauges. */
-/* The folder's monospace letters look higher than the text after them: the rest of the line sits
-   1px lower, and in it the brain icon and the @ of the id 1px higher again. */
-.head-sub > :not(.path) { position: relative; top: 1px; }
-.head-sub .head-effort .icon, .head-sub .head-at { position: relative; top: -1px; }
-.head-sub > :not(.mono):not(.status-pill):not(.head-model):not(.head-effort) { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* An icon has no baseline: its bottom sits on the text's baseline, and it moves down by half its
+   size less half the capitals, so the middle of its drawing is the middle of the capitals. */
+.head-sub .head-agent, .head-sub .head-effort, .head-sub .head-effort > .dropdown-btn, .head-sub .head-browser { align-items: baseline; }
+.head-sub .head-agent .icon { position: relative; top: calc(7px - .5cap); vertical-align: baseline; }
+.head-sub .head-effort .icon, .head-sub .head-browser .icon { position: relative; top: calc(6.5px - .5cap); vertical-align: baseline; }
+.head-sub .head-at { position: relative; top: -1px; }
+/* The agent's logo goes with the model name, as close as the brain icon to the level. */
+.head-sub > .head-agent + .head-model { margin-left: -8px; }
+.head-sub > :not(.mono):not(.status-pill):not(.head-agent):not(.head-model):not(.head-effort):not(.head-browser) { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .head-side { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .head-actions { display: flex; gap: 6px; align-items: center; }
 /* The title, then its star and archive buttons (SessionView.tsx), as in the head of an artifact. */
