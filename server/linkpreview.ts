@@ -9,7 +9,7 @@ import dns from 'node:dns/promises'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
-import { isPreviewLink, type LinkPreview, type PreviewReply } from '../shared/linkpreview.ts'
+import { isPreviewLink, type LinkPreview, type PreviewMore, type PreviewReply, type Reply } from '../shared/linkpreview.ts'
 import { linkHandlers } from './extras.ts'
 import { DATA } from './store.ts'
 
@@ -17,16 +17,23 @@ const MIN = 60_000
 const KEEP = { page: 24 * 60 * MIN, extra: MIN }
 const KEEP_NONE = { page: 10 * MIN, extra: 20_000 }   // a miss (no card)
 const DISK = path.join(DATA, 'link-previews')   // the cards of web pages: one file for each URL
-const cache = new Map<string, Promise<PreviewReply>>()
+const cache = new Map<string, Promise<Reply<LinkPreview | PreviewMore>>>()
 let swept = false
 
-export async function linkPreview(url: string): Promise<PreviewReply | null> {
+// The card of a link; with more, the rows of the card that load only when it shows (LinkHandler.more).
+export async function linkPreview(url: string, more = false): Promise<Reply<LinkPreview | PreviewMore> | null> {
   if (!isPreviewLink(url)) return null
   const now = Date.now()
   if (cache.size > 2000) cache.clear()
-  let resolve: () => Promise<LinkPreview | null>, key: string, kind: 'page' | 'extra'
+  let resolve: () => Promise<LinkPreview | PreviewMore | null>, key: string, kind: 'page' | 'extra'
   const h = (await linkHandlers()).find((x) => x.match.test(url))
-  if (h) {
+  if (more) {
+    if (!h?.more) return null
+    const m = h.match.exec(url)!
+    kind = 'extra'
+    key = `${h.key} more ${m.slice(1).join(' ')}`
+    resolve = () => h.more!(m, url)
+  } else if (h) {
     const m = h.match.exec(url)!
     kind = 'extra'
     key = `${h.key} ${m.slice(1).join(' ')}`
@@ -46,7 +53,7 @@ export async function linkPreview(url: string): Promise<PreviewReply | null> {
   if (file && !swept) { swept = true; sweep() }
   const saved = file ? readSaved(file) : null
   if (saved) { cache.set(key, Promise.resolve(saved)); return saved }
-  const p = resolve().catch(() => null).then((preview): PreviewReply => {
+  const p = resolve().catch(() => null).then((preview): Reply<LinkPreview | PreviewMore> => {
     const at = Date.now()
     const keep = preview ? preview.keep ?? KEEP[kind] : KEEP_NONE[kind]
     return { preview, at, keep }

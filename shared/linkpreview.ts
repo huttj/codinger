@@ -2,7 +2,7 @@
 // card's content, which the server makes (server/linkpreview.ts). Core Codinger makes the card of
 // any web page. An extra (extras/README.md) adds handlers for links of its own kind.
 
-export type Tone = 'ok' | 'warn' | 'bad'
+export type Tone = 'ok' | 'warn' | 'bad' | 'muted'   // muted: text that only says a state ("Loading…")
 // One row of the card: a label and its text. A date shows as a time ago ("3h ago"), then the text.
 // Lines show one under the other, each in its own tone.
 export type PreviewField = { label: string; text?: string; date?: string; tone?: Tone; lines?: { text: string; tone?: Tone }[] }
@@ -13,9 +13,13 @@ export type LinkPreview = {
   image?: string           // a page's own preview image (og:image), an https URL
   fields: PreviewField[]
   keep?: number            // how long the card stays current, in ms: a handler sets it from the state (a running build: short)
+  more?: string[]          // the labels of rows that load only when the card shows (LinkHandler.more): "Pull requests"
 }
-// A card as the server sends it: at, when it got the data; keep, how long it stays current then.
-export type PreviewReply = { preview: LinkPreview | null; at: number; keep: number }
+// The rows that load only when the card shows: data that costs too much to get for each link in a message.
+export type PreviewMore = { fields: PreviewField[]; keep?: number }
+// A card (or its rows that load later) as the server sends it: at, when it got the data; keep, how long it stays current then.
+export type Reply<T> = { preview: T | null; at: number; keep: number }
+export type PreviewReply = Reply<LinkPreview>
 
 // A handler of an extra: the links it matches, and the card it makes for one.
 export type LinkHandler = {
@@ -23,6 +27,8 @@ export type LinkHandler = {
   title: string            // for Settings: "Pipeline runs"
   match: RegExp            // the links it takes; the first handler that matches makes the card
   resolve(m: RegExpExecArray, url: string): Promise<LinkPreview | null>
+  // The rows that load when the card shows, not in advance: the card that resolve made names their labels in more.
+  more?(m: RegExpExecArray, url: string): Promise<PreviewMore | null>
   keep?: string            // for Settings: how long a card stays current, in words
 }
 // What the index.ts of an extra exports as default.

@@ -58,6 +58,10 @@ export default {
   remove (no `enum`, no `namespace`).
 - Codinger loads an extra once in each run of the server. After a change to its code, restart
   Codinger.
+- `more`: rows that cost too much to get for each link in a message (more API calls, a slow
+  service). The card that `resolve` makes names their labels in `more: ['Pull requests']`; the
+  handler's `more(m, url)` returns `{ fields, keep }`. The page gets them only when the card shows,
+  not in advance: until they come, each label shows "Loading…".
 - `keep`: give a live object (a running build, an open item) a short time, and a finished object a
   long time. When a card is older than its `keep`, the user sees the old card at once, with a
   turning refresh icon, and the new card replaces it.
@@ -69,3 +73,15 @@ export default {
 `extras/link-cards/ado-cards/` makes cards for Azure DevOps work items, pull requests and pipeline runs. It
 uses the token of the user's Azure CLI sign-in (`az login`), and shows its state, reviewers,
 checks and stages.
+
+The card of a work item also shows, when it opens, the pull requests linked to the item and to its
+child tasks. With the optional file `~/.codinger/extras/ado-cards.json`, it shows the environments
+that run each merged pull request. Each environment is an Azure DevOps environment (by id: the
+commit of its last deploy that succeeded) or the URL of a JSON file whose `build` is the deployed
+commit. The extra reads the file again for each card, so a change needs no restart.
+
+```json
+{ "repos": { "My-Repo": { "label": "App", "environments": [
+  { "name": "dev", "environment": 148 },
+  { "name": "prd", "buildJson": "https://app.example/build.json" } ] } } }
+```

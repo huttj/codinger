@@ -1765,6 +1765,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .seg .font-hyperlegible { font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; }
 .seg .font-dyslexic { font-family: 'OpenDyslexic', system-ui, sans-serif; }
 .link-card .lc-value .bad { color: var(--bad); }
+.link-card .lc-value .muted { color: var(--muted); }
 .emoji-peek { position: fixed; z-index: 101; display: flex; align-items: center; justify-content: center; min-width: calc(1em + 12px); min-height: calc(1em + 12px); padding: 6px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0, 0, 0, .2); font-size: 40px; line-height: 1; pointer-events: none; opacity: 0; }
 .emoji-peek.on { opacity: 1; }
 .emoji-peek svg { width: .8em; height: .8em; }

@@ -1218,7 +1218,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'agent-prices' && method === 'POST' && !id) return send(res, 200, await refreshPrices())
   if (a === 'agent-logos' && method === 'DELETE' && !id) { removeLogos(); return send(res, 200, customLogos()) }
   // The preview card of a link (server/linkpreview.ts); null when it has none.
-  if (a === 'link-preview' && method === 'GET' && !id) return send(res, 200, await linkPreview(url.searchParams.get('url') ?? '') ?? { preview: null, at: Date.now(), keep: 60_000 })
+  // ?more=1: the rows of the card that load only when it shows.
+  if (a === 'link-preview' && method === 'GET' && !id) return send(res, 200, await linkPreview(url.searchParams.get('url') ?? '', url.searchParams.get('more') === '1') ?? { preview: null, at: Date.now(), keep: 60_000 })
   // The video file of a post on X, for a document's player (server/xvideo.ts); src null when it has none.
   // The page gets only the address of this server's copy (x-video-file), not X's.
   if (a === 'x-video' && method === 'GET' && !id) {

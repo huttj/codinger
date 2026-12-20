@@ -3,8 +3,10 @@
 // Settings → Link previews. See extras/README.md for how an extra works.
 
 import { execFile } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import type { Extra, LinkPreview, PreviewField, Tone } from '../../../shared/linkpreview.ts'
+import type { Extra, LinkPreview, PreviewField, PreviewMore, Tone } from '../../../shared/linkpreview.ts'
 
 const SEC = 1000, MIN = 60 * SEC, DAY = 24 * 60 * MIN
 const cut = (s: string, n: number) => s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, '')}…`
@@ -66,12 +68,135 @@ async function adoWorkItem(m: RegExpExecArray, _url: string): Promise<LinkPrevie
     keep: closed ? 10 * MIN : 30 * SEC,
     head: `${f['System.WorkItemType'] ?? 'Work item'} ${id}`,
     title: f['System.Title'] ?? '',
+    more: Object.keys(settings().repos ?? {}).length ? ['Pull requests', 'Environments'] : ['Pull requests'],
     fields: [
       { label: 'State', text: f['System.State'] },
       { label: 'Assigned to', text: person(f['System.AssignedTo']) || 'Nobody' },
       { label: 'Changed', date: f['System.ChangedDate'], text: person(f['System.ChangedBy']) ? `by ${person(f['System.ChangedBy'])}` : undefined },
     ],
   }
+}
+
+// The settings of this extra, in ~/.codinger/extras/ado-cards.json (optional). For each repository
+// (by name): a short label, and the environments to check for its merged pull requests, in order.
+// An environment is an Azure DevOps environment (its id: its last deploy that succeeded gives the
+// commit), or a URL of a JSON file whose "build" is the deployed commit (Spryker's /build.json).
+//   { "repos": { "My-Repo": { "label": "App", "environments": [{ "name": "dev", "environment": 148 },
+//     { "name": "prd", "buildJson": "https://app.example/build.json" }] } } }
+type EnvSetting = { name: string; environment?: number; buildJson?: string }
+type Settings = { repos?: Record<string, { label?: string; environments?: EnvSetting[] }> }
+const SETTINGS = path.join(process.env.CODINGER_HOME ?? path.join(os.homedir(), '.codinger'), 'extras', 'ado-cards.json')
+function settings(): Settings {
+  try { return JSON.parse(fs.readFileSync(SETTINGS, 'utf8')) } catch { return {} }
+}
+
+// A value for a time: the same request in that time gets the same promise.
+const memo = new Map<string, { p: Promise<any>; until: number }>()
+function remember<T>(key: string, ms: number, get: () => Promise<T>): Promise<T> {
+  const hit = memo.get(key)
+  if (hit && Date.now() < hit.until) return hit.p
+  if (memo.size > 5000) memo.clear()
+  const p = get().catch(() => null as T)
+  memo.set(key, { p, until: Date.now() + ms })
+  return p
+}
+
+// The commit that an environment runs now, or null.
+function deployedCommit(base: string, env: EnvSetting): Promise<string | null> {
+  if (env.environment != null) return remember(`env ${base} ${env.environment}`, MIN, async () => {
+    const recs = await ado(base, `distributedtask/environments/${env.environment}/environmentdeploymentrecords?top=10&api-version=7.1`)
+    const last = (recs?.value ?? []).filter((r: any) => r.result === 'succeeded' && r.owner?.id)
+      .sort((a: any, b: any) => String(b.finishTime).localeCompare(String(a.finishTime)))[0]
+    if (!last) return null
+    const b = await remember(`build ${base} ${last.owner.id}`, DAY, () => ado(base, `build/builds/${last.owner.id}?api-version=7.1`))
+    return b?.sourceVersion ?? null
+  })
+  if (env.buildJson) return remember(`json ${env.buildJson}`, MIN, async () => {
+    const r = await fetch(env.buildJson!, { headers: { 'user-agent': 'link-preview/1.0', accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+    const j = r.ok ? await r.json() : null
+    return typeof j?.build === 'string' ? j.build : null
+  })
+  return Promise.resolve(null)
+}
+
+// Whether the commit deployed holds the commit sha (the merge of a PR): their common commit is sha.
+// null: not known.
+function holds(base: string, repo: string, sha: string, deployed: string): Promise<boolean | null> {
+  if (sha === deployed) return Promise.resolve(true)
+  return remember(`holds ${repo} ${sha} ${deployed}`, DAY, async () => {
+    const d = await ado(base, `git/repositories/${repo}/diffs/commits?baseVersion=${sha}&baseVersionType=commit&targetVersion=${deployed}&targetVersionType=commit&$top=1&api-version=7.1`)
+    return d?.commonCommit ? d.commonCommit === sha : null
+  })
+}
+
+// The pull requests linked to a work item and to its child tasks, with the environments that run
+// each merged one (settings), and the environments that run all of them.
+async function adoWorkItemMore(m: RegExpExecArray, _url: string): Promise<PreviewMore | null> {
+  const base = adoBase(m), id = m[4]
+  const w = await ado(base, `wit/workitems/${id}?$expand=relations&api-version=7.1`)
+  if (!w?.id) return null
+  const rels = (x: any): any[] => x?.relations ?? []
+  const children = rels(w).filter((r) => r.rel === 'System.LinkTypes.Hierarchy-Forward').map((r) => String(r.url).split('/').pop()).slice(0, 200)
+  const kids = children.length ? (await ado(base, `wit/workitems?ids=${children.join(',')}&$expand=relations&api-version=7.1`))?.value ?? [] : []
+  // vstfs:///Git/PullRequestId/<project>%2F<repository>%2F<id>
+  const links = new Map<string, { repo: string; pr: string }>()
+  for (const r of [w, ...kids].flatMap(rels)) {
+    const p = /^vstfs:\/\/\/Git\/PullRequestId\/(.+)$/i.exec(String(r.url ?? ''))?.[1]
+    const [, repo, pr] = p ? decodeURIComponent(p).split('/') : []
+    if (repo && pr) links.set(pr, { repo, pr })
+  }
+  const prs = (await Promise.all([...links.values()].map((l) => ado(base, `git/repositories/${l.repo}/pullrequests/${l.pr}?api-version=7.1`))))
+    .filter((pr) => pr?.pullRequestId).sort((a, b) => a.pullRequestId - b.pullRequestId)
+  if (!prs.length) return { keep: MIN, fields: [{ label: 'Pull requests', text: 'None' }] }
+  const repos = settings().repos ?? {}
+  // For each PR: the environments of its repository, and for each whether it runs the PR's merge.
+  const rows = await Promise.all(prs.map(async (pr) => {
+    const name = pr.repository?.name ?? ''
+    const envs = repos[name]?.environments ?? []
+    const merge = pr.status === 'completed' ? pr.lastMergeCommit?.commitId : null
+    const states = merge ? await Promise.all(envs.map(async (e) => {
+      const deployed = await deployedCommit(base, e)
+      return { name: e.name, in: deployed ? await holds(base, pr.repository.id, merge, deployed) : null }
+    })) : []
+    return { pr, label: repos[name]?.label ?? name, merge, states }
+  }))
+  // The label of the repository only when the PRs are in more than one.
+  const oneRepo = new Set(rows.map((r) => r.label)).size === 1
+  const lines = rows.map(({ pr, label, merge, states }) => {
+    const status = pr.isDraft && pr.status === 'active' ? 'draft' : String(pr.status ?? '')
+    const target = String(pr.targetRefName ?? '').replace(/^refs\/heads\//, '')
+    const where = states.filter((e) => e.in).map((e) => e.name)
+    // A merged PR with environments: where it runs says that it is merged.
+    const state = merge && states.length ? (where.length ? `in ${where.join(', ')}` : 'merged, not deployed') : status
+    const tone: Tone | undefined = pr.status === 'abandoned' ? 'muted' : states.length && where.length === states.length ? 'ok' : undefined
+    const repo = oneRepo ? '' : ` ${label}`
+    return { text: `${pr.pullRequestId}${repo} → ${target} · ${state}`, tone }
+  })
+  const fields: PreviewField[] = [{ label: 'Pull requests', lines }]
+  // For each environment, how many of the merged PRs it runs; environments with the same count on one line.
+  const merged = rows.filter((r) => r.merge && r.states.length)
+  if (merged.length) {
+    const n = merged.length
+    const names = [...new Set(merged.flatMap((r) => r.states.map((e) => e.name)))]
+    const count = (name: string, v: boolean | null) => merged.filter((r) => r.states.some((e) => e.name === name && e.in === v)).length
+    const groups = new Map<string, string[]>()
+    for (const name of names) {
+      const k = count(name, true), unknown = count(name, null)
+      const key = unknown ? 'unknown' : k === n ? 'all' : k === 0 ? 'none' : String(k)
+      groups.set(key, [...groups.get(key) ?? [], name])
+    }
+    const done = !rows.some((r) => r.pr.status === 'active')
+    const out: { text: string; tone?: Tone }[] = []
+    for (const [key, envs] of groups) {
+      const list = envs.join(', ')
+      if (key === 'all') out.unshift({ text: `In ${list}`, tone: done && groups.size === 1 ? 'ok' : undefined })
+      else if (key === 'none') out.push({ text: `Not in ${list}`, tone: 'muted' })
+      else if (key === 'unknown') out.push({ text: `Not known for ${list}`, tone: 'warn' })
+      else out.push({ text: `${key} of ${n} merged PRs in ${list}` })
+    }
+    fields.push({ label: 'Environments', lines: out })
+  }
+  return { keep: MIN, fields }
 }
 
 const VOTES: Record<string, string> = { '10': 'approved', '5': 'approved with suggestions', '-5': 'waiting for author', '-10': 'rejected' }
@@ -166,7 +291,7 @@ const ADO = String.raw`^https://(?:dev\.azure\.com/([^/?#]+)|([\w-]+)\.visualstu
 
 export default {
   linkHandlers: [
-    { id: 'workitem', title: 'Work items', match: new RegExp(ADO + String.raw`_workitems/edit/(\d+)(?:[/?#]|$)`, 'i'), resolve: adoWorkItem, keep: '30 seconds; 10 minutes when closed' },
+    { id: 'workitem', title: 'Work items', match: new RegExp(ADO + String.raw`_workitems/edit/(\d+)(?:[/?#]|$)`, 'i'), resolve: adoWorkItem, more: adoWorkItemMore, keep: '30 seconds; 10 minutes when closed' },
     { id: 'pr', title: 'Pull requests', match: new RegExp(ADO + String.raw`_git/([^/?#]+)/pullrequest/(\d+)(?:[/?#]|$)`, 'i'), resolve: adoPullRequest, keep: '15 seconds while active; a day when closed' },
     { id: 'build', title: 'Pipeline runs', match: new RegExp(ADO + String.raw`_build/results\?(?:[^#]*&)?buildId=(\d+)(?:[&#]|$)`, 'i'), resolve: adoBuild, keep: '15 seconds while it runs; a day when done' },
   ],

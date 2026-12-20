@@ -21,8 +21,8 @@
 // finger that holds still on it; a tap opens the link. The card sits just above the link, over
 // text already read, or below it when there is no room above.
 
-import { loadPreview, previewCard, previewLink, startPrefetch } from './linkpreview.ts'
-import type { LinkPreview } from '../../shared/linkpreview.ts'
+import { loadMore, loadPreview, previewCard, previewLink, startPrefetch, withMore } from './linkpreview.ts'
+import type { LinkPreview, PreviewMore } from '../../shared/linkpreview.ts'
 
 const DELAY = 200
 const HOLD = 500
@@ -42,13 +42,25 @@ export function initTooltips() {
   const show = (el: HTMLElement, touch = false) => {
     if (previewLink(el) === el) {
       const url = (el as HTMLAnchorElement).href
-      const put = (p: LinkPreview | null, old: boolean) => {
-        if (!p || target !== el || !el.isConnected) return
-        const card = previewCard(p, url, (empty) => empty ? hide() : placeCard(el), old)
+      // The card, and its rows that load only when it shows (undefined: they have not come yet).
+      let base: LinkPreview | null = null, baseOld = false, rows: PreviewMore | null | undefined, asked = false
+      const draw = () => {
+        if (!base || target !== el || !el.isConnected) return
+        const card = previewCard(withMore(base, rows), url, (empty) => empty ? hide() : placeCard(el), baseOld)
         if (!card) return
         tip.replaceChildren(card)
         tip.classList.add('on', 'card')
         placeCard(el)
+      }
+      const put = (p: LinkPreview | null, old: boolean) => {
+        if (!p || target !== el || !el.isConnected) return
+        base = p
+        baseOld = old
+        draw()
+        if (!p.more?.length || asked) return
+        asked = true
+        const got = (r: PreviewMore | null) => { rows = r; draw() }
+        void loadMore(url, (r) => { if (r) got(r) }).then(({ preview }) => got(preview))
       }
       // An old card shows at once; the new one takes its place. With no new one, the old one stays, without its refresh icon.
       return void loadPreview(url, (p) => {

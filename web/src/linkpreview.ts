@@ -3,15 +3,15 @@
 // (server/linkpreview.ts). No card shows when it has no data. Settings choose what the cards show
 // (or turn them off), and the hosts whose cards the page gets in advance.
 
-import { isPreviewLink, onHosts, PREFETCH_HOSTS, type LinkPreview, type PreviewMode, type PreviewReply } from '../../shared/linkpreview.ts'
+import { isPreviewLink, onHosts, PREFETCH_HOSTS, type LinkPreview, type PreviewField, type PreviewMode, type PreviewMore, type Reply } from '../../shared/linkpreview.ts'
 import { api, currentMachine, state, urlOf } from './store.ts'
 import { timeAgo } from './util.ts'
 
-// The cards of links, for each machine and URL: the request, its reply when it came, and a second
-// request when the reply is no longer current (again).
-type Entry = { p: Promise<PreviewReply | null>; r?: PreviewReply | null; again?: Promise<PreviewReply | null> }
-const cache = new Map<string, Entry>()
-const current = (r: PreviewReply) => Date.now() < r.at + r.keep
+// The cards of links (and the rows of a card that load when it shows), for each machine and URL:
+// the request, its reply when it came, and a second request when the reply is no longer current (again).
+type Entry<T> = { p: Promise<Reply<T> | null>; r?: Reply<T> | null; again?: Promise<Reply<T> | null> }
+const cache = new Map<string, Entry<unknown>>()
+const current = (r: Reply<unknown>) => Date.now() < r.at + r.keep
 
 const mode = (): PreviewMode => state.settings.linkPreviews ?? 'both'
 // The host of a link, as the list of hosts with no images keeps it.
@@ -28,8 +28,8 @@ export function previewLink(el: Element | null): HTMLAnchorElement | null {
   return u.origin === location.origin || /^(localhost|127\.|\[::1\])/.test(u.hostname) ? null : a
 }
 
-function getReply(url: string, machine: string): Promise<PreviewReply | null> {
-  return fetch(urlOf(`/api/link-preview?url=${encodeURIComponent(url)}`, machine))
+function getReply<T>(url: string, machine: string, more: boolean): Promise<Reply<T> | null> {
+  return fetch(urlOf(`/api/link-preview?url=${encodeURIComponent(url)}${more ? '&more=1' : ''}`, machine))
     .then((r) => r.ok ? r.json() : null)
     .then((j) => j && 'preview' in j ? { preview: j.preview ?? null, at: j.at ?? Date.now(), keep: j.keep ?? 60_000 } : null)
     .catch(() => null)
@@ -38,11 +38,19 @@ function getReply(url: string, machine: string): Promise<PreviewReply | null> {
 // The card of a link. A card that is no longer current comes at once, with old: true; the server
 // then makes it again, and newer gets the new one (null: it has none, or the request failed).
 export function loadPreview(url: string, newer?: (p: LinkPreview | null) => void): Promise<{ preview: LinkPreview | null; old: boolean }> {
+  return load<LinkPreview>(url, false, newer)
+}
+// The rows of a card that load only when it shows (LinkPreview.more), in the same way.
+export function loadMore(url: string, newer?: (p: PreviewMore | null) => void): Promise<{ preview: PreviewMore | null; old: boolean }> {
+  return load<PreviewMore>(url, true, newer)
+}
+
+function load<T>(url: string, more: boolean, newer?: (p: T | null) => void): Promise<{ preview: T | null; old: boolean }> {
   const machine = currentMachine()
-  const key = `${machine} ${url}`
-  const hit = cache.get(key)
+  const key = `${machine}${more ? ' more' : ''} ${url}`
+  const hit = cache.get(key) as Entry<T> | undefined
   if (hit?.r && !current(hit.r)) {
-    hit.again ??= getReply(url, machine).then((r) => {
+    hit.again ??= getReply<T>(url, machine, more).then((r) => {
       if (r) cache.set(key, { p: Promise.resolve(r), r })
       else hit.again = undefined
       return r
@@ -51,10 +59,18 @@ export function loadPreview(url: string, newer?: (p: LinkPreview | null) => void
     return Promise.resolve({ preview: hit.r.preview, old: true })
   }
   if (hit) return hit.p.then((r) => ({ preview: r?.preview ?? null, old: false }))
-  const entry: Entry = { p: getReply(url, machine) }
+  const entry: Entry<T> = { p: getReply<T>(url, machine, more) }
   void entry.p.then((r) => { if (r) entry.r = r; else cache.delete(key) })
   cache.set(key, entry)
   return entry.p.then((r) => ({ preview: r?.preview ?? null, old: false }))
+}
+
+// The card with the rows that load when it shows: the rows that came, else a "Loading…" row for each
+// label in more (rows: undefined). When none came (rows: null), the card has no such rows.
+export function withMore(p: LinkPreview, rows: PreviewMore | null | undefined): LinkPreview {
+  if (!p.more?.length) return p
+  const add: PreviewField[] = rows === undefined ? p.more.map((label) => ({ label, lines: [{ text: 'Loading…', tone: 'muted' }] })) : rows?.fields ?? []
+  return { ...p, fields: [...p.fields, ...add] }
 }
 
 // Lucide refresh-cw: it turns on the card while the server makes the card again.
