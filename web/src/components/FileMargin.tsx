@@ -11,7 +11,7 @@ import { setHighlights } from '../anchoring.ts'
 import { state, useStore, type LineDraft } from '../store.ts'
 import { visibleBox } from '../util.ts'
 import { focusField } from './Inputs.tsx'
-import { CARD_W, GUTTER_GAP, NoteCard, onPassage, SentCard } from './Margin.tsx'
+import { CARD_W, focusCard, grabCard, GUTTER_GAP, NoteCard, onPassage, SentCard, type Grab } from './Margin.tsx'
 
 const GAP = 10
 
@@ -34,6 +34,7 @@ export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: w
   useStore()
   const layer = useRef<HTMLDivElement>(null)
   const focused = useRef<string | null>(null)
+  const grab = useRef<Grab>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [peek, setPeek] = useState<string | null>(null)
   const openRef = useRef(open), peekRef = useRef(peek)
@@ -83,7 +84,9 @@ export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: w
     const top: number[] = []
     let y = -Infinity
     placed.forEach((it, i) => { top[i] = Math.max(it.want, y + GAP); y = top[i] + it.h })
-    const f = placed.findIndex((it) => it.id === focused.current)
+    // As in Margin.tsx: a new or open card sits at its lines before it gets the focus too.
+    const pin = focused.current ?? state.focus ?? openRef.current
+    const f = placed.findIndex((it) => it.id === pin)
     if (f >= 0) {
       top[f] = placed[f].want
       for (let i = f - 1; i >= 0; i--) top[i] = Math.min(top[i], top[i + 1] - GAP - placed[i].h)
@@ -165,12 +168,18 @@ export function FileMargin({ sid, box, column, drafts, sent, rangesOf, gutter: w
   }, [open, gutter])
 
   return (
-    <div className={`margin fb-margin${gutter ? ' gutter' : ''}`} ref={layer}>
+    <div className={`margin fb-margin${gutter ? ' gutter' : ''}`} ref={layer} onPointerDownCapture={(e) => grabCard(e, grab)}>
       {items.map((c) => 'kind' in c ? (
         <NoteCard
           key={c.id} sid={sid} note={c as LineDraft} onOpen={() => setOpen(c.id)}
           onHover={(on) => focusOn(on ? c : null)}
-          onFocus={() => { if (state.focus === c.id) state.focus = null; focused.current = c.id; setOpen(c.id); layout(); keepInView(); focusOn(c) }}
+          onFocus={() => {
+            if (state.focus === c.id) state.focus = null
+            focused.current = c.id
+            setOpen(c.id)
+            focusCard(c.id, layer.current, box.current?.closest<HTMLElement>('.fb-content'), grab, layout, keepInView)
+            focusOn(c)
+          }}
           onBlur={() => {
             if (focused.current === c.id) focused.current = null
             focusOn(null)

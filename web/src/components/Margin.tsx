@@ -50,6 +50,59 @@ export function focusPassage(sid: string, d: { anchor: NoteDraft['anchor'] } | n
   setHighlights('focus', 'focus', d ? rangesOfNote(sid, d) : [])
 }
 
+// A press on a card that does not have the focus, so that the focus that follows can slide the text
+// to it (focusCard).
+export type Grab = { id: string; at: number } | null
+export function grabCard(e: React.PointerEvent, grab: { current: Grab }) {
+  const card = (e.target as Element).closest<HTMLElement>('.note-card')
+  grab.current = card?.dataset.id && !card.contains(document.activeElement) ? { id: card.dataset.id, at: performance.now() } : null
+}
+
+// A card that gets the focus sits at its passage (layout), and stays in view (keepInView). After a
+// press on the card, its passage may be out of view: then the card stays where it was on the screen,
+// and the scroller scrolls by the distance the card moved, so the passage slides to the card.
+export function focusCard(id: string, layer: HTMLElement | null, sc: HTMLElement | null | undefined, grab: { current: Grab }, layout: () => void, keepInView: () => void) {
+  const g = grab.current
+  grab.current = null
+  const card = layer?.querySelector<HTMLElement>(`.note-card[data-id="${CSS.escape(id)}"]`)
+  if (!layer || !card || !sc || g?.id !== id || performance.now() - g.at > 1000) { layout(); keepInView(); return }
+  // Where each card was, before the layout moves them. No transition of top during the slide:
+  // the slide moves the cards itself.
+  const cards = [...layer.children] as HTMLElement[]
+  const old = new Map(cards.map((c) => [c, parseFloat(c.style.top) || 0]))
+  for (const c of cards) c.style.transition = 'none'
+  layout()
+  slide(sc, cards, old, parseFloat(card.style.top) - old.get(card)!)
+}
+
+// Scroll sc by d over a short time, and move each card from its old place to its new one in step
+// with the scroll. The pressed card moved by d, so it keeps its place on the screen, and the others
+// move around it. A wheel or a touch stops the slide where it is.
+function slide(sc: HTMLElement, cards: HTMLElement[], old: Map<HTMLElement, number>, d: number) {
+  const s0 = sc.scrollTop, s1 = Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, s0 + d))
+  let raf = 0
+  const end = () => {
+    cancelAnimationFrame(raf)
+    for (const c of cards) c.style.transform = c.style.transition = ''
+    sc.removeEventListener('wheel', end)
+    sc.removeEventListener('touchstart', end)
+  }
+  if (Math.abs(s1 - s0) < 2) return end()
+  sc.addEventListener('wheel', end, { passive: true })
+  sc.addEventListener('touchstart', end, { passive: true })
+  const t0 = performance.now(), MS = 300
+  const step = () => {
+    const k = Math.min(1, (performance.now() - t0) / MS), e = 1 - (1 - k) ** 3
+    sc.scrollTop = s0 + (s1 - s0) * e
+    // The scroll did a part f of its way: each card is that part of the way from its old top to its new one.
+    const f = (sc.scrollTop - s0) / (s1 - s0)
+    for (const c of cards) c.style.transform = `translateY(${(old.get(c)! - (parseFloat(c.style.top) || 0)) * (1 - f)}px)`
+    if (k < 1) raf = requestAnimationFrame(step)
+    else end()
+  }
+  step()
+}
+
 type Props = { sid: string; inner: React.RefObject<HTMLDivElement | null>; column: React.RefObject<HTMLDivElement | null>; gutter: boolean; events: Event[] }
 
 // What the margin shows: comments being written, comments already sent (read
@@ -80,6 +133,7 @@ export function Margin({ sid, inner, column, gutter, events }: Props) {
   ]
   const layer = useRef<HTMLDivElement>(null)
   const focused = useRef<string | null>(null)
+  const grab = useRef<Grab>(null)
   // Without a gutter: the one card showing.
   const [open, setOpen] = useState<string | null>(null)
   const openRef = useRef(open)
@@ -127,7 +181,10 @@ export function Margin({ sid, inner, column, gutter, events }: Props) {
     const top: number[] = []
     let y = -Infinity
     items.forEach((it, i) => { top[i] = Math.max(it.want!, y + GAP); y = top[i] + it.h })
-    const f = items.findIndex((it) => it.id === focused.current)
+    // A new card (state.focus) and an open one sit at their highlight before they get the focus too:
+    // else, for a frame, a new card is at the end of a long stack, and keepInView scrolls down to it.
+    const pin = focused.current ?? state.focus ?? openRef.current
+    const f = items.findIndex((it) => it.id === pin)
     if (f >= 0) {
       top[f] = items[f].want!
       for (let i = f - 1; i >= 0; i--) top[i] = Math.min(top[i], top[i + 1] - GAP - items[i].h)
@@ -249,11 +306,17 @@ export function Margin({ sid, inner, column, gutter, events }: Props) {
   }, [open, gutter])
 
   return (
-    <div className="margin" ref={layer}>
+    <div className="margin" ref={layer} onPointerDownCapture={(e) => grabCard(e, grab)}>
       {notes.map((n) => n.kind === 'draft' ? (
         <NoteCard
           key={n.id} sid={sid} note={n.draft!} onOpen={() => setOpen(n.id)}
-          onFocus={() => { if (state.focus === n.id) state.focus = null; focused.current = n.id; setOpen(n.id); layout(); keepInView(); focusPassage(sid, n) }}
+          onFocus={() => {
+            if (state.focus === n.id) state.focus = null
+            focused.current = n.id
+            setOpen(n.id)
+            focusCard(n.id, layer.current, inner.current?.closest<HTMLElement>('.transcript'), grab, layout, keepInView)
+            focusPassage(sid, n)
+          }}
           onBlur={() => {
             if (focused.current === n.id) focused.current = null
             focusPassage(sid, null)
