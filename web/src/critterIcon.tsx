@@ -62,16 +62,14 @@ export function useCritterIcons(sessions: SessionMeta[]) {
 }
 
 // A critter as an SVG data URL, for a pill that names a session (an @ mention: mdlive.ts and util.ts).
-// One unit of the drawing to one pixel (18 by 18), so its edges stay sharp; without the saturate
-// filter, which drew grey lines at its sides. The middle of all that the critter draws, hat and
-// held thing too, is where the middle of a critter with no hat is (1.5 rows under the middle of
-// the 18 rows), so a critter with a hat sits in the pill by what it draws, as other icons do.
-// A critter with no hat shows the rows from 2 above its head, as before. Two other rules were
-// compared and rejected (2026-12-10): the body at the same place in each critter (a hat then
-// looked 2 to 2.6px high), and the center of mass of the drawing. The tallest drawing (a wizard's
-// hat, 18 rows) fits; a drawing taller than 18 rows would lose its top. With an even number of
-// rows the middle is on half a row: floor puts it half a pixel low, which measured 0.4px off the
-// middle of the capitals; round put it 0.6px high.
+// 18 by 18 units, without the saturate filter, which drew grey lines at its sides. The middle of
+// all that the critter draws, hat and held thing too, is the middle of the image, so each critter
+// sits in a pill by what it draws, as other icons do; the CSS puts the middle of the image on the
+// middle of the capitals. With an odd number of rows of ink, the image starts on half a row.
+// Two other rules were compared and rejected (2026-12-10): the body at the same place in each
+// critter (a hat then looked 2 to 2.6px high), and the center of mass of the drawing. Before
+// 2026-12-22 the start was a whole row (floor), which put each critter half a row to a row low.
+// The tallest drawing (a wizard's hat, 18 rows) fits; a drawing taller than 18 rows would lose its top.
 const urls = new Map<string, string>()
 export function critterUrl(look: SessionMeta['look']): string {
   const key = JSON.stringify(look ?? {})
@@ -82,7 +80,7 @@ export function critterUrl(look: SessionMeta['look']): string {
       .replace(/ style="[^"]*"/, '')
       .replace(/height="[^"]*"/, 'height="18"')
     const ink = inkOf(svg)
-    const top = Math.max(ink.y + ink.h - 18, Math.min(ink.y, Math.floor(ink.y + ink.h / 2 - 9.5)))
+    const top = Math.max(ink.y + ink.h - 18, Math.min(ink.y, ink.y + ink.h / 2 - 9))
     url = 'data:image/svg+xml,' + encodeURIComponent(svg.replace(/viewBox="[^"]*"/, `viewBox="0 ${top} 18 18"`))
     urls.set(key, url)
   }
