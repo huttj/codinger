@@ -7,8 +7,8 @@ const SIDE_KEY = 'lightbox-side'
 // One image of the session, and the element it came from in the transcript (if any).
 export type Shot = { src: string; el?: HTMLImageElement | null }
 
-// The images that a click shows full size (main.tsx), in replies, sent messages, comments and show_file lines.
-export const SHOT_SELECTOR = 'img.ri-img, .user-part .md img, .user-part .thumbs.sent img, .note-card.sent .md img, .assistant-text img:not(a img), img.media-img'
+// The images that a click shows full size (main.tsx), in replies, sent messages, answers, comments and show_file lines.
+export const SHOT_SELECTOR = 'img.ri-img, .user-part .md img, .ask-answer .md img, .user-part .thumbs.sent img, .note-card.sent .md img, .assistant-text img:not(a img), img.media-img'
 
 // The message an image is in: a reply, a sent message, a comment or a media line.
 export const messageOf = (el: Element) => el.closest<HTMLElement>('[data-msg], .user-turn, .note-card, .media-line, .rv-decide')

@@ -1367,7 +1367,7 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
 .ri-caret { position: absolute; width: 1px; background: var(--text); pointer-events: none; animation: ri-blink 1s step-end infinite; }
 .ri-caret[hidden] { display: none; }
 @keyframes ri-blink { 50% { opacity: 0; } }
-.user-part .md img { height: 24px; max-width: 96px; object-fit: cover; vertical-align: middle; position: relative; top: -1px; margin: -5px 2px; border-radius: 4px; border: 1px solid var(--line); cursor: zoom-in; }
+.user-part .md img, .ask-answer .md img { height: 24px; max-width: 96px; object-fit: cover; vertical-align: middle; position: relative; top: -1px; margin: -5px 2px; border-radius: 4px; border: 1px solid var(--line); cursor: zoom-in; }
 /* The image viewer (Lightbox.tsx): the stage with a strip of three slides (before, this one, after),
    and on the right (at the bottom on a narrow screen) a copy of the message the image came from. */
 .lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .78); display: flex; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
