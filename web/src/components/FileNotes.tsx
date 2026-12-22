@@ -191,9 +191,21 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
   const gut = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState({ left: 0, top: 0 })
   // top: the middle of its first line, from the top of the document.
+  // A table row has no padding of its own, and its cells centre their text in the row: so its first
+  // line is the middle of the first line of text in its first cell.
   const targetOf = (el: HTMLElement): Target => {
+    const d = doc.current!.getBoundingClientRect()
+    const cell = el instanceof HTMLTableRowElement ? el.cells[0] : undefined
+    if (cell) {
+      const r = document.createRange()
+      r.selectNodeContents(cell)
+      const first = [...r.getClientRects()].find((x) => x.height > 0)
+      const b = cell.getBoundingClientRect()
+      const mid = first ? (first.top + first.bottom) / 2 : b.top + b.height / 2
+      return { el, line: Number(el.dataset.line), end: Number(el.dataset.end), ...(el.dataset.old ? { old: true } : {}), top: mid - d.top }
+    }
     const inner = (el.classList.contains('fb-blk') || el.classList.contains('fb-mchunk')) && el.firstElementChild instanceof HTMLElement ? el.firstElementChild : el
-    const d = doc.current!.getBoundingClientRect(), b = inner.getBoundingClientRect(), cs = getComputedStyle(inner)
+    const b = inner.getBoundingClientRect(), cs = getComputedStyle(inner)
     const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5
     return { el, line: Number(el.dataset.line), end: Number(el.dataset.end), ...(el.dataset.old ? { old: true } : {}), top: b.top - d.top + parseFloat(cs.paddingTop || '0') + lh / 2 }
   }
