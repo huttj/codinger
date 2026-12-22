@@ -18,7 +18,9 @@ const PRICES: [RegExp, [string, Price][]][] = [
   [/fable|mythos/, [['2026-10-06', { input: 10, output: 50, read: 1 }]]],
   [/opus-5-[56]/, [['2026-10-06', { input: 4, output: 20, read: 0.2 }]]],
   [/opus/, [['2026-10-06', { input: 5, output: 25, read: 0.5 }]]],
-  [/sonnet-5-[56]/, [['2026-10-06', { input: 2, output: 10, read: 0.1 }]]],
+  // Sonnet 5.5 cache reads went from $0.20 to $0.10 on October 7, 2026.
+  [/sonnet-5-5/, [['2026-10-06', { input: 2, output: 10, read: 0.2 }], ['2026-10-07', { input: 2, output: 10, read: 0.1 }]]],
+  [/sonnet-5-6/, [['2026-10-06', { input: 2, output: 10, read: 0.1 }]]],
   [/sonnet-4/, [['2026-10-06', { input: 3, output: 15, read: 0.3 }]]],
   [/sonnet/, [['2026-10-06', { input: 2, output: 10, read: 0.2 }]]],
   // Haiku 5.5 costs 5× as much for prompts over 100k tokens: see priceOf.
@@ -36,13 +38,13 @@ export function priceOf(model: string | null | undefined, prompt = 0, at = Date.
   return /haiku-5-5/.test(name) && prompt > 100_000 ? { input: p.input * 5, output: p.output * 5, read: p.read * 5 } : p
 }
 
-// What one API call's usage cost, in dollars at API prices.
-export function costOf(u: any, model: string | null | undefined): number {
+// What one API call's usage cost, in dollars at API prices; at: when the call was made.
+export function costOf(u: any, model: string | null | undefined, at = Date.now()): number {
   const cc = u.cache_creation ?? {}
   const w1h = cc.ephemeral_1h_input_tokens ?? 0
   const w5 = cc.ephemeral_5m_input_tokens ?? Math.max(0, (u.cache_creation_input_tokens ?? 0) - w1h)
   const read = u.cache_read_input_tokens ?? 0, input = u.input_tokens ?? 0
-  const p = priceOf(model, input + w5 + w1h + read)
+  const p = priceOf(model, input + w5 + w1h + read, at)
   return (p.input * (input + 1.25 * w5 + 2 * w1h) + p.read * read + p.output * (u.output_tokens ?? 0)) / 1e6
 }
 

@@ -67,6 +67,28 @@ function openDb(): DatabaseSync | null {
   try { return open() } catch (e) { console.warn('sessions.db:', (e as Error).message); return null }
 }
 
+// A price in shared/prices.ts was wrong: spend-fixes.json holds what to add to each session's spend
+// (usd, keep, and each kept hour), made by a script from the transcripts. It is applied once, at
+// start, before the server uses the sessions; then it is renamed, so it is not applied again.
+type SpendFix = { id: string; usd: number; keep?: number; hours?: Record<string, number> }
+function applySpendFixes(all: SessionMeta[]): number {
+  const file = path.join(DATA, 'spend-fixes.json')
+  let fixes: SpendFix[]
+  try { fixes = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return 0 }
+  let n = 0
+  for (const f of fixes) {
+    const s = all.find((m) => m.id === f.id)?.spend
+    if (!s) continue
+    s.usd = Math.max(0, s.usd + f.usd)
+    if (f.keep && s.keep != null) s.keep = Math.max(0, s.keep + f.keep)
+    for (const h of s.hours ?? []) h[1] = Math.max(0, h[1] + (f.hours?.[h[0]] ?? 0))
+    n++
+  }
+  fs.renameSync(file, path.join(DATA, `spend-fixes.applied-${Date.now()}.json`))
+  console.log(`spend-fixes.json: corrected the spend of ${n} sessions`)
+  return n
+}
+
 const readJsonList = (file: string) => readSafe<SessionMeta[]>(file, (raw) => { const v = JSON.parse(raw); if (!Array.isArray(v)) throw new Error('not a list'); return v })
 
 export function loadSessions(): SessionMeta[] {
@@ -88,6 +110,7 @@ export function loadSessions(): SessionMeta[] {
   const out = all.filter((m) => (m.kind as string) === 'worker' || m.kind == null)
     .map(({ inbox: _i, drafting: _d, ...m }: SessionMeta & { inbox?: unknown; drafting?: unknown }) => m)
     .map((m) => m.cwd.startsWith(OLD_DATA + path.sep) ? { ...m, cwd: DATA + m.cwd.slice(OLD_DATA.length) } : m)
+  if (applySpendFixes(out) && db) writeRows(out)
   // The import: sessions.json goes in the database now, and gets a name that says it is not read any more.
   if (db && fromJson && writeRows(out) && fs.existsSync(SESSIONS)) {
     try { fs.renameSync(SESSIONS, `${SESSIONS}.imported`); console.log(`sessions.json: ${out.length} sessions are in sessions.db now`) } catch { /* it stays */ }

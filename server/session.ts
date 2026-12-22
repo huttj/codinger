@@ -80,6 +80,7 @@ export class Session {
   private stopping = false       // we asked the process to end (sleep, close, delete)
   private interrupted = false
   private authRetry: number | null = null  // a message that failed for want of a login, to send again
+  private switchRetry: number | null = null  // a message that failed because the session is another account's
   private terminalOnly = new Set(['doctor', 'color', 'focus', 'reload-plugins', 'heapdump'])
   private pending = new Map<string, { input: any; suggestions: any[] }>()
   // The prompt cache's clock starts when an API call starts, which the stream doesn't
@@ -165,7 +166,7 @@ export class Session {
     return e
   }
 
-  notice(text: string, level: 'info' | 'warn' | 'error' = 'info', extra: { task?: string; cut?: boolean } = {}) {
+  notice(text: string, level: 'info' | 'warn' | 'error' = 'info', extra: { task?: string; cut?: boolean; accountSwitch?: boolean } = {}) {
     this.record('notice', { text, level, ...extra })
   }
 
@@ -232,6 +233,7 @@ export class Session {
       '--permission-mode', m.permissionMode,
       ...(m.model ? ['--model', m.model] : []),
       ...(m.effort ? ['--effort', m.effort] : []),
+      ...(m.allowAccountSwitch ? ['--allow-account-switch'] : []),
       ...flagArgs(m.flags, os.homedir()),
       ...(m.resumeAt ? ['--resume', m.claudeSessionId, '--resume-session-at', m.resumeAt, '--fork-session']
         : m.started ? ['--resume', m.claudeSessionId] : ['--session-id', m.claudeSessionId]),
@@ -280,8 +282,11 @@ export class Session {
         // Asleep or closed: nothing to report.
       } else if (code && signal !== 'SIGTERM') {
         const tail = p.stderrTail().trim().split('\n').slice(-6).join('\n')
+        // Since 2.1.341, claude -p will not resume a session that another account started.
+        const account = this.claude && !this.meta.allowAccountSwitch && /--allow-account-switch/.test(`${tail}\n${this.meta.error ?? ''}`)
+        if (account) this.switchRetry = this.getEvents().findLast((e) => e.t === 'user')?.seq ?? null
         this.meta.error = `${this.claude ? 'claude' : PROVIDER_NAMES[providerOf(this.meta)].bin} exited with code ${code}${tail ? `: ${tail}` : ''}`
-        this.notice(this.meta.error, 'error')
+        this.notice(this.meta.error, 'error', account ? { accountSwitch: true } : {})
       } else if (wasBusy) {
         this.notice(`The ${this.claude ? 'Claude' : PROVIDER_NAMES[providerOf(this.meta)].cli} process stopped before the end of its turn.`, 'warn', { cut: true })
       }
@@ -564,6 +569,20 @@ export class Session {
   retryAfterSignIn(extra: (parts: Part[]) => { hidden?: string; tasks?: string[] }) {
     const seq = this.authRetry
     this.authRetry = null
+    this.resend(seq, extra)
+  }
+
+  // You allowed the session to go on with the account signed in now: the message that failed goes again.
+  allowAccountSwitch(extra: (parts: Part[]) => { hidden?: string; tasks?: string[] }) {
+    this.meta.allowAccountSwitch = true
+    this.meta.error = null
+    const seq = this.switchRetry
+    this.switchRetry = null
+    this.resend(seq, extra)
+    this.refresh()
+  }
+
+  private resend(seq: number | null, extra: (parts: Part[]) => { hidden?: string; tasks?: string[] }) {
     if (seq == null) return
     const ev = this.getEvents()
     const e = ev.find((x) => x.seq === seq)

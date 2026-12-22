@@ -46,6 +46,8 @@ export type SessionMeta = {
   // How hard it thinks (low … max), as its agent CLI names the level; none: the CLI's default.
   effort?: string
   permissionMode: PermissionMode
+  // You allowed this session to go on with the account signed in now, not the one it started on.
+  allowAccountSwitch?: boolean
   flags?: string[]        // extra Claude Code flags it starts with (shared/flags.ts)
   claudeSessionId: string
   started: boolean        // the claude session exists on disk, so we --resume it
@@ -251,7 +253,7 @@ export type Event =
   | E<'tool_result', { toolUseId: string; text: string; isError: boolean }>
   | E<'permission', { requestId: string; toolName: string; input: any; description?: string; canAlways: boolean; toolUseId?: string }>
   | E<'permission_resolved', { requestId: string; resolution: 'allow' | 'always' | 'deny' | 'cancelled' }>
-  | E<'notice', { text: string; level: 'info' | 'warn' | 'error'; task?: string; cut?: boolean; phoneAsk?: string }>   // task: the id of a task that ended; cut: a turn stopped before its end, which the page offers to continue; phoneAsk: the question of an ask_user push, which the page shows as a question
+  | E<'notice', { text: string; level: 'info' | 'warn' | 'error'; task?: string; cut?: boolean; phoneAsk?: string; accountSwitch?: boolean }>   // task: the id of a task that ended; cut: a turn stopped before its end, which the page offers to continue; accountSwitch: claude would not resume a session of another account, and the page asks to allow it; phoneAsk: the question of an ask_user push, which the page shows as a question
   | E<'result', { durationMs: number; isError: boolean; text?: string }>
 
 // Claude Code's login: 'pending' while `claude auth login` waits for you (url: its sign-in page).

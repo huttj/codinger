@@ -482,11 +482,33 @@ function ItemView({ sid, item, f }: { sid: string; item: Item; f: Folded }) {
   switch (e.t) {
     case 'user': return <UserTurn sid={sid} e={e} />
     case 'permission': return <PermissionCard sid={sid} e={e} resolution={f.resolved.get(e.requestId)} />
-    case 'notice': if (e.cut) return <CutNotice sid={sid} e={e} />
+    case 'notice': if (e.accountSwitch) return <AccountSwitchNotice sid={sid} e={e} />
+      if (e.cut) return <CutNotice sid={sid} e={e} />
       return <div className={`notice ${e.level}`}>{e.text.length > 600 ? <details><summary>{e.text.split('\n')[0].slice(0, 120)}</summary><pre>{e.text}</pre></details> : e.text}</div>
     case 'result': return e.isError ? <div className="notice error">{e.text ?? 'The turn ended with an error.'}</div> : <div className="turn-end" title={`${(e.durationMs / 1000).toFixed(1)}s`} />
     default: return null
   }
+}
+
+// Claude Code would not resume this session: another account started it. Allow goes on with the
+// account signed in now (--allow-account-switch from then on) and sends the message that failed again.
+function AccountSwitchNotice({ sid, e }: { sid: string; e: Extract<Event, { t: 'notice' }> }) {
+  const st = useStore()
+  const [busy, setBusy] = useState(false)
+  const m = st.sessions.find((x) => x.id === sid)
+  const later = (st.events[sid] ?? []).some((x) => x.seq > e.seq && x.t === 'user')
+  const open = !!m && !later && !m.allowAccountSwitch && !st.share
+  const go = async () => { setBusy(true); try { await api(`/api/sessions/${sid}/allow-account-switch`, 'POST', {}) } finally { setBusy(false) } }
+  return (
+    <div className="notice error cut-notice">
+      <div>This session started on another Claude account. Claude Code stops before it continues a session on a different account.</div>
+      {open && <div className="cut-actions">
+        <button className="primary" disabled={busy} onClick={() => void go()}>Allow</button>
+        <span className="muted">The session continues on the account that is signed in now, and uses its limits.</span>
+      </div>}
+      {m?.allowAccountSwitch && <div className="muted">Allowed: the session continues on the account that is signed in now.</div>}
+    </div>
+  )
 }
 
 // A turn that stopped before its end (a shutdown, a crash, a Claude process that ended).

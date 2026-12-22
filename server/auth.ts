@@ -41,9 +41,6 @@ export function childEnv(): NodeJS.ProcessEnv {
   // Don't let the child think it is nested inside another Claude Code.
   delete env.CLAUDECODE
   delete env.CLAUDE_CODE_ENTRYPOINT
-  // Since 2.1.341, claude -p exits instead of resuming a session that another account
-  // started (after a sign-in to another account): let the resume go on.
-  env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG = '1'
   return env
 }
 

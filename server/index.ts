@@ -1814,6 +1814,13 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       userWrote(s)
       return send(res, 200, { ok: true, seq })
     }
+    // Allow on the notice that claude would not resume a session that another account started.
+    case 'allow-account-switch': {
+      s.allowAccountSwitch((p) => hiddenFor(s, p))
+      reopen(s)
+      userWrote(s)
+      return send(res, 200, { ok: true })
+    }
     // Continue on a notice of a turn that stopped before its end.
     case 'continue': {
       const cut = s.getEvents().findLast((e) => e.t === 'notice' && e.cut)
