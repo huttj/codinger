@@ -13,10 +13,12 @@ export type Price = { input: number; output: number; read: number }
 // Each model's prices, oldest first, from the date (UTC) they apply.
 // The first pattern that matches wins, so a longer name goes before its prefix.
 const PRICES: [RegExp, [string, Price][]][] = [
+  [/(fable|mythos)-5-2/, [['2026-10-06', { input: 8, output: 40, read: 0.2 }]]],
   [/(fable|mythos)-5-1/, [['2026-10-06', { input: 10, output: 50, read: 0.25 }]]],
   [/fable|mythos/, [['2026-10-06', { input: 10, output: 50, read: 1 }]]],
-  [/opus-5-5/, [['2026-10-06', { input: 4, output: 20, read: 0.2 }]]],
+  [/opus-5-[56]/, [['2026-10-06', { input: 4, output: 20, read: 0.2 }]]],
   [/opus/, [['2026-10-06', { input: 5, output: 25, read: 0.5 }]]],
+  [/sonnet-5-[56]/, [['2026-10-06', { input: 2, output: 10, read: 0.1 }]]],
   [/sonnet-4/, [['2026-10-06', { input: 3, output: 15, read: 0.3 }]]],
   [/sonnet/, [['2026-10-06', { input: 2, output: 10, read: 0.2 }]]],
   // Haiku 5.5 costs 5× as much for prompts over 100k tokens: see priceOf.
@@ -24,11 +26,11 @@ const PRICES: [RegExp, [string, Price][]][] = [
   [/haiku/, [['2026-10-06', { input: 1, output: 5, read: 0.1 }]]],
 ]
 // A model this table doesn't know yet: priced like the default model.
-const DEFAULT = /opus-5-5/
+const DEFAULT = 'claude-opus-5-6'
 
 export function priceOf(model: string | null | undefined, prompt = 0, at = Date.now()): Price {
   const name = model ?? ''
-  const list = (PRICES.find(([re]) => re.test(name)) ?? PRICES.find(([re]) => re.source === DEFAULT.source)!)[1]
+  const list = (PRICES.find(([re]) => re.test(name)) ?? PRICES.find(([re]) => re.test(DEFAULT))!)[1]
   const day = new Date(at).toISOString().slice(0, 10)
   const p = (list.findLast(([from]) => from <= day) ?? list[0])[1]
   return /haiku-5-5/.test(name) && prompt > 100_000 ? { input: p.input * 5, output: p.output * 5, read: p.read * 5 } : p

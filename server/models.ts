@@ -1,4 +1,4 @@
-// Once a day, look for new model versions on Anthropic's models page, so the
+// Every 6 hours, look for new model versions on Anthropic's models page, so the
 // New Session dialog lists a version released after this build. The page also
 // names old models; only a version newer than the newest built-in one is taken,
 // so a retired model does not come back.
@@ -6,11 +6,11 @@
 import { isNewer, MODEL_ID, newestBuiltIn, parseModel } from '../shared/models.ts'
 import { addModels, foundModels } from './store.ts'
 
-const PAGE = 'https://platform.claude.com/docs/en/about-claude/models/overview.md'
-const DAY = 86_400_000
+const PAGE = 'https://platform.claude.com/docs/en/models/overview.md'
+const EVERY = 6 * 3_600_000
 
 async function check() {
-  if (Date.now() - (foundModels().checkedAt ?? 0) < DAY) return
+  if (Date.now() - (foundModels().checkedAt ?? 0) < EVERY) return
   try {
     const r = await fetch(PAGE, { headers: { 'user-agent': 'codinger/1.0' }, signal: AbortSignal.timeout(15_000) })
     if (!r.ok) return
