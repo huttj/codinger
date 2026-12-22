@@ -9,7 +9,7 @@ import { DATA, saveImage } from './store.ts'
 import { readSafe, writeSafeQuiet } from './safefile.ts'
 import type { Tool } from './mcp.ts'
 import type { Part, SessionMeta } from '../shared/types.ts'
-import { BOARD_KINDS, BOARD_PATH, applyOps, blocking, boardUsed, emptyBoard, openFor, stepsOf, unhandled, type Board, type BoardItem, type BoardOp } from '../shared/board.ts'
+import { BOARD_KINDS, BOARD_PATH, applyOps, blocking, boardUsed, emptyBoard, openFor, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, unhandled, type Board, type BoardItem, type BoardOp } from '../shared/board.ts'
 
 const DIR = path.join(DATA, 'boards')
 fs.mkdirSync(DIR, { recursive: true })
@@ -43,8 +43,14 @@ function summary(b: Board, sid: string): string {
   const lines: string[] = []
   const needs = b.items.filter(openFor), later = b.items.filter((i) => !openFor(i) && !i.hidden), hidden = b.items.filter((i) => i.hidden)
   lines.push(`Board${b.title ? ` "${b.title}"` : ''}: ${needs.length} in Needs you, ${later.length} in Later, ${hidden.length} hidden, ${b.live.length} in You can test now, ${Object.keys(b.work).length} rows in In work, ${b.filed.length} filed.`)
+  if (b.sections) lines.push(`Sections, in order: ${sectionsOf(b).map((s) => `${s.id} "${s.name}"${s.id === 'work' ? '' : ` (${b.items.filter((i) => !i.hidden && sectionOfItem(b, i) === s.id).length + b.live.filter((e) => sectionOfLive(b, e) === s.id).length})`}`).join(', ')}.`)
   for (const i of b.items) {
     const st: string[] = []
+    if (i.section) st.push(`in ${i.section}`)
+    if (i.steps?.length) {
+      const open = i.steps.filter((s) => !s.done)
+      st.push(open.length ? `${i.steps.length - open.length} of ${i.steps.length} steps done; open: ${open.map((s) => `${i.steps!.indexOf(s) + 1}. ${s.text.slice(0, 50)}${s.who ? ` (${s.who})` : ''}`).join(', ')}` : `all ${i.steps.length} steps done`)
+    }
     if (i.later) st.push(`later: ${i.later}`)
     if (i.ack) st.push('acknowledged')
     if (i.hidden) st.push('HIDDEN by the user: file or remove it')
@@ -62,11 +68,12 @@ export function boardTool(sid: string): Tool {
   return {
     name: 'board',
     description: 'Change your session\'s board (the Board tab beside the chat) with a list of small operations, applied in order; with no operations, read it. The answer gives the board in short form, with what the user did on each item. Operations: '
-      + 'add {id, kind: decide|do|info|todo, title, body?, options?, input?, later?, who?, blocks?, urgent?, important?, tag?, sessions?} (adds, or replaces the item with that id); '
-      + 'update {id, ...fields} (changes some fields; null clears later, blocks, tag); due {id} (a future decision or a to-do becomes due now); '
+      + 'add {id, kind: decide|do|info|todo, title, body?, options?, input?, later?, who?, blocks?, urgent?, important?, tag?, section?, steps?, files?, sessions?} (adds, or replaces the item with that id; steps: its checklist, each {text, who?, done?}, who: user, agent or a name; files: each {path, name?}, opened with a click); '
+      + 'update {id, ...fields} (changes some fields; null clears later, blocks, tag, section); due {id} (a future decision or a to-do becomes due now); check {id, step, done?} (ticks a step of the checklist: its number, from 1, or the start of its text; done: false takes the tick off); '
       + 'reply {id, text} (your answer under the item, to a comment of the user); file {id, result, quote?, source?} (moves it to Filed; Codinger adds the user\'s reply and its message when it came on the board); '
-      + 'remove {id}; live {id, label, value, url?, note?, lines?, session?} (each line a string, or {text, note?, url?, image?}: details shown when the user points at it; image: an absolute path to a screenshot) / unlive {id} (You can test now; url can be a chrome:// page; lines: short lines the user reacts to one by one); '
-      + 'your own row of In work, which a child\'s parent sees on its board too: work {now?, next?} (sets what you do now, and the queue when given), step {text} (adds a step to the queue), done {step} (crosses off a step: its number among the open steps, from 1, or the start of its text), clear_done {}; title {text}.',
+      + 'remove {id}; live {id, label, value, url?, note?, lines?, session?, section?} (each line a string, or {text, note?, url?, image?}: details shown when the user points at it; image: an absolute path to a screenshot) / unlive {id} (You can test now; url can be a chrome:// page; lines: short lines the user reacts to one by one); '
+      + 'your own row of In work, which a child\'s parent sees on its board too: work {now?, next?} (sets what you do now, and the queue when given), step {text} (adds a step to the queue), done {step} (crosses off a step: its number among the open steps, from 1, or the start of its text), clear_done {}; title {text}; '
+      + 'sections {list: [{id, name?, icon?}]} (all the sections, in order: needs, later, live and work are the usual four, which you can rename; any other id is a section of your own, for the items and live entries that name it in section; icon: a Lucide icon name; an empty list gives the usual four again).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -75,10 +82,13 @@ export function boardTool(sid: string): Tool {
           items: {
             type: 'object',
             properties: {
-              op: { type: 'string', enum: ['add', 'update', 'due', 'reply', 'file', 'remove', 'live', 'unlive', 'work', 'step', 'done', 'clear_done', 'unwork', 'title'] },
+              op: { type: 'string', enum: ['add', 'update', 'due', 'check', 'reply', 'file', 'remove', 'live', 'unlive', 'work', 'step', 'done', 'clear_done', 'unwork', 'title', 'sections'] },
               id: { type: 'string' }, kind: { type: 'string', enum: BOARD_KINDS }, title: { type: 'string' }, body: { type: 'string' },
               options: { type: 'array', items: { type: 'string' } }, input: { type: 'boolean' }, later: { type: ['string', 'null'] },
-              who: { type: 'string', enum: ['user', 'agent'] }, blocks: { type: ['string', 'null'] }, urgent: { type: 'boolean' }, important: { type: 'boolean' }, tag: { type: ['string', 'null'] },
+              who: { type: 'string', enum: ['user', 'agent'] }, blocks: { type: ['string', 'null'] }, urgent: { type: 'boolean' }, important: { type: 'boolean' }, tag: { type: ['string', 'null'] }, section: { type: ['string', 'null'] },
+              steps: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, who: { type: 'string' }, done: { type: 'boolean' } }, required: ['text'] } },
+              files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, name: { type: 'string' } }, required: ['path'] } }, done: { type: 'boolean' },
+              list: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, icon: { type: 'string' } }, required: ['id'] } },
               sessions: { type: 'array', items: { type: 'string' } }, text: { type: 'string' }, result: { type: 'string' }, quote: { type: 'string' },
               source: { type: 'string' }, label: { type: 'string' }, value: { type: 'string' }, url: { type: 'string' }, note: { type: 'string' },
               now: { type: 'string' }, next: { type: 'array', items: { type: 'string' } }, step: { type: ['number', 'string'] }, lines: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { text: { type: 'string' }, note: { type: 'string' }, url: { type: 'string' }, image: { type: 'string' } }, required: ['text'] }] } }, session: { type: 'string' },
@@ -139,6 +149,11 @@ export function recordReplies(sid: string, parts: Part[], seq: number) {
   for (const p of mine) for (const r of p.items) {
     const it = b.items.find((i) => i.id === r.id)
     if (!it) continue
+    // By id and text: the agent may have changed the list since.
+    if (r.act === 'tick') for (const t of r.ticks ?? []) {
+      const s = it.steps?.find((s) => s.id === t.id && s.text === t.text)
+      if (s) { if (t.done) s.done ??= now; else delete s.done }
+    }
     if (r.act === 'ack') it.ack = now
     else if (r.act === 'hide') it.hidden = now
     if (r.act === 'reply' || r.act === 'done' || r.act === 'delegate' || (r.act === 'hide' && r.text?.trim())) {

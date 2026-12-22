@@ -18,6 +18,11 @@ export const BOARD_TAGS = ['code', 'deployment', 'product', 'legal', 'housekeepi
 // The user's last reply to an item, as it went: seq is the user message that carried it.
 export type BoardReply = { choices?: string[]; text?: string; images?: number; seq: number; t: number }
 
+// A step of an item's checklist. who: 'user', 'agent', or the name of another person. done: when it was
+// ticked, by the user on the card or by the agent.
+export type CheckStep = { id: string; text: string; who?: string; done?: number }
+export type BoardFile = { path: string; name?: string }
+
 export type BoardItem = {
   id: string
   kind: BoardKind
@@ -32,6 +37,9 @@ export type BoardItem = {
   important?: boolean      // it matters more than the rest, but is not urgent: a glowing yellow border
   auto?: 'permission' | 'critical'   // Codinger put it there (server/board.ts syncAuto), and takes it off
   tag?: string
+  steps?: CheckStep[]
+  files?: BoardFile[]      // documents and other files the item is about
+  section?: string         // the agent's own section it goes in (Board.sections); else its kind and later say where
   sessions?: string[]      // ids of the sessions that work on it
   since: number
   changed: number
@@ -49,7 +57,7 @@ export type BoardItem = {
 // images, or an /api/images/ address).
 export type LiveLine = string | { text: string; note?: string; url?: string; image?: string }
 export const lineText = (l: LiveLine) => typeof l === 'string' ? l : l.text
-export type LiveEntry = { id: string; label: string; value: string; url?: string; note?: string; lines?: LiveLine[]; session?: string }
+export type LiveEntry = { id: string; label: string; value: string; url?: string; note?: string; lines?: LiveLine[]; session?: string; section?: string }
 // A step of a session's queue; done: when the session crossed it off.
 export type WorkStep = { text: string; done?: number }
 export type WorkRow = { now: string; next: WorkStep[]; t: number }
@@ -59,8 +67,16 @@ export const stepsOf = (r: { next?: unknown }): WorkStep[] => Array.isArray(r.ne
 // what the agent gave ("session:<id>", a key such as "206.0:r1").
 export type FiledItem = { id: string; kind?: BoardKind; title: string; result: string; quote?: string; source?: string; t: number; tag?: string }
 
+// A section of the board, in the agent's order. Codinger's own four keep their ids, and the agent can
+// give them another name; any other id is a section of the agent's, which items and live entries
+// name in their section. icon: a Lucide icon's name.
+export const OWN_SECTIONS = { needs: 'Needs you', later: 'Later', live: 'You can test now', work: 'In work' } as const
+export type BoardSection = { id: string; name: string; icon?: string }
+const isOwn = (id: string): id is keyof typeof OWN_SECTIONS => Object.hasOwn(OWN_SECTIONS, id)
+
 export type Board = {
   title?: string
+  sections?: BoardSection[]   // none: Codinger's four
   updated: number
   items: BoardItem[]
   live: LiveEntry[]
@@ -69,6 +85,20 @@ export type Board = {
 }
 
 export const emptyBoard = (): Board => ({ updated: 0, items: [], live: [], work: {}, filed: [] })
+// Every section, in order. Codinger's own that the agent left out still show when they have content:
+// Needs you first, the others at the end.
+export function sectionsOf(b: Board): BoardSection[] {
+  const own = (Object.keys(OWN_SECTIONS) as (keyof typeof OWN_SECTIONS)[]).map((id) => ({ id, name: OWN_SECTIONS[id] }))
+  const set = b.sections ?? []
+  if (!set.length) return own
+  const left = own.filter((o) => !set.some((s) => s.id === o.id))
+  return [...left.filter((o) => o.id === 'needs'), ...set, ...left.filter((o) => o.id !== 'needs')]
+}
+// Where an item or a live entry shows. A section that is not on the board does not hide it.
+const custom = (b: Board, id?: string) => !!id && !isOwn(id) && !!b.sections?.some((s) => s.id === id)
+export const sectionOfItem = (b: Board, i: BoardItem) => custom(b, i.section) ? i.section! : i.later || i.kind === 'todo' ? 'later' : 'needs'
+export const sectionOfLive = (b: Board, e: LiveEntry) => custom(b, e.section) ? e.section! : 'live'
+
 export const boardUsed = (b: Board | null | undefined) => !!b && (b.items.length + b.live.length + Object.keys(b.work).length + b.filed.length > 0 || !!b.title)
 
 // An item the agent must still handle: the user's last word on it has no answer (op reply) yet, or
@@ -81,14 +111,16 @@ export const blocking = (i: BoardItem) => !i.hidden && !i.later && (!!i.urgent |
 
 // ---- operations ---------------------------------------------------------------------
 
+type StepIn = string | { text: string; who?: string; done?: boolean }
 export type BoardOp =
-  | { op: 'add'; id: string; kind: BoardKind; title: string; body?: string; options?: string[]; input?: boolean; later?: string; who?: 'user' | 'agent'; blocks?: string; urgent?: boolean; important?: boolean; tag?: string; sessions?: string[] }
-  | { op: 'update'; id: string; kind?: BoardKind; title?: string; body?: string; options?: string[]; input?: boolean; later?: string | null; who?: 'user' | 'agent'; blocks?: string | null; urgent?: boolean; important?: boolean; tag?: string | null; sessions?: string[] }
+  | { op: 'add'; id: string; kind: BoardKind; title: string; body?: string; options?: string[]; input?: boolean; later?: string; who?: 'user' | 'agent'; blocks?: string; urgent?: boolean; important?: boolean; tag?: string; section?: string; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
+  | { op: 'update'; id: string; kind?: BoardKind; title?: string; body?: string; options?: string[]; input?: boolean; later?: string | null; who?: 'user' | 'agent'; blocks?: string | null; urgent?: boolean; important?: boolean; tag?: string | null; section?: string | null; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
+  | { op: 'check'; id: string; step: number | string; done?: boolean }
   | { op: 'due'; id: string }
   | { op: 'reply'; id: string; text: string }
   | { op: 'file'; id: string; result: string; quote?: string; source?: string }
   | { op: 'remove'; id: string }
-  | { op: 'live'; id: string; label: string; value: string; url?: string; note?: string; lines?: LiveLine[]; session?: string }
+  | { op: 'live'; id: string; label: string; value: string; url?: string; note?: string; lines?: LiveLine[]; session?: string; section?: string }
   | { op: 'unlive'; id: string }
   | { op: 'work'; now?: string; next?: string[] }
   | { op: 'step'; text: string }
@@ -96,13 +128,40 @@ export type BoardOp =
   | { op: 'clear_done' }
   | { op: 'unwork'; session: string }
   | { op: 'title'; text: string }
+  | { op: 'sections'; list: { id: string; name?: string; icon?: string }[] }
 
-const MAX_ITEMS = 60, MAX_FILED = 400, MAX_THREAD = 40
+const MAX_SECTIONS = 12, MAX_ITEMS = 60, MAX_FILED = 400, MAX_THREAD = 40
 // The agent changed an item after the user's reply on it: that answers the reply (unhandled).
 const answer = (it: BoardItem, now: number) => { if (it.thread?.at(-1)?.from === 'user') it.thread = [...it.thread, { from: 'agent' as const, text: '(changed the item)', t: now }].slice(-MAX_THREAD) }
 const str = (v: unknown, max: number): string => typeof v === 'string' ? v.slice(0, max) : ''
 const list = (v: unknown, max: number, len = 300): string[] => Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).slice(0, max).map((x: string) => x.slice(0, len)) : []
 const idOf = (v: unknown) => { const s = str(v, 60).trim(); if (!/^[\w.-]+$/.test(s)) throw new Error(`Give each item an id of letters, digits, "-", "_" or "." (got "${s}")`); return s }
+
+// A checklist as the agent gives it, whole. A step with the same text as before keeps its id and its
+// tick, so a new list does not undo what the user ticked.
+function stepsIn(v: unknown, was: CheckStep[] = [], now: number): CheckStep[] {
+  let n = Math.max(0, ...was.map((s) => Number(s.id) || 0))
+  const left = [...was]
+  return (Array.isArray(v) ? v : []).slice(0, 30).flatMap((x: any): CheckStep[] => {
+    const text = str(typeof x === 'string' ? x : x?.text, 300).trim()
+    if (!text) return []
+    const at = left.findIndex((s) => s.text === text)
+    const old = at >= 0 ? left.splice(at, 1)[0] : undefined
+    const who = typeof x?.who === 'string' ? str(x.who, 40).trim() : old?.who
+    const done = typeof x?.done === 'boolean' ? (x.done ? old?.done ?? now : undefined) : old?.done
+    return [{ id: old?.id ?? String(++n), text, ...(who ? { who } : {}), ...(done ? { done } : {}) }]
+  })
+}
+const filesIn = (v: unknown): BoardFile[] => (Array.isArray(v) ? v : []).slice(0, 12).flatMap((x: any): BoardFile[] => {
+  const path = str(typeof x === 'string' ? x : x?.path, 600).trim(), name = str(x?.name, 120).trim()
+  return path ? [{ path, ...(name ? { name } : {}) }] : []
+})
+// A step by its number, from 1, or by the start of its text.
+function stepBy<T extends { text: string }>(steps: T[], k: unknown): T | undefined {
+  if (typeof k === 'number') return steps[k - 1]
+  const q = String(k ?? '').trim().toLowerCase()
+  return q ? steps.find((s) => s.text.toLowerCase() === q) ?? steps.find((s) => s.text.toLowerCase().startsWith(q)) : undefined
+}
 
 // Applies the agent's operations in order; sid: the session that calls (its row of In work).
 // Returns a line for each operation that did nothing, for the tool's answer.
@@ -128,6 +187,9 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         if (o.urgent) it.urgent = true
         if (o.important) it.important = true
         if (o.tag) it.tag = str(o.tag, 30).toLowerCase()
+        if (o.section) it.section = str(o.section, 60)
+        const steps = stepsIn(o.steps, was?.steps, now); if (steps.length) it.steps = steps
+        const files = filesIn(o.files); if (files.length) it.files = files
         const ss = list(o.sessions, 12, 80); if (ss.length) it.sessions = ss
         if (was) b.items[b.items.indexOf(was)] = it
         else { if (b.items.length >= MAX_ITEMS) throw new Error(`The board has ${MAX_ITEMS} items: file or remove some first`); b.items.push(it) }
@@ -147,11 +209,22 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         if (typeof o.urgent === 'boolean') { if (o.urgent) it.urgent = true; else delete it.urgent }
         if (typeof o.important === 'boolean') { if (o.important) it.important = true; else delete it.important }
         if (o.tag === null || o.tag === '') delete it.tag; else if (typeof o.tag === 'string') it.tag = str(o.tag, 30).toLowerCase()
+        if (o.section === null || o.section === '') delete it.section; else if (typeof o.section === 'string') it.section = str(o.section, 60)
+        if (Array.isArray(o.steps)) { const steps = stepsIn(o.steps, it.steps, now); if (steps.length) it.steps = steps; else delete it.steps }
+        if (Array.isArray(o.files)) { const files = filesIn(o.files); if (files.length) it.files = files; else delete it.files }
         if (Array.isArray(o.sessions)) { const ss = list(o.sessions, 12, 80); if (ss.length) it.sessions = ss; else delete it.sessions }
         // A changed item asks for a new look: an acknowledgment and a hide were for the old one.
         // A change answers the user's last reply on it.
         delete it.ack; delete it.hidden
         answer(it, now)
+        it.changed = now
+        break
+      }
+      // Ticks a step of an item's checklist, or with done: false takes the tick off.
+      case 'check': {
+        const it = find(str(o.id, 60)), s = it && stepBy(it.steps ?? [], o.step)
+        if (!it || !s) { notes.push(`check: no ${it ? `step "${o.step}" on "${o.id}"` : `item "${o.id}"`}`); break }
+        if (o.done === false) delete s.done; else s.done ??= now
         it.changed = now
         break
       }
@@ -209,6 +282,7 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         })
         if (lines.length) e.lines = lines
         if (o.session) e.session = str(o.session, 80)
+        if (o.section) e.section = str(o.section, 60)
         const at = b.live.findIndex((x) => x.id === id)
         if (at >= 0) b.live[at] = e; else b.live.push(e)
         break
@@ -245,8 +319,29 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
       case 'clear_done': { const r = b.work[sid]; if (r) b.work[sid] = { ...r, next: stepsOf(r).filter((x) => !x.done), t: now }; break }
       case 'unwork': delete b.work[str(o.session, 80) || sid]; break
       case 'title': if (o.text) b.title = str(o.text, 200); else delete b.title; break
+      // The whole list, in order; an empty one gives Codinger's four again.
+      case 'sections': {
+        if (!Array.isArray(o.list)) throw new Error('sections: give list, all the sections in order (an empty list gives the usual four)')
+        if (o.list.length > MAX_SECTIONS) throw new Error(`sections: at most ${MAX_SECTIONS}`)
+        const next: BoardSection[] = []
+        for (const s of o.list) {
+          const id = idOf(s?.id)
+          if (next.some((x) => x.id === id)) throw new Error(`sections: "${id}" is there twice`)
+          const name = str(s.name, 60).trim() || b.sections?.find((x) => x.id === id)?.name || (isOwn(id) ? OWN_SECTIONS[id] : '')
+          if (!name) throw new Error(`sections: give "${id}" a name`)
+          const icon = str(s.icon, 60) || b.sections?.find((x) => x.id === id)?.icon
+          next.push({ id, name, ...(icon ? { icon } : {}) })
+        }
+        if (next.length) b.sections = next; else delete b.sections
+        break
+      }
       default: notes.push(`unknown op "${o.op}"`)
     }
+  }
+  // Checked at the end, so that an item can come before its section in the same call.
+  for (const x of [...b.items, ...b.live]) if (x.section && !custom(b, x.section)) {
+    notes.push(isOwn(x.section) ? `${x.id}: "${x.section}" is one of Codinger's sections, which take items by kind and later; section ignored` : `${x.id}: no section "${x.section}" on the board (op sections); section ignored`)
+    delete x.section
   }
   b.updated = now
   return notes
@@ -254,10 +349,12 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
 
 // ---- the user's replies -------------------------------------------------------------
 
+// A step the user ticked (done), or took the tick off.
+export type Tick = { id: string; text: string; done: boolean }
 // One reply on one item, as the page sends it. act: reply (a choice, text, images, or a comment),
-// ack (an info item read), done (an action the user did), hide (does not apply), ask (the user asks the agent to keep a
-// board; no item).
-export type BoardReplyPart = { id: string; title: string; act: 'reply' | 'ack' | 'done' | 'delegate' | 'hide' | 'ask'; choices?: string[]; text?: string; images?: number }
+// ack (an info item read), done (an action the user did), hide (does not apply), tick (steps of
+// its checklist), ask (the user asks the agent to keep a board; no item).
+export type BoardReplyPart = { id: string; title: string; act: 'reply' | 'ack' | 'done' | 'delegate' | 'hide' | 'ask' | 'tick'; choices?: string[]; text?: string; images?: number; ticks?: Tick[] }
 
 export function formatBoardReplies(items: BoardReplyPart[]): string {
   const asks = items.filter((i) => i.act === 'ask')
@@ -268,7 +365,11 @@ export function formatBoardReplies(items: BoardReplyPart[]): string {
     out.push('**Board replies:**')
     for (const i of rest) {
       const head = `- \`${i.id}\` ("${i.title.slice(0, 120)}")`
-      if (i.act === 'ack') out.push(`${head}: acknowledged`)
+      if (i.act === 'tick') {
+        const names = (done: boolean) => (i.ticks ?? []).filter((t) => t.done === done).map((t) => `"${t.text}"`).join(', ')
+        out.push(`${head}: ${[names(true) && `ticked ${names(true)}`, names(false) && `took the tick off ${names(false)}`].filter(Boolean).join('; ')} (the board has it already)`)
+      }
+      else if (i.act === 'ack') out.push(`${head}: acknowledged`)
       else if (i.act === 'delegate') out.push(`${head}: the user lets you decide. Decide, say what you chose in one line, and file it`)
       else if (i.act === 'done') out.push(`${head}: the user marked it done${i.text?.trim() ? `, with: ${i.text.trim()}` : ''}${i.images ? ` [${i.images === 1 ? 'an image' : `${i.images} images`}, below]` : ''}`)
       else if (i.act === 'hide') out.push(`${head}: hidden${i.text?.trim() ? `, with a note: ${i.text.trim()}` : ''}`)

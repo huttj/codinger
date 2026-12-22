@@ -60,6 +60,15 @@ Source: the hand-built board of the lead session `dac02088`
    result in one line, a quote of the user's reply (text or emoji), and a link to the message in
    the transcript where the reply is.
 
+The agent can rename and reorder these sections (not Filed), and add its own, with op `sections`
+(2026-12-22). `Board.sections` keeps the list; an item or a live entry names a section of
+the agent's in `section`. Codinger's own sections keep their ids, and show at the ends when the
+agent left them out and they have content, so no item is ever out of view.
+
+An item can have a checklist (`steps`: text, who, done) and `files`. The user ticks a step on the
+card: a draft of its own (`act: 'tick'`), beside a reply on the same item. The server puts the
+tick on the board when the message goes (`recordReplies`); it does not ask for an answer.
+
 ## 3. Thread on an item (note 5)
 
 A comment on an item goes to the agent of the board, with the item's id. The agent answers with

@@ -147,6 +147,18 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bi-body > :first-child { margin-top: 0; }
 .bi-body > :last-child { margin-bottom: 0; }
 .bi-body p { margin: 3px 0; white-space: pre-line; }
+/* An item's checklist, and its files. */
+.bi-steps { list-style: none; margin: 4px 0 0; padding: 0; }
+.bi-steps li { display: flex; align-items: baseline; gap: 7px; margin: 0 -6px; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
+.bi-steps li:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.bi-steps li.draft { background: var(--accent-soft); }
+.bi-steps input { flex: none; margin: 0; position: relative; top: .12em; accent-color: var(--accent); cursor: pointer; }
+.bs-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bi-steps li.done .bs-text { color: var(--muted); text-decoration: line-through; }
+.bs-who { flex: none; font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); }
+.bi-files { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.bi-files .reply-btn { max-width: 100%; padding: 1px 8px; border-radius: 4px; }
+.bi-files .reply-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bi-options { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .bi-options .chip { border-radius: 4px; padding: 1px 8px; font-size: calc(13.5px * var(--fs, 1)); background: var(--card); }
 .bi-options .chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }

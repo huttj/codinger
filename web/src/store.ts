@@ -10,7 +10,7 @@ import { applyAppearance, holdingAppearance } from './appearance.ts'
 import { isReaction } from './emoji.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
 import type { LineComment, Verdict } from '../../shared/review.ts'
-import type { Board, BoardReplyPart } from '../../shared/board.ts'
+import type { Board, BoardReplyPart, Tick } from '../../shared/board.ts'
 import { DEFAULT_HUB, hubName } from '../../shared/hub.ts'
 import { MAIN, changesOf, cleanWorkspaces, latestWs, listOf, mergeWs, sameWs, workspaceIn, type Workspace, type WsState } from '../../shared/workspaces.ts'
 
@@ -33,7 +33,7 @@ export type LineDraft = { id: string; kind: 'line'; createdAt: number } & LineCo
 export type ArtDraft = { id: string; kind: 'artifact'; anchor: ArtifactAnchor; quote: string; text: string; images: ImageRef[]; createdAt: number; reaction?: boolean }
 // editedAt: your last change to its text (attention data, server/attention.ts).
 // A reply on an item of the session's board (Board.tsx); item '' with act 'ask': the user asks for a board.
-export type BoardDraft = { id: string; kind: 'board'; item: string; title: string; act: BoardReplyPart['act']; choices: string[]; text: string; images: ImageRef[]; createdAt: number }
+export type BoardDraft = { id: string; kind: 'board'; item: string; title: string; act: BoardReplyPart['act']; choices: string[]; text: string; images: ImageRef[]; ticks?: Tick[]; createdAt: number }
 export type Draft = (NoteDraft | ArtDraft | AnswerDraft | DismissDraft | DoneDraft | VerdictDraft | LineDraft | BoardDraft) & { editedAt?: number }
 // startedAt and editedAt: the first and the last keystroke in the text (attention data).
 export type Composer = { text: string; images: ImageRef[]; startedAt?: number; editedAt?: number }
@@ -969,7 +969,7 @@ const cmp = (a: number[], b: number[]) => { for (let i = 0; i < Math.max(a.lengt
 
 export function hasContent(d: Draft): boolean {
   if (d.kind === 'dismiss' || d.kind === 'done' || d.kind === 'verdict') return true
-  if (d.kind === 'board') return d.act !== 'reply' || !!(d.text.trim() || d.images.length || d.choices.length)
+  if (d.kind === 'board') return d.act !== 'reply' || !!(d.text.trim() || d.images.length || d.choices.length)   // a tick draft goes when it has no step left (tickStep)
   if (d.kind === 'line') return !!d.text.trim()
   // A draft goes back when edited, or approved as it is.
   if (d.kind === 'answer' && d.original != null) return !!d.text.trim() && (d.text.trim() !== d.original.trim() || !!d.approved)
@@ -1060,7 +1060,7 @@ export function queuedParts(sid: string, leftOpen: { key: string; label: string 
   const board = mine.filter((d): d is BoardDraft => d.kind === 'board' && hasContent(d))
   if (board.length) parts.push({
     kind: 'board', text: '',
-    items: board.map((d) => ({ id: d.item, title: d.title, act: d.act, ...(d.choices.length ? { choices: d.choices } : {}), ...(d.text.trim() ? { text: d.text.trim() } : {}), ...(d.images.length ? { images: d.images.length } : {}) })),
+    items: board.map((d) => ({ id: d.item, title: d.title, act: d.act, ...(d.choices.length ? { choices: d.choices } : {}), ...(d.text.trim() ? { text: d.text.trim() } : {}), ...(d.images.length ? { images: d.images.length } : {}), ...(d.ticks ? { ticks: d.ticks } : {}) })),
     images: board.flatMap((d) => d.images),
     ...(keep ? { createdAt: Math.min(...board.map((d) => d.createdAt)) } : {}),
   })
@@ -1239,7 +1239,16 @@ export function loadBoard(sid: string) {
   boardLoads.add(sid)
   void api<Board>(`/api/sessions/${sid}/board`, 'GET').then((b) => { if (!state.boards[sid]) { state.boards = { ...state.boards, [sid]: b }; changed() } }).catch(() => {}).finally(() => boardLoads.delete(sid))
 }
-export const boardDraft = (sid: string, item: string, act?: BoardDraft['act']) => draftsOf(sid).find((d): d is BoardDraft => d.kind === 'board' && d.item === item && (!act || d.act === act))
+export const boardDraft = (sid: string, item: string, act?: BoardDraft['act']) => draftsOf(sid).find((d): d is BoardDraft => d.kind === 'board' && d.item === item && (act ? d.act === act : d.act !== 'tick'))
+// Ticks on an item's checklist: a draft of their own, beside a reply on the same item. A second click undoes it.
+export function tickStep(sid: string, item: string, title: string, t: Tick) {
+  const before = draftsOf(sid), was = boardDraft(sid, item, 'tick')
+  const old = was?.ticks ?? []
+  const ticks = old.some((x) => x.id === t.id) ? old.filter((x) => x.id !== t.id) : [...old, t]
+  const d: BoardDraft = { ...(was ?? { id: uid(), kind: 'board', item, title, act: 'tick', choices: [], text: '', images: [], createdAt: Date.now() }), ticks }
+  state.drafts[sid] = !ticks.length ? before.filter((x) => x !== was) : was ? before.map((x) => x === was ? d : x) : [...before, d]
+  changed()
+}
 // The one draft of an item: a reply, an acknowledgment or a hide replaces another of the same item.
 export function setBoardDraft(sid: string, item: string, title: string, act: BoardDraft['act'], patch: Partial<Pick<BoardDraft, 'choices' | 'text' | 'images'>> = {}) {
   const before = draftsOf(sid)
@@ -1250,7 +1259,7 @@ export function setBoardDraft(sid: string, item: string, title: string, act: Boa
   else changed()
 }
 export function dropBoardDraft(sid: string, item: string) {
-  state.drafts[sid] = draftsOf(sid).filter((d) => !(d.kind === 'board' && d.item === item))
+  state.drafts[sid] = draftsOf(sid).filter((d) => !(d.kind === 'board' && d.item === item && d.act !== 'tick'))
   changed()
 }
 // The board's Send button sends through the composer (SessionView.tsx), with its checks.

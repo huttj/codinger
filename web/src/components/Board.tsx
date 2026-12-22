@@ -1,6 +1,6 @@
 // The Board tab (docs/board-design.md, shared/board.ts): what the agent keeps for the user to
 // attend to now. Sections with a band each (a click folds one): Needs you, Later, You can test now,
-// In work; the filed items in an archive view of their own (a button in the top bar). Cards of different priority fill each column from the top, then the next column;
+// In work, or those the agent chose (sectionsOf); the filed items in an archive view of their own (a button in the top bar). Cards of different priority fill each column from the top, then the next column;
 // cards of the same priority pack tight (Pack). A selection comments as in the Files tab
 // (FileNotes.tsx, with no gutter): each passage has data-line (a number from its item and part, so that
 // it stays when the board changes). The kind icon of a card is its reaction button (KindReact). The
@@ -9,16 +9,18 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, boardDraft, changed, composerOf, media, draftsOf, dropBoardDraft, hasContent, loadBoard, localId, removeDraft, requestSend, select, setBoardDraft, setPanel, useStore, type BoardDraft, type LineDraft } from '../store.ts'
-import { BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, stepsOf, type BoardItem, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
+import { api, boardDraft, changed, composerOf, media, draftsOf, dropBoardDraft, hasContent, loadBoard, localId, removeDraft, requestSend, select, setBoardDraft, setPanel, tickStep, useStore, type BoardDraft, type LineDraft } from '../store.ts'
+import { BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, type BoardItem, type BoardSection, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
 import { renderInline, renderText, timeAgo } from '../util.ts'
 import { addLine } from '../review.ts'
 import { RichInput } from './Inputs.tsx'
 import { TasksDialog } from './TasksDialog.tsx'
+import { FileTypeIcon, isDoc, openFile } from './FileBrowser.tsx'
 import { FileNotes } from './FileNotes.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
 import { lastEmoji, topEmoji, usedEmoji } from '../emoji.ts'
 import { Lucide } from './BoardIcons.tsx'
+import { WsIcon } from './WorkspaceIcons.tsx'
 import { critterUrl } from '../critterIcon.tsx'
 import { sessionUrl } from '../url.ts'
 import { ChevronIcon, CommentIcon, PlusIcon, UndoIcon, XIcon } from './Icons.tsx'
@@ -31,10 +33,13 @@ const session = (id: string) => renderInline(`[](session:${id})`)
 const seenKey = (sid: string) => `codinger.boardSeen.${sid}`
 const seenAt = (sid: string) => Number(localStorage.getItem(seenKey(sid)) ?? 0)
 
-// The order of the sections, on every board (this browser): a drag of a band onto another swaps them.
+// The order of the sections (this browser): a drag of a band onto another swaps them. One order for
+// every board with the usual sections; a board with the agent's own sections has its own, which holds
+// until the agent adds or removes a section.
 const ORDER_KEY = 'codinger.board.order'
-const SECTIONS = ['needs', 'later', 'live', 'work']
-const savedOrder = () => { try { const o = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]'); return Array.isArray(o) && o.length === SECTIONS.length && SECTIONS.every((k) => o.includes(k)) ? o as string[] : SECTIONS } catch { return SECTIONS } }
+const savedOrder = (key: string, ids: string[]): string[] => { try { const o = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(o) && o.length === ids.length && ids.every((k) => o.includes(k)) ? o : ids } catch { return ids } }
+
+const OWN_ICONS: Record<string, string> = { needs: 'decide', later: 'later', live: 'live', work: 'work' }
 
 // The size of the picture of a section you drag.
 const GHOST = 0.35
@@ -71,7 +76,11 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   // How many columns of sections: 1, 2 or 4 (each 300px or more), never 3.
   const [ncols, setNcols] = useState(1)
   const [folded, setFolded] = useState(foldedSet)
-  const [order, setOrder] = useState(savedOrder)
+  const list = b ? sectionsOf(b) : []
+  const orderKey = b?.sections ? `${ORDER_KEY}.${sid}` : ORDER_KEY
+  const order = savedOrder(orderKey, list.map((s) => s.id))
+  // The agent's own sections fold on this board only.
+  const foldKey = (k: string) => k in OWN_ICONS ? k : `${sid}:${k}`
   const [drag, setDrag] = useState<{ from: string; over: string | null } | null>(null)
   // The archive: the filed items, newest first, in place of the sections.
   const [archive, setArchive] = useState(false)
@@ -123,8 +132,8 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
       if (!over) return
       const next = [...order], a = next.indexOf(k), b = next.indexOf(over)
       ;[next[a], next[b]] = [next[b], next[a]]
-      localStorage.setItem(ORDER_KEY, JSON.stringify(next))
-      setOrder(next)
+      localStorage.setItem(orderKey, JSON.stringify(next))
+      changed()
     }
     document.addEventListener('pointermove', move)
     document.addEventListener('pointerup', up)
@@ -161,12 +170,11 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   }
 
   const shown = b.items.filter((i) => !i.hidden)
-  const due = shown.filter((i) => !i.later && i.kind !== 'todo')
-  const later = shown.filter((i) => i.later || i.kind === 'todo')
   // Most important first: what blocks work, then what holds something back, then decisions,
   // actions and info; else in the agent's order. Important items before the rest of their rank.
+  // In a section of the agent's own, what is for later comes after the rest.
   const KIND_RANK = { decide: 0, do: 1, todo: 1, info: 2 }
-  const rank = (i: BoardItem) => (blocking(i) ? 0 : 10) + (i.blocks ? 0 : 5) + (i.important ? 0 : 3) + KIND_RANK[i.kind]
+  const rank = (i: BoardItem) => (i.later && sectionOfItem(b, i) !== 'later' ? 20 : 0) + (blocking(i) ? 0 : 10) + (i.blocks ? 0 : 5) + (i.important ? 0 : 3) + KIND_RANK[i.kind]
   const sorted = (list: BoardItem[]) => [...list].sort((x, y) => rank(x) - rank(y) || b.items.indexOf(x) - b.items.indexOf(y))
   const card = (i: BoardItem) => <ItemCard key={i.id} sid={sid} item={i} fresh={seen > 0 && i.changed > seen} />
   // Cards of one priority pack tight; cards of different priorities keep their order, column by column.
@@ -177,15 +185,24 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   }
   const work = Object.entries(b.work)
   const hidden = b.items.filter((i) => i.hidden)
-  const sections: Record<string, React.ReactNode> = {
-    needs: <Section key="needs" k="needs" grab={grab} drag={drag} icon="decide" text="Needs you" n={due.length} folded={folded} fold={fold}>{due.length ? cards(due) : <Empty text="Nothing needs you now." />}</Section>,
-    later: later.length > 0 && <Section key="later" k="later" grab={grab} drag={drag} icon="later" text="Later" n={later.length} folded={folded} fold={fold}>{cards(later)}</Section>,
-    live: <Section key="live" k="live" grab={grab} drag={drag} icon="live" text="You can test now" folded={folded} fold={fold}><Live sid={sid} /></Section>,
-    work: work.length > 0 && <Section key="work" k="work" grab={grab} drag={drag} icon="work" text="In work" n={work.length} folded={folded} fold={fold}><Work sid={sid} /></Section>,
+  // A section with nothing in it does not show; Needs you and You can test now say so, unless the
+  // agent chose sections and left them out.
+  const section = ({ id: k, name, icon }: BoardSection): React.ReactNode => {
+    const items = shown.filter((i) => sectionOfItem(b, i) === k), live = b.live.filter((e) => sectionOfLive(b, e) === k)
+    const chosen = !b.sections || b.sections.some((s) => s.id === k)
+    let n: number | undefined = items.length, body: React.ReactNode
+    if (k === 'work') { if (!work.length) return null; n = work.length; body = <Work sid={sid} /> }
+    else if (k === 'live') { if (!live.length && !chosen) return null; n = undefined; body = <Live sid={sid} /> }
+    else if (k === 'needs') { if (!items.length && !chosen) return null; body = items.length ? cards(items) : <Empty text="Nothing needs you now." /> }
+    else { if (!items.length && !live.length) return null; n += live.length; body = <>{items.length > 0 && cards(items)}{live.length > 0 && <LiveCards sid={sid} list={live} />}</> }
+    return <Section key={k} k={k} foldKey={foldKey(k)} grab={grab} drag={drag} icon={icon ? <WsIcon name={icon} size={13} /> : <Lucide name={OWN_ICONS[k] ?? 'board'} size={13} />} text={name} n={n} folded={folded} fold={fold}>{body}</Section>
   }
+  const sections: Record<string, React.ReactNode> = Object.fromEntries(list.map((s) => [s.id, section(s)]))
+  // With sections of the agent's own, one that does not show leaves no gap in the columns.
+  const placed = b.sections ? order.filter((k) => sections[k]) : order
   // The columns take the sections in your order, left to right, then top to bottom: 1 2 3 4, or
   // 1 2 / 3 4, or all in one.
-  const groups = (n: number): string[][] => Array.from({ length: n }, (_, c) => order.filter((_, i) => i % n === c))
+  const groups = (n: number): string[][] => Array.from({ length: n }, (_, c) => placed.filter((_, i) => i % n === c))
   return (
     <div className="board" data-pid="board">
       <div className="board-top">
@@ -212,13 +229,13 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
 }
 
 // A section: a band from edge to edge with its name; a click folds what is under it.
-// start: folded until you open it (Filed).
-function Section({ k, icon, text, n, folded, fold, start, grab, drag, children }: { k: string; icon: string; text: string; n?: number; folded: Set<string>; fold(k: string): void; start?: boolean; grab(k: string, click: () => void): (e: React.PointerEvent) => void; drag: { from: string; over: string | null } | null; children: React.ReactNode }) {
-  const closed = start ? !folded.has(`open:${k}`) : folded.has(k)
+// foldKey: what the page keeps its fold under.
+function Section({ k, foldKey, icon, text, n, folded, fold, grab, drag, children }: { k: string; foldKey: string; icon: React.ReactNode; text: string; n?: number; folded: Set<string>; fold(k: string): void; grab(k: string, click: () => void): (e: React.PointerEvent) => void; drag: { from: string; over: string | null } | null; children: React.ReactNode }) {
+  const closed = folded.has(foldKey)
   return (
     <section className={`board-section${closed ? ' closed' : ''}${drag?.from === k ? ' dragging' : ''}${drag?.over === k ? ' drop' : ''}`} data-pid={`board-${k}`} data-section={k}>
-      <button className="board-band" aria-expanded={!closed} onPointerDown={grab(k, () => fold(start ? `open:${k}` : k))} onClick={(e) => { if (e.detail === 0) fold(start ? `open:${k}` : k) }}>
-        <ChevronIcon size={11} className="chevron" /><Lucide name={icon} size={13} /> {text}{n ? <span className="board-n">{n}</span> : null}
+      <button className="board-band" aria-expanded={!closed} onPointerDown={grab(k, () => fold(foldKey))} onClick={(e) => { if (e.detail === 0) fold(foldKey) }}>
+        <ChevronIcon size={11} className="chevron" />{icon} {text}{n ? <span className="board-n">{n}</span> : null}
       </button>
       <div className="board-section-body" hidden={closed}>{children}</div>
     </section>
@@ -295,6 +312,10 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
       {item.blocks && <div className="bi-blocks" {...P(`${item.id}:blocks`)}><Lucide name="blocks" size={13} /> <b>Holds back:</b> {item.blocks}</div>}
       {item.later && <div className="bi-later" {...P(`${item.id}:later`)}>{item.later}</div>}
       {item.body && <div className="bi-body md" {...P(`${item.id}:body`)} dangerouslySetInnerHTML={{ __html: renderText(item.body) }} />}
+      {item.steps?.length ? <Steps sid={sid} item={item} /> : null}
+      {item.files?.length ? (
+        <div className="bi-files">{item.files.map((f) => <button key={f.path} className="reply-btn" onClick={() => openFile(sid, f.path, false, undefined, undefined, isDoc(f.path))}><FileTypeIcon name={f.path} /><span>{f.name || f.path.split(/[\\/]/).pop()}</span></button>)}</div>
+      ) : null}
       {item.options?.length ? (
         <div className="bi-options">{item.options.map((o) => <button key={o} className={`chip${picked.has(o) ? ' on' : ''}`} onClick={() => pick(o)} dangerouslySetInnerHTML={{ __html: renderInline(o) }} />)}</div>
       ) : null}
@@ -319,6 +340,30 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
           onClick={() => set(primary.act, item.input && value ? { text: value.text, images: value.images } : {})}><Lucide name={primary.icon} size={13} /> {primary.label}</button>}
       </div>
     </div>
+  )
+}
+
+// An item's checklist. A click on a step ticks it, or takes the tick off; it goes with the next message.
+// The name of who does a step is at the right.
+function Steps({ sid, item }: { sid: string; item: BoardItem }) {
+  useStore()
+  const ticks = boardDraft(sid, item.id, 'tick')?.ticks ?? []
+  return (
+    <ul className="bi-steps">
+      {item.steps!.map((s) => {
+        const t = ticks.find((x) => x.id === s.id && x.text === s.text)
+        const done = t ? t.done : !!s.done
+        const toggle = () => tickStep(sid, item.id, item.title, { id: s.id, text: s.text, done: !s.done })
+        return (
+          <li key={s.id} className={`${done ? 'done' : ''}${t ? ' draft' : ''}`} {...P(`${item.id}:step:${s.id}`)}
+            onClick={(e) => { if (!(e.target as Element).closest('a, button, code, input') && getSelection()?.isCollapsed !== false) toggle() }}>
+            <input type="checkbox" checked={done} onChange={toggle} aria-label={plainText(s.text)} />
+            <span className="bs-text" dangerouslySetInnerHTML={{ __html: renderInline(s.text) }} />
+            {s.who && <span className="bs-who">{s.who === 'user' ? 'You' : s.who === 'agent' ? 'Agent' : s.who}</span>}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -485,8 +530,28 @@ function portOf(t: Task): number | null {
   return m ? Number(m[1]) : null
 }
 
-// You can test now: the values at the left, the lists to react to ("New since your last look") at the
-// right. A value in inline code, or a value with no link, copies on a click.
+// Live entries: the values at the left, the lists to react to at the right.
+function LiveCards({ sid, list }: { sid: string; list: LiveEntry[] }) {
+  const values = list.filter((x) => !x.lines?.length), lists = list.filter((x) => x.lines?.length)
+  return (
+    <div className="bl-split">
+      {values.length > 0 && <div className="board-card" data-note-box="">{values.map((x) => <LiveRow key={x.id} x={x} />)}</div>}
+      {lists.length > 0 && (
+        <div className="board-card" data-note-box="">
+          {lists.map((x) => (
+            <div key={x.id} className="bl-list" data-item={`live:${x.id}`} data-pid={`board-live-${x.id}`}>
+              <div className="bl-list-head" {...P(`live:${x.id}:head`)}>{x.label}{x.value && <span className="muted"> · {x.value}</span>}{x.session && <Critter id={x.session} />}</div>
+              {x.note && <div className="bl-note" dangerouslySetInnerHTML={{ __html: renderInline(x.note) }} />}
+              <ul className="bl-lines">{x.lines!.map((l, i) => <ListLine key={i} sid={sid} code={`live:${x.id}`} part={`live:${x.id}:${lineText(l)}`} text={lineText(l)} marker="•" detail={typeof l === 'string' ? undefined : l} />)}</ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// You can test now: its entries, and the tasks that run now. A value in inline code, or a value with no link, copies on a click.
 function Live({ sid }: { sid: string }) {
   const st = useStore()
   const b = st.boards[sid]
@@ -495,24 +560,9 @@ function Live({ sid }: { sid: string }) {
   const mine = new Set([sid, ...st.sessions.filter((s) => s.parentId === sid).map((s) => s.id)])
   const running = st.tasks.filter((t) => mine.has(t.sid) && !t.ended)
   if (!b) return null
-  const values = b.live.filter((x) => !x.lines?.length), lists = b.live.filter((x) => x.lines?.length)
+  const entries = b.live.filter((x) => sectionOfLive(b, x) === 'live')
   return <>
-    {b.live.length ? (
-      <div className="bl-split">
-        {values.length > 0 && <div className="board-card" data-note-box="">{values.map((x) => <LiveRow key={x.id} x={x} />)}</div>}
-        {lists.length > 0 && (
-          <div className="board-card" data-note-box="">
-            {lists.map((x) => (
-              <div key={x.id} className="bl-list" data-item={`live:${x.id}`} data-pid={`board-live-${x.id}`}>
-                <div className="bl-list-head" {...P(`live:${x.id}:head`)}>{x.label}{x.value && <span className="muted"> · {x.value}</span>}{x.session && <Critter id={x.session} />}</div>
-                {x.note && <div className="bl-note" dangerouslySetInnerHTML={{ __html: renderInline(x.note) }} />}
-                <ul className="bl-lines">{x.lines!.map((l, i) => <ListLine key={i} sid={sid} code={`live:${x.id}`} part={`live:${x.id}:${lineText(l)}`} text={lineText(l)} marker="•" detail={typeof l === 'string' ? undefined : l} />)}</ul>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    ) : <Empty text="Nothing to test now." />}
+    {entries.length ? <LiveCards sid={sid} list={entries} /> : <Empty text="Nothing to test now." />}
     {running.length > 0 && <>
       <button className={`board-fold${open ? ' on' : ''}`} data-pid="board-running" onClick={() => setOpen(!open)}><ChevronIcon size={11} className="chevron" /> Running now <span className="board-n">{running.length}</span></button>
       {open && (

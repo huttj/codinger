@@ -322,9 +322,15 @@ export const BOARD_PROMPT = `
 This session has a board: the first tab beside the chat. It shows the user only what they must
 attend to now: decisions, actions for the user, what to test, and what you work on. The user
 reads all of it and answers all of it.
-Consider a board for complex work, for work with many decisions for the user, and for work with
-child sessions that will need the user's input. When you lead child sessions, always use it.
-For one short question, the chat is enough. When the user asks for a board, start one at once.
+Start a board without being asked as soon as one of these is true:
+- The user has three or more open items to track: decisions, replies to send, files to check, to-dos.
+- The work goes through a list where the items need different next steps: messages, requests,
+  review comments, bugs, applications.
+- Open items will last over several turns, or wait on other people.
+- You lead child sessions.
+Look again each time you are about to list open items in the chat: put them on a board. When you
+are not sure, offer a board in one line. For one short question, the chat is enough. When the
+user asks for a board, start one at once. You can rename, reorder and add its sections to fit the work.
 Before you first use the board in a session, and again after a compaction, read this guide:
 \`${BOARD_GUIDE}\`. It says what goes where, and the rules.
 When you use the board, put every question and action for the user on it, not in the chat.

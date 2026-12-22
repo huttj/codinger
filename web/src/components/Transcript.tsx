@@ -902,6 +902,7 @@ function SentBoard({ p, sid }: { p: Extract<Part, { kind: 'board' }>; sid?: stri
       : <div key={k} className="sent-board-item">
         <button className="link sent-dismiss sent-board" onClick={open}>{i.act === 'ack' || i.act === 'done' ? <CheckIcon size={11} /> : i.act === 'hide' ? <XIcon size={11} /> : <BoardIcon size={11} />} {i.title}{({ ack: ': got it', done: ': done', delegate: ': you decide', hide: ': hidden' } as Record<string, string>)[i.act] ?? ''}</button>
         {i.choices?.length ? <div className="answer-choices">{i.choices.join('; ')}</div> : null}
+        {i.ticks?.map((t) => <div key={t.id} className="answer-choices">{t.done ? 'Ticked' : 'Took the tick off'}: {t.text}</div>)}
         {i.text?.trim() && <WithPastes text={i.text} render={renderText} sid={sid} className="md sent-reply" />}
       </div>)}
   </>
