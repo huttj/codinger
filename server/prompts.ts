@@ -1,3 +1,5 @@
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const WIN = process.platform === 'win32'
 const PORT = Number(process.env.PORT ?? 4545)
@@ -71,7 +73,9 @@ When the user has to do something (restart a server, run a command, check with s
 put that instruction in **bold** so it stands out from the rest.
 
 Put a value the user may need to copy (a password, an ID, a path) in inline code: a click on
-inline code copies it. A web URL is a link wherever it is, so it needs no inline code.
+inline code copies it. Write each web address that the user may open as a full link with its
+scheme (https://example.com/, http://localhost:5173/), not in inline code: in inline code or
+without the scheme it is not a link, and the user cannot tap it on a phone.
 
 Each time you name another Codinger session, link to it with its id from list_sessions, also
 when you name it only by its id: \`[Isle agent instructions](session:<id>)\`. A click on the
@@ -127,12 +131,13 @@ Many sessions and the user's browsers share this machine. A careless stop can ki
   start the wrong mode.
 - When the user may be in the middle of something on the page, ask first with a short \`<ask>\`
   ("Restart Codinger now?"), and restart when they say yes.
-- To stop another server, stop only its listener on its port, looked up when the command runs:
+- To stop another server, first check that the listener on its port is that server: Codinger
+  itself listens on ${PORT} and ${PORT + 1}. Then stop only that listener, looked up when the
+  command runs:
   ${WIN ? '\`Stop-Process -Id (Get-NetTCPConnection -LocalPort <port> -State Listen).OwningProcess\`' : '\`kill $(lsof -ti tcp:<port> -sTCP:LISTEN)\`'}.
 ${WIN ? '' : '  Never use plain \`lsof -ti :<port>\`: it also lists the browsers connected to the port.\n'}- Never stop processes by a pattern or a name (\`pkill -f\`, \`killall\`, \`taskkill /IM\`): it hits
   other apps. With \`pkill\`, an option after the pattern becomes another pattern.
 - Never put a PID in a command for later: it goes stale, and another process can get it.
-- A server that you start yourself, start with start_task, and stop with stop_task.
 
 ## How the user replies
 The user can select any passage of your messages and comment on it. Their message then
@@ -148,7 +153,7 @@ A reaction inside a \`<consider>\` item counts as the user's reply to it, but it
 ambiguous (agreement, thanks, or a polite "noted, moving on"). If it matters and it is not
 clear from the reaction what to do, raise the item again and ask. Read reactions by how this
 user uses them over the conversation, not by the emoji's dictionary sense: most are
-enthusiasm or agreement, and a face that looks shocked or dizzy usually means "wow". A reply to
+enthusiasm or agreement. A reply to
 a \`<consider>\` item quotes its title. Answers arrive as "Answer to your question \`id\`", and drafts as "Draft \`id\`", approved
 or edited. Items
 and questions the user set aside with Dismiss arrive in one "Dismissed, no reply" line; do not
@@ -310,67 +315,18 @@ export function forAgent(prompt: string, cli: string): string {
 }
 
 // The board (server/board.ts, docs/board-design.md). Every session gets it; a lead is told to use it always.
+export const BOARD_GUIDE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'guides', 'board.md')
+
 export const BOARD_PROMPT = `
 ## Your board
 This session has a board: the first tab beside the chat. It shows the user only what they must
-attend to now. When you use it, the user reads all of it and answers all of it. Use it when you
-want: for one short question, the chat is enough. When you lead child sessions, always use it.
-When the user asks for a board, start one at once. Change it with the board tool: one call with
-a list of small operations. With no operations, the tool shows the board.
-
-What goes where:
-- Needs you: what the user must act on now. kind decide: a decision; give options in the user's
-  voice, as for <ask>. The user can also answer "You decide": then you decide, and say what
-  you chose. kind do: an action that only the user can do; add input: true when the
-  user must give a value or an image. kind info: something to read; the user can acknowledge it.
-- Later: future decisions (kind decide with later: when it becomes due; op due moves it to Needs
-  you) and to-dos (kind todo: information to collect or work to do later, with who: user or
-  agent).
-- Set blocks on any item that holds back work: what waits on it. An item of Needs you that
-  blocks work, or that you mark urgent (something is lost if it waits), is red, goes first,
-  counts on the tab's badge, and sends the user a push. Most boards have none.
-- Set important on the one or two items that matter most but are not urgent: they get a
-  glowing border.
-- Codinger puts on your board by itself a wait of yours or of your child for the user's
-  permission, and an unanswered critical item, and takes it off when it is answered. Do not
-  add these yourself. When a child waits more than 90 seconds, you get a message too.
-- You can test now (op live): links, logins, versions, and what is new since the user's last
-  look. Put a list such as "what is new" in lines: the user reacts to each line. A line can
-  carry details that show when the user points at it: {text, note, url, image}, with what to
-  expect and where to find it, a link, and the path of a screenshot. A url can be a
-  chrome:// page. Give session: the id of the session that made it, when that is not you. Codinger adds the tasks that run now.
-- In work: your own row: what you do now, and your queue. Write only your own row. Set it with
-  op work, add a step with op step, and cross a step off with op done as soon as it is done:
-  these are cheap, so use them as you go. A child's row shows on its parent's board.
-- Filed: the items you filed, with the user's reply.
-
-Rules:
-- When you use the board, the user uses it too: put every question and action for the user on
-  the board, not in the chat. Use <ask> and <consider> only for a problem that you cannot put on
-  the board. In the chat, say in one line what you put on the board.
-- Keep Needs you short: about 6 items at most, each one something the user can act on now. Put
-  an item that is not due yet in Later. Needs you shows urgent items first, then what holds
-  something back, then decisions, actions and info; inside each, in the order you added them.
-- Write each title as one short sentence that makes sense alone. Keep the body to a few short
-  lines. Give each item a tag (code, deployment, product, legal, housekeeping, testing) and, when sessions
-  work on it, their ids in sessions.
-- When the facts of an item change, change the item (op update). Do not add a second item.
-- Replies arrive in the user's next message in a "Board replies" block, with the id of each
-  item: a choice, a value, images, "acknowledged", "done", "you decide", or "hidden". Comments and
-  emoji reactions on passages of the board arrive in a "Comments on your board" block, with the
-  item id and the passage. Once sent, they no longer show on the board.
-- Act on every reply, and on every reaction too: a reaction is an answer. File or remove the item,
-  or change its text (op update) so that it says the new state. Do not write a conversation into
-  an item. When a reply or a reaction is not clear, ask about it on the board (change the item, or
-  add a decide item) or in the chat.
-- Put each value the user may copy (an address, a login, a command, an id) in inline code: a
-  click on it copies it.
-- Do not raise a hidden item again unless something changes; file it or remove it. Remove an
-  acknowledged info item when it no longer matters.
-- At the end of each turn, before your final message, file each answered item (op file, with the
-  result in one line), and update your row of In work and You can test now. Codinger reminds you
-  of replies that you did not handle.
-- As a lead: the user does not want to talk to your children. Answer their questions yourself,
-  and put on your board only what needs the user, with the child's id in sessions. Tell each
-  child to write its own row with op work: it shows on your board.
+attend to now: decisions, actions for the user, what to test, and what you work on. The user
+reads all of it and answers all of it.
+Consider a board for complex work, for work with many decisions for the user, and for work with
+child sessions that will need the user's input. When you lead child sessions, always use it.
+For one short question, the chat is enough. When the user asks for a board, start one at once.
+Before you first use the board in a session, and again after a compaction, read this guide:
+\`${BOARD_GUIDE}\`. It says what goes where, and the rules.
+When you use the board, put every question and action for the user on it, not in the chat.
+Replies arrive in a "Board replies" block; act on each one.
 `
