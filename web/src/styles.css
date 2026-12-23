@@ -1286,7 +1286,7 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
 .ri-edit { display: block; box-sizing: border-box; width: 100%; max-height: 420px; overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 5px 30px 5px 8px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 20px; cursor: text; }
 /* Live markdown in the fields (mdlive.ts): markers show only in the span or line you are in. */
 .ri-edit .md-mark { color: var(--muted); }
-.ri-edit .md-x:not(.md-active) > .md-mark { display: none; }
+.ri-edit .md-x:not(.md-active, .md-empty) > .md-mark { display: none; }
 .ri-edit .md-strong { font-weight: 650; }
 .ri-edit .md-em { font-style: italic; }
 .ri-edit .md-strike { text-decoration: line-through; }
@@ -1326,8 +1326,8 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
 .ri-edit .md-li:not(.md-active) > .md-ul { position: relative; color: transparent; }
 .ri-edit .md-li:not(.md-active) > .md-ul::before { content: '• '; position: absolute; right: 0; color: var(--muted); }
 /* A quote shows its bar, or, while the caret is at its "> " (mdlive.ts), the "> " in the bar's place. */
-.ri-edit .md-quote:not(.md-at-mark) > .md-mark { display: none; }
-.ri-edit .md-quote.md-at-mark { border-left-color: transparent; padding-left: 0; }
+.ri-edit .md-quote:not(.md-at-mark, .md-empty) > .md-mark { display: none; }
+.ri-edit .md-quote:is(.md-at-mark, .md-empty) { border-left-color: transparent; padding-left: 0; }
 .ri-edit .md-quote { display: inline-block; width: 100%; box-sizing: border-box; vertical-align: top; padding-left: 10px; border-left: 3px solid color-mix(in srgb, var(--text) 18%, transparent); color: color-mix(in srgb, var(--text) 75%, transparent); }
 /* A table (mdlive.ts) is a grid until the caret goes into it; then it is its source. The pipes, the
    delimiter line, the spaces at the sides of a cell and the newlines are hidden text (.md-mark). */

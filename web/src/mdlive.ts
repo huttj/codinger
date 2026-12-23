@@ -225,14 +225,16 @@ const cols = (cls: string, t: string) => {
 // list: the line before was a list item, or continued one.
 function line(text: string, list: boolean): { nodes: Node[]; list: boolean } {
   let m: RegExpExecArray | null
-  if ((m = /^(#{1,6} )(.*)$/.exec(text))) return { nodes: [span(`md-x md-line md-h md-h${m[1].length - 1}`, mark(m[1], true), ...inline(m[2]))], list: false }
+  // A heading or a quote with no text yet always shows its marker (md-empty): with it hidden, the line
+  // has no place for a caret, and a tap on it went to another line.
+  if ((m = /^(#{1,6} )(.*)$/.exec(text))) return { nodes: [span(`md-x md-line md-h md-h${m[1].length - 1}${m[2] ? '' : ' md-empty'}`, mark(m[1], true), ...inline(m[2]))], list: false }
   // An unordered marker is drawn as a bullet off its line (styles.css).
   if ((m = /^(\s*)([-*+] )(.*)$/.exec(text)))
     return { nodes: [hang('md-x md-li', m[1].length + 2, ...(m[1] ? [cols('', m[1])] : []), cols('md-bullet md-ul', m[2]), ...inline(m[3]))], list: true }
   if ((m = /^(\s*)(\d+[.)] )(.*)$/.exec(text)))
     return { nodes: [hang('md-li', m[1].length + m[2].length, ...(m[1] ? [cols('', m[1])] : []), cols('md-bullet md-ol', m[2]), ...inline(m[3]))], list: true }
   if (list && (m = /^([ \t]+)(\S.*)$/.exec(text))) return { nodes: [hang('md-cont', m[1].length, cols('', m[1]), ...inline(m[2]))], list: true }
-  if ((m = /^(> ?)(.*)$/.exec(text))) return { nodes: [span('md-x md-line md-quote', mark(m[1], true), ...inline(m[2]))], list: false }
+  if ((m = /^(> ?)(.*)$/.exec(text))) return { nodes: [span(`md-x md-line md-quote${m[2] ? '' : ' md-empty'}`, mark(m[1], true), ...inline(m[2]))], list: false }
   return { nodes: inline(text), list: false }
 }
 
@@ -457,8 +459,12 @@ export function rangeAt(el: HTMLElement, start: number, end = start): Range {
 export function select(el: HTMLElement, start: number, end = start) {
   const s = getSelection()
   if (!s) return
+  const r = rangeAt(el, start, end)
+  // Show the markers there first: Safari moves a caret that is put in hidden text (display: none) to
+  // the nearest text that shows, for example from "> " to the end of the line above.
+  activate(el, r)
   s.removeAllRanges()
-  s.addRange(rangeAt(el, start, end))
+  s.addRange(r)
 }
 
 // The image just before or after a collapsed caret, and on which side of it the caret is.
@@ -544,12 +550,12 @@ export function snapCaret(el: HTMLElement) {
   s.collapse(box.parentNode!, [...box.parentNode!.childNodes].indexOf(box) + 1)
 }
 
-// Show the markers of the spans and lines the selection touches.
-export function activate(el: HTMLElement) {
+// Show the markers of the spans and lines that the selection (or the range it will be) touches.
+export function activate(el: HTMLElement, to?: Range) {
   const s = getSelection()
+  const r = to ?? (s?.rangeCount && el.contains(s.anchorNode) ? s.getRangeAt(0) : null)
   const on = new Set<Element>()
-  if (s?.rangeCount && el.contains(s.anchorNode)) {
-    const r = s.getRangeAt(0)
+  if (r) {
     for (const n of [r.startContainer, r.endContainer]) {
       for (let p: Node | null = n; p && p !== el; p = p.parentNode) if (p instanceof Element && p.classList.contains('md-x')) on.add(p)
     }
@@ -565,8 +571,7 @@ export function activate(el: HTMLElement) {
   for (const x of el.querySelectorAll('.md-x')) x.classList.toggle('md-active', on.has(x))
   // A quote shows its "> " only while the caret is at it: in it, or just after it.
   const at = new Set<Element>()
-  if (s?.rangeCount && el.contains(s.anchorNode)) {
-    const r = s.getRangeAt(0)
+  if (r) {
     for (const [n, off] of [[r.startContainer, r.startOffset], [r.endContainer, r.endOffset]] as const) {
       const p = n.parentElement
       if (p?.classList.contains('md-mark') && p.parentElement?.classList.contains('md-quote')) at.add(p.parentElement)
@@ -577,7 +582,7 @@ export function activate(el: HTMLElement) {
   for (const x of el.querySelectorAll('.md-quote')) x.classList.toggle('md-at-mark', at.has(x))
   // The browser does not paint the selection on a file or paste pill (user-select: none) or on the
   // name of a mention pill (drawn by CSS): one in the selection gets ri-selected (styles.css).
-  const sel = s?.rangeCount && !s.isCollapsed && el.contains(s.anchorNode) ? s.getRangeAt(0) : null
+  const sel = r && !r.collapsed ? r : null
   for (const x of el.querySelectorAll('.ri-file, .md-mention')) x.classList.toggle('ri-selected', !!sel && sel.intersectsNode(x))
 }
 
@@ -721,15 +726,19 @@ function unclosed(value: string, lineStart: number): string | null {
 // Enter, done here so the browser adds no extra line: in a list item it starts
 // the next item (numbered ones count up); on an empty item it ends the list.
 export function enterKey(value: string, s: number, t: number): { value: string; start: number; end: number } {
-  const lineStart = lineStartOf(value, s)
+  // A paste pill is one unit in its line. Its token has lines of its own, and its last line (```) looked
+  // like the opening fence of a code block, so Enter after a pill added a closing fence. Here, each
+  // token is one run of characters of the same length, so the offsets stay the same.
+  const flat = splitPastes(value).map((c) => 'paste' in c ? 'x'.repeat(pasteToken(c.paste).length) : c.text).join('')
+  const lineStart = lineStartOf(flat, s)
   // At the end of the opening fence of a code block with no closing fence, Enter adds the closing
   // fence too, and the caret goes on the empty line between them.
-  const close = s === t && (s === value.length || value[s] === '\n') ? unclosed(value, lineStart) : null
+  const close = s === t && (s === value.length || value[s] === '\n') ? unclosed(flat, lineStart) : null
   if (close) {
     const v = value.slice(0, s) + '\n\n' + close + value.slice(s)
     return { value: v, start: s + 1, end: s + 1 }
   }
-  const m = /^(\s*)([-*+]|(\d+)([.)]))( \[[ x]\])? (.*)$/.exec(value.slice(lineStart, s))
+  const m = /^(\s*)([-*+]|(\d+)([.)]))( \[[ x]\])? (.*)$/.exec(flat.slice(lineStart, s))
   let insert = '\n'
   if (m && s === t) {
     if (!m[6].trim() && value.slice(s, value.indexOf('\n', s) < 0 ? value.length : value.indexOf('\n', s)).trim() === '') {
