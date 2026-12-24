@@ -5,20 +5,29 @@
 // a session is reset, which writes the file anew), so a search after a turn reads only that turn.
 
 import fs from 'node:fs'
-import type { Event } from '../shared/types.ts'
+import type { Event, Part } from '../shared/types.ts'
+import { isReaction } from '../shared/emoji.ts'
+import { plainFor } from '../shared/plainmd.ts'
 import { eventsFile } from './store.ts'
 
-export type Msg = { seq: number; ts: number; who: 'you' | 'agent' | 'session'; from?: string; text: string }
+// replies: the parts of your message that the chat folds into one line (comments, reactions, answers...);
+// own: the text of its other parts. Only on a message with such parts; text has all of it, for the search.
+export type Msg = { seq: number; ts: number; who: 'you' | 'agent' | 'session'; from?: string; text: string; own?: string; replies?: Part[] }
 type Doc = { size: number; msgs: Msg[]; lower: string[] }
 const docs = new Map<string, Doc>()
 
 // The text of one event, as a message; null for tools and events with no text.
 export function msgOf(e: Event): Msg | null {
   if (e.t === 'user') {
-    const text = e.parts.map((p) => typeof p.text === 'string' ? p.text : '').filter((t) => t.trim()).join('\n\n')
-    if (!text.trim()) return null
+    // A reaction (an emoji alone) is not text to find or to show in a result.
+    const textOf = (parts: Part[]) => parts.map((p) => typeof p.text === 'string' && !((p.kind === 'note' || p.kind === 'artifact') && isReaction(p.text)) ? p.text : '').filter((t) => t.trim()).join('\n\n')
+    const text = textOf(e.parts)
+    // As the chat splits them (Transcript.tsx: UserMessage).
+    const plain = (p: Part) => p.kind === 'text' || p.kind === 'mail'
+    const replies = e.parts.filter((p) => !plain(p))
+    if (!text.trim() && !replies.length) return null
     const mail = e.parts.find((p) => p.kind === 'mail')
-    return { seq: e.seq, ts: e.ts, who: mail || (e.from && e.from !== 'codinger') ? 'session' : 'you', from: mail && 'title' in mail ? mail.title : e.from, text }
+    return { seq: e.seq, ts: e.ts, who: mail || (e.from && e.from !== 'codinger') ? 'session' : 'you', from: mail && 'title' in mail ? mail.title : e.from, text, ...(replies.length ? { own: textOf(e.parts.filter(plain)), replies } : {}) }
   }
   if (e.t === 'assistant' && !e.synthetic) {
     const text = e.blocks.map((b) => b.type === 'text' ? b.text : '').filter((t) => t.trim()).join('\n\n')
@@ -61,9 +70,9 @@ export function hits(text: string, q: string): boolean {
   return words(q).every((w) => t.includes(w))
 }
 
-// A short piece of the text around the first word of the query found in it, on one line.
+// A short piece of the text around the first word of the query found in it, on one line, without its markdown.
 export function snippet(text: string, q: string, before = 40, after = 80): string {
-  const t = text.replace(/\s+/g, ' ').trim(), low = t.toLowerCase()
+  const t = plainFor(text, words(q)).replace(/\s+/g, ' ').trim(), low = t.toLowerCase()
   const phrase = low.indexOf(q.toLowerCase().trim())
   const at = phrase >= 0 ? phrase : Math.max(0, ...words(q).map((w) => low.indexOf(w)).filter((i) => i >= 0).slice(0, 1))
   const from = Math.max(0, at - before), to = Math.min(t.length, at + q.length + after)
@@ -108,9 +117,10 @@ export function previewOf(id: string, q: string, seq: number | null): { msgs: Ms
   const hit = at >= 0 ? msgs[at].seq : null
   const end = at >= 0 ? Math.min(msgs.length, at + 3) : msgs.length
   const start = Math.max(0, (at >= 0 ? at : end) - 3)
-  const cut = (m: Msg) => {
+  const cut = ({ own, ...all }: Msg): Msg => {
+    const m = own != null ? { ...all, text: own } : all
     if (m.text.length <= 1600) return m
-    if (m.seq === hit) return { ...m, text: around(m.text, q) }
+    if (m.seq === hit && hits(m.text, q)) return { ...m, text: around(m.text, q) }
     return { ...m, text: m.text.slice(0, 1600) + ' …' }
   }
   return { msgs: msgs.slice(start, end).map(cut), hit, total: msgs.length }

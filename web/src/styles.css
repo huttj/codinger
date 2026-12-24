@@ -2477,8 +2477,8 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .pv-msg { font-size: 13px; }
 /* The chat's own message styles (Transcript.tsx), a little tighter. */
 .pv-msg .user-turn { margin: 10px 0 8px auto; padding: 6px 12px; }
-.pv-msg .user-turn > .md > :first-child, .pv-msg .assistant-text > :first-child { margin-top: 0; }
-.pv-msg .user-turn > .md > :last-child, .pv-msg .assistant-text > :last-child { margin-bottom: 0; }
+.pv-msg .user-part > .md > :first-child, .pv-msg .assistant-text > :first-child { margin-top: 0; }
+.pv-msg .user-part > .md > :last-child, .pv-msg .assistant-text > :last-child { margin-bottom: 0; }
 .pv-msg .assistant-text { margin: 8px 0; }
 /* The agent's text is drawn as the chat draws it (AssistantMessage, live), at full strength. The preview is
    read-only: a click on an item or a button there would act on another session. The body still scrolls. */

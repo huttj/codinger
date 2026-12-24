@@ -26,6 +26,7 @@ import { SessionPreview, centerIn, markHits } from './SessionPreview.tsx'
 import { RemoteToggle } from './Sidebar.tsx'
 import { fatigue, holdKeyboard, timeAgo } from '../util.ts'
 import { onCircle } from '../../../shared/circle.ts'
+import { plainFor } from '../../../shared/plainmd.ts'
 import { Mascot } from './Mascot.tsx'
 import { ArtifactFrame, ArtifactIcon, openArtifact, windowUrl } from './Artifacts.tsx'
 import { FolderIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
@@ -90,7 +91,7 @@ function match(q: string, fields: Field[], fuzzy: boolean): { s: number; why?: s
     fields.forEach(([, t], i) => { let s = t ? score(t, w, fuzzy && i === 0) : -1; if (i >= 2 && s > 1) s = -1; if (s >= 0 && (top < 0 || s + i * 3 < top)) { top = s + i * 3; at = i } })
     if (top < 0) return null
     total += top
-    if (at >= 2 && !why) why = `${fields[at][0]}: ${snippet(fields[at][1]!, w)}`
+    if (at >= 2 && !why) why = `${fields[at][0]}: ${snippet(fields[at][0] === 'Last reply' ? plainFor(fields[at][1]!, [w]) : fields[at][1]!, w)}`
   }
   return { s: total, why }
 }

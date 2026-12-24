@@ -69,3 +69,6 @@ export function withTone(e: string, t: string): string {
 // its own (✌, 🕵) gets its variation selector back, as unicode-emoji-json writes it.
 export const noTone = (e: string) =>
   e.replace(/(\p{Emoji_Modifier_Base})[\u{1F3FB}-\u{1F3FF}]/gu, (_, b: string) => /\p{Emoji_Presentation}/u.test(b) ? b : `${b}\uFE0F`)
+
+// A comment that is only emoji is a reaction.
+export const isReaction = (text: string) => !!text.trim() && /^[\p{Extended_Pictographic}\p{Emoji_Component}‍️\s]+$/u.test(text.trim()) && !/^[\d#*\s]+$/.test(text.trim())

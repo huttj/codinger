@@ -115,5 +115,4 @@ export function searchEmoji(list: EmojiInfo[], q: string): EmojiInfo[] {
   return list.map((e) => [e, score(e)] as const).filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).map(([e]) => e)
 }
 
-// A comment that is only emoji is a reaction.
-export const isReaction = (text: string) => !!text.trim() && /^[\p{Extended_Pictographic}\p{Emoji_Component}‍️\s]+$/u.test(text.trim()) && !/^[\d#*\s]+$/.test(text.trim())
+export { isReaction } from '../../shared/emoji.ts'

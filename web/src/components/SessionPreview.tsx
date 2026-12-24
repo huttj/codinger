@@ -4,15 +4,17 @@
 // that matches marked; without one, the last messages.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { SessionMeta } from '../../../shared/types.ts'
+import type { Part, SessionMeta } from '../../../shared/types.ts'
 import { api, state } from '../store.ts'
 import { fatigue, renderText, timeAgo } from '../util.ts'
 import { Mascot } from './Mascot.tsx'
 import { AssistantMessage } from './AssistantMessage.tsx'
 import { WithPastes } from './Paste.tsx'
 import { ltr } from './FileView.tsx'
+import { ChevronIcon } from './Icons.tsx'
+import { PartHead, repliesSummary } from './Transcript.tsx'
 
-type Msg = { seq: number; ts: number; who: 'you' | 'agent' | 'session'; from?: string; text: string }
+type Msg = { seq: number; ts: number; who: 'you' | 'agent' | 'session'; from?: string; text: string; replies?: Part[] }
 type Preview = { msgs: Msg[]; hit: number | null; total: number }
 
 const STATUS: Record<string, string> = { idle: 'Idle', working: 'Working', waiting: 'Waiting for you', asking: 'Asking you', permission: 'Needs permission', error: 'Error' }
@@ -23,6 +25,12 @@ function termsIn(text: string, q: string): string[] {
   if (!phrase) return []
   if (text.toLowerCase().includes(phrase)) return [phrase]
   return phrase.split(/\s+/).filter((w) => w.length >= 2)
+}
+// The replies to show under the line that folds them: in the message the query found, those with
+// a word of the query in their text, when the message's own text does not have it.
+function foundIn(m: Msg, q: string): Part[] {
+  const ws = q.toLowerCase().split(/\s+/).filter(Boolean), has = (t: string) => ws.some((w) => t.toLowerCase().includes(w))
+  return !ws.length || has(m.text) ? [] : (m.replies ?? []).filter((p) => has(p.text))
 }
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -82,6 +90,8 @@ export function SessionPreview({ s, q = '', seq }: { s: SessionMeta; q?: string;
     if (!el || !data) return
     const hit = data.hit != null ? el.querySelector<HTMLElement>(`[data-seq="${data.hit}"]`) : null
     const first = hit && q.trim() ? markHits(hit, q) : null
+    // A match inside a closed section (<details>) opens it, so the match shows.
+    for (let d = first?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true
     if (first ?? hit) centerIn(el, (first ?? hit)!)
     else el.scrollTop = el.scrollHeight
     // The ring the chat shows on a message it jumps to (styles.css: .flash).
@@ -113,7 +123,15 @@ export function SessionPreview({ s, q = '', seq }: { s: SessionMeta; q?: string;
                 ? <AssistantMessage sid={s.id} msg={`pv${m.seq}`} text={m.text} live />
                 : <div className={`user-turn${m.who === 'session' ? ' other mail' : ''}`}>
                   {m.who === 'session' && <div className="mail-head">From <b>{m.from ?? 'a session'}</b></div>}
-                  <WithPastes text={m.text} render={renderText} sid={s.id} />
+                  {/* Comments, reactions and answers fold into one line, as in the chat. */}
+                  {!!m.replies?.length && <div className={`replies-sum${m.seq === data.hit && foundIn(m, q).length ? ' open' : ''}`}><ChevronIcon size={11} className="chevron" /> {repliesSummary(m.replies)}</div>}
+                  {m.seq === data.hit && foundIn(m, q).map((p, i) => (
+                    <div key={i} className={`user-part ${p.kind}`}>
+                      <PartHead p={p} sid={s.id} />
+                      <WithPastes text={p.text} render={renderText} sid={s.id} />
+                    </div>
+                  ))}
+                  {m.text.trim() && <div className="user-part text"><WithPastes text={m.text} render={renderText} sid={s.id} /></div>}
                 </div>}
             </div>
           ))}

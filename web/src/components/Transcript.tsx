@@ -797,7 +797,7 @@ function UserTurn({ sid, e }: { sid: string; e: Extract<Event, { t: 'user' }> })
   )
 }
 
-function repliesSummary(parts: Part[]): string {
+export function repliesSummary(parts: Part[]): string {
   const reactions = parts.flatMap((p) => (p.kind === 'note' || p.kind === 'artifact') && isReaction(p.text) && !p.images?.length ? [p.text.trim()] : [])
   const n = (k: Part['kind']) => parts.filter((p) => p.kind === k).length
   const comments = n('note') + n('artifact') - reactions.length
@@ -872,7 +872,7 @@ function MailText({ sid, msg, text }: { sid: string; msg: string; text: string }
   return <div ref={ref} data-msg={msg} data-sid={sid}><div data-block="0"><WithPastes text={text} render={renderText} sid={sid} /></div></div>
 }
 
-function PartHead({ p, sid }: { p: Part; sid?: string }) {
+export function PartHead({ p, sid }: { p: Part; sid?: string }) {
   return <>
     {p.kind === 'mail' && <MailHead p={p} />}
     {p.kind === 'note' && p.quote.trim() && <SentQuote quote={p.quote} />}
