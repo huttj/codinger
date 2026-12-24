@@ -45,7 +45,7 @@ import { backfillCompactSpend } from './hiddenspend.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { forgetIcon, setIcon } from './icons.ts'
 import { previewOf, searchTranscripts } from './search.ts'
-import { MAIL_TOOLS, flushMail, mailTools, noteFrom, noteTo, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey, userEdit, userNow } from './mail.ts'
+import { MAIL_TOOLS, decideStart, flushMail, mailTools, noteFrom, noteTo, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey, userEdit, userNow } from './mail.ts'
 import { decideRemote, inboxList, mayWrite, startRemoteMail } from './remotemail.ts'
 import { fromBody } from './mailfiles.ts'
 import { AUTOPILOT_MODES, amount, nudge, startAutopilot, usedOf, verdict } from './autopilot.ts'
@@ -1863,6 +1863,11 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       try { await decideRemote(s, String(c), choice, String(body.note ?? '')) } catch (e) { throw new HttpError(404, (e as Error).message) }
       return send(res, 200, { ok: true })
     }
+    // Your Start (start: true) or Do not start on a session that this session asked to start
+    // (start_session). note: your words to this session.
+    case 'start':
+      try { await decideStart(s, String(c), body.start === true, String(body.note ?? '')) } catch (e) { throw e instanceof HttpError ? e : new HttpError(404, (e as Error).message) }
+      return send(res, 200, { ok: true })
     case 'rewind': {
       // Delete from a message on; with parts, send them in its place (an edit).
       try { s.rewind(Number(body.seq)) } catch (e) { throw new HttpError(400, (e as Error).message) }

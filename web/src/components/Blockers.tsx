@@ -15,7 +15,7 @@ import { XIcon } from './Icons.tsx'
 
 type Tone = 'red' | 'amber'
 // What the popup reads of a start_session request (StartAsk in shared/types.ts, where it exists).
-type StartAsk = { id: string; ts: number; title: string; prompt: string; started?: string; dropped?: boolean }
+type StartAsk = { id: string; ts: number; title: string; prompt: string; started?: string; dropped?: boolean; machine?: string }
 const startsOf = (s: SessionMeta): StartAsk[] => (s as SessionMeta & { starts?: StartAsk[] }).starts ?? []
 type Row =
   | { kind: 'tool'; key: string; tone: Tone; s: SessionMeta; ts: number; p: NonNullable<SessionMeta['pendingPermissions']>[number] }
@@ -205,7 +205,7 @@ function BlockerCard({ r, open }: { r: Row; open: (id: string, item?: string) =>
           <div className={`blocker-text${full ? ' full' : ''}`} onClick={() => setFull(!full)}>{r.x.text}</div>
         </>}
         {r.kind === 'start' && <>
-          <div className="muted">Wants to start “{r.a.title}”</div>
+          <div className="muted">Wants to start “{r.a.title}”{r.a.machine ? ` on ${labelOf(r.a.machine)}` : ''}</div>
           <div className={`blocker-text${full ? ' full' : ''}`} onClick={() => setFull(!full)}>{r.a.prompt}</div>
         </>}
       </div>

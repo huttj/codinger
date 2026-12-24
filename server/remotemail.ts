@@ -18,7 +18,7 @@
 // changes none of this.
 
 import { randomUUID } from 'node:crypto'
-import type { OutMail, SessionMeta } from '../shared/types.ts'
+import type { OutMail, SessionMeta, StartAsk } from '../shared/types.ts'
 import { excerpt } from '../shared/mail.ts'
 import { levelIn, type Who } from './sharing.ts'
 import { hubFetch, hubAuth, remoteName } from './remote.ts'
@@ -138,6 +138,44 @@ export async function decideRemote(s: Session, id: string, choice: 'once' | 'ses
   s.meta.sendAnswers = Object.fromEntries(Object.entries({ ...s.meta.sendAnswers, [id]: sent }).slice(-50))
   ctx.changed()
   if (said && !s.meta.archived) ctx.note(s, words ? `${said}\n\nThe user's note: ${words}` : said)
+}
+
+// ---- a new session on another machine (start_session with machine) --------------------
+
+// A JSON answer from another machine, or an error that names it.
+async function ask<T>(machine: string, path: string, body?: unknown): Promise<T> {
+  const r = await hubFetch(`/m/${machine}${path}`, body === undefined ? {} : { method: 'POST', body })
+  const j = await r.json().catch(() => null) as T & { error?: string } | null
+  if (!r.ok || !j) throw new Error(`${machine}: ${j?.error ?? `answered ${r.status}`}`)
+  return j
+}
+
+// Before the request waits for your OK: the machine answers, the directory is there, and so is
+// the agent CLI. Returns the directory's full path there.
+export async function checkStart(machine: string, cwd: string, provider: string): Promise<string> {
+  if (!/^[a-z0-9-]{1,40}$/.test(machine)) throw new Error(`"${machine}" is not a machine name. list_sessions with no filter names the other machines.`)
+  if (!hubAuth()) throw new Error('This machine is not connected to the Codinger hub, so it cannot reach your other machines. The user can connect it in Settings → Remote access.')
+  if (!cwd) throw new Error(`Give cwd: a directory on ${machine}. list_sessions with machine shows the directories of the sessions there.`)
+  const at = await ask<{ path: string; kind: string }>(machine, `/api/fs/stat?path=${encodeURIComponent(cwd)}`)
+  if (at.kind !== 'dir') throw new Error(`Not a directory on ${machine}: ${at.path}`)
+  if (provider !== 'claude') {
+    const p = (await ask<{ id: string; installed: boolean; runs?: boolean }[]>(machine, '/api/providers')).find((x) => x.id === provider)
+    if (!p?.installed || !p.runs) throw new Error(`${machine} cannot run sessions on ${provider}`)
+  }
+  return at.path
+}
+
+// Start it there, then send the prompt as a message from s. That machine's sharing settings must
+// let this one write in the workspace. problem: the session is there, but the prompt did not go.
+export async function startThere(s: Session, a: StartAsk & { machine: string }, o: { permissionMode: string; flags?: string[] }): Promise<{ id: string; title: string; problem?: string }> {
+  const m = await ask<SessionMeta>(a.machine, '/api/sessions', {
+    cwd: a.cwd, title: a.title, provider: a.provider, model: a.model ?? null, effort: a.effort ?? null, ...o, parentId: null, workspace: s.meta.workspace ?? null,
+  })
+  const id = `${a.machine}${SEP}${m.id}`
+  try {
+    await deliver(s, { id: `m${randomUUID().slice(0, 7)}`, ts: Date.now(), to: id, toTitle: m.title, text: a.prompt }, true)
+    return { id, title: m.title }
+  } catch (e) { return { id, title: m.title, problem: (e as Error).message } }
 }
 
 // ---- the other machines' sessions, for list_sessions ----------------------------------

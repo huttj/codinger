@@ -226,11 +226,14 @@ function parseItems(text: string): { item: Item; sec?: Section }[] {
   return out
 }
 
-// The text Claude receives for items the user marked done.
-export function formatDone(items: { key: string; label: string; text?: string; result?: string }[]): string {
+// The text Claude receives for items the user marked done, and for commands they ran from a <run>
+// block that is in no item (code: the exit code).
+export function formatDone(all: { key: string; label: string; text?: string; result?: string; code?: number }[]): string {
+  const items = all.filter((i) => i.code == null)
+  const ran = all.filter((i) => i.code != null).map((i) => `**Ran your command** (${i.label.slice(0, 120)}):\n\`\`\`\n${i.result ?? `exit code ${i.code}`}\n\`\`\``)
   const one = (i: (typeof items)[number]) => `\`${i.key.split(':').pop()}\` (${i.label.slice(0, 120)})${i.text?.trim() ? `, with a problem: ${i.text.trim()}` : ''}`
   const results = items.filter((i) => i.result).map((i) => `\n\nResult for \`${i.key.split(':').pop()}\`:\n\`\`\`\n${i.result}\n\`\`\``).join('')
-  return `**Marked done:** ${items.map(one).join('; ')}${results}`
+  return [...(items.length ? [`**Marked done:** ${items.map(one).join('; ')}${results}`] : []), ...ran].join('\n\n')
 }
 
 // The text Claude receives for items the user saw and set aside with Dismiss. Full keys, so it can

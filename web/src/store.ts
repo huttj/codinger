@@ -21,10 +21,11 @@ export type NoteDraft = { id: string; kind: 'note'; anchor: Anchor; quote: strin
 export type AnswerDraft = { id: string; kind: 'answer'; askKey: string; question: string; choices: string[]; text: string; images: ImageRef[]; createdAt: number; original?: string; approved?: boolean }
 // A question or item set aside without a reply ("<msg>:<id>").
 export type DismissDraft = { id: string; kind: 'dismiss'; key: string; label: string; createdAt: number }
-// An item you did ("<msg>:<id>"); text: a problem you hit doing it.
-export type DoneDraft = { id: string; kind: 'done'; key: string; label: string; text: string; result?: string; createdAt: number }
+// An item you did ("<msg>:<id>"); text: a problem you hit doing it. With code (an exit code): a command
+// you ran from a <run> block in no item; its key is the block's (Run.card).
+export type DoneDraft = { id: string; kind: 'done'; key: string; label: string; text: string; result?: string; code?: number; createdAt: number }
 // A command opened in Terminal from a <run> block (by token), and how it ended.
-export type Run = { sid: string; card: string; command: string; item?: { key: string; label: string }; code?: number; tail?: string }
+export type Run = { sid: string; card: string; command: string; title?: string; item?: { key: string; label: string }; code?: number; tail?: string; at?: number }
 // Your verdict on a file the agent changed in one turn (group), and a comment on lines of a file (shared/review.ts).
 // verdict: none on a note on a whole review (path '') before you decide.
 export type VerdictDraft = { id: string; kind: 'verdict'; group: string; path: string; rel: string; verdict?: Verdict; text?: string; createdAt: number }
@@ -136,6 +137,32 @@ type State = {
 }
 
 const saved = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) ?? '') ?? d } catch { return d } }
+// The commands this tab opened in Terminal, kept over a reload. One that has not ended after 10
+// minutes is left out: its window may be closed, and its button must work again.
+function savedRuns(): Record<string, Run> {
+  try {
+    const all = JSON.parse(sessionStorage.getItem('codinger.runs') ?? '{}') as Record<string, Run>
+    return Object.fromEntries(Object.entries(all).filter(([, r]) => r.code != null || Date.now() - (r.at ?? 0) < 600_000))
+  } catch { return {} }
+}
+export function keepRuns() {
+  try { sessionStorage.setItem('codinger.runs', JSON.stringify(Object.fromEntries(Object.entries(state.runs).slice(-30)))) } catch { /* the storage is full: they stay in memory */ }
+}
+// How a command ended, as it goes to the agent; and read back from a result that waits to go or
+// went (a draft, or a part of a message), for a block in another tab or after a reload.
+const runResult = (command: string, code: number, tail?: string) => `$ ${command}\nexit code ${code}${tail ? `\n${tail}` : ''}`
+export function savedRun(sid: string, key: string, command: string): { code: number; tail?: string; sent: boolean } | undefined {
+  const read = (result: string | undefined, sent: boolean) => {
+    const head = `$ ${command}\nexit code `
+    if (!result?.startsWith(head)) return undefined
+    const m = /^(-?\d+)(?:\n([\s\S]*))?$/.exec(result.slice(head.length))
+    return m ? { code: Number(m[1]), ...(m[2] ? { tail: m[2] } : {}), sent } : undefined
+  }
+  for (const d of draftsOf(sid)) if (d.kind === 'done' && d.key === key) { const r = read(d.result, false); if (r) return r }
+  for (const e of sentEventsOf(sid).toReversed()) if (e.t === 'user') for (const p of e.parts) if (p.kind === 'done') for (const i of p.items) if (i.key === key) { const r = read(i.result, true); if (r) return r }
+  return undefined
+}
+
 // A browser that never chose a session opens the latest one; an empty choice (after a close) stays empty.
 const neverSelected = localStorage.getItem('codinger.selected') == null
 
@@ -163,7 +190,7 @@ export const state = {
   touchPick: saved('codinger.touchPick', true),
   // 'both' was a choice until October 2026.
   money: (['usd', 'eff', 'tokens', 'pct', 'week'] as const).find((x) => x === saved('codinger.money', 'pct')) ?? 'pct',
-  runs: {},
+  runs: savedRuns(),
   fileTick: {},
   restarting: null,
   page: null,
@@ -701,11 +728,14 @@ function onServer(m: ServerMsg, machine: string) {
       const run = state.runs[m.token]
       if (!run) break
       Object.assign(run, { code: m.code, tail: m.tail })
-      // The command an item asked for ended: the item is done, with how it went.
-      if (run.item && !draftsOf(run.sid).some((d) => d.kind === 'dismiss' && d.key === run.item!.key)) {
-        markDone(run.sid, run.item.key, run.item.label)
-        const result = `$ ${run.command}\nexit code ${m.code}${m.tail ? `\n${m.tail}` : ''}`
-        state.drafts[run.sid] = draftsOf(run.sid).map((d) => d.kind === 'done' && d.key === run.item!.key ? { ...d, result } : d)
+      keepRuns()
+      // The command ended: how it went waits to go with your next message. The item that asked for
+      // it is done; a command in no item goes on its own. A new run replaces the result before it.
+      const ref = run.item ?? { key: run.card, label: run.title || run.command.split('\n')[0] }
+      if (!draftsOf(run.sid).some((d) => d.kind === 'dismiss' && d.key === ref.key)) {
+        markDone(run.sid, ref.key, ref.label)
+        const result = runResult(run.command, m.code, m.tail)
+        state.drafts[run.sid] = draftsOf(run.sid).map((d) => d.kind === 'done' && d.key === ref.key ? { ...d, result, ...(run.item ? {} : { code: m.code }) } : d)
       }
       break
     }
@@ -1041,7 +1071,7 @@ export function queuedParts(sid: string, leftOpen: { key: string; label: string 
   const at = (d: { createdAt: number; editedAt?: number }) => keep ? { createdAt: d.createdAt, ...(d.editedAt ? { editedAt: d.editedAt } : {}) } : {}
   const dismissed = mine.flatMap((d) => d.kind === 'dismiss' ? [{ key: d.key, label: d.label, ...at(d) }] : [])
   const pending = leftOpen
-  const done = mine.flatMap((d) => d.kind === 'done' ? [{ key: d.key, label: d.label, ...(d.text.trim() ? { text: d.text.trim() } : {}), ...(d.result ? { result: d.result } : {}), ...at(d) }] : [])
+  const done = mine.flatMap((d) => d.kind === 'done' ? [{ key: d.key, label: d.label, ...(d.text.trim() ? { text: d.text.trim() } : {}), ...(d.result ? { result: d.result } : {}), ...(d.code != null ? { code: d.code } : {}), ...at(d) }] : [])
   const keyed: { p: Part; k: number[]; t: number }[] = mine.filter((d): d is NoteDraft | AnswerDraft => (d.kind === 'note' || d.kind === 'answer') && hasContent(d)).map((d) => d.kind === 'note'
     ? { p: { kind: 'note', text: d.text, quote: d.quote, anchor: d.anchor, images: d.images, ...(d.itemKey ? { itemKey: d.itemKey } : {}), ...(d.whole ? { whole: true } : {}), ...at(d) }, k: [...order(d.anchor.msg), d.anchor.pieces.at(-1)?.block ?? 0], t: d.createdAt }
     : { p: { kind: 'answer', text: d.text, askKey: d.askKey, question: d.question, choices: d.choices, images: d.images, ...(d.original != null ? { draft: d.text.trim() === d.original.trim() ? 'same' as const : 'edited' as const } : {}), ...at(d) }, k: [...order(d.askKey.split(':')[0]), 9999], t: d.createdAt })

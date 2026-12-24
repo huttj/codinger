@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import type { Mail, OutMail, SessionMeta } from '../../../shared/types.ts'
-import { api, select, workspaces, wsOf, here, useStore, labelOf } from '../store.ts'
-import { kTokens } from '../util.ts'
+import type { Mail, OutMail, SessionMeta, StartAsk } from '../../../shared/types.ts'
+import { api, select, workspaces, wsOf, here, useStore, idFrom, machineOf, labelOf } from '../store.ts'
+import { shortPath } from './DirPicker.tsx'
+import { kTokens, renderMd } from '../util.ts'
 import { cacheOf, moneyLong } from '../cache.ts'
 import { CheckIcon, MailIcon, XIcon } from './Icons.tsx'
 
@@ -140,6 +141,41 @@ function ReadBlock({ target, title, turns = 1, maxChars = 3000, done, children }
       <div className="perm-head">This session {done ? 'asked' : 'wants'} to read {what} of the session {name}{ws ? <> in the workspace <b>{ws}</b></> : null}.</div>
       <div className="read-ask-sub">Up to {maxChars.toLocaleString()} characters.{done ? '' : ' After Allow, this session gets them in a message.'}</div>
       {children}
+    </div>
+  )
+}
+
+// A session that this session asks to start with start_session: not its child. Start starts it
+// with the prompt; Do not start tells this session no. After your answer the block stays, with
+// the answer, as the record of the request; the prompt folds to two lines, and a click shows all.
+export function StartCard({ sid, a }: { sid: string; a: StartAsk }) {
+  const { sessions } = useStore()
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(!a.started && !a.dropped)
+  const decide = async (start: boolean) => {
+    setBusy(true)
+    try { await api(`/api/sessions/${sid}/start/${a.id}`, 'POST', { start, note }) } finally { setBusy(false) }
+  }
+  const made = a.started ? sessions.find((s) => s.id === idFrom(machineOf(sid), a.started!)) : undefined
+  // The machine it starts on, as this page names it.
+  const at = a.machine ? machineOf(idFrom(machineOf(sid), `${a.machine}~`)) : undefined
+  const done = a.started ? 'sent' : a.dropped ? 'dropped' : ''
+  return (
+    <div className={`ask-card hold-card${done ? ` answered ${done}` : ''}`} data-pid="start-card">
+      <div className="ask-head">
+        <span className="ask-tag"><MailIcon size={11} /> New session</span>
+        <span className="hold-to">{made ? <button className="link" onClick={() => select(made.id)}>{made.title}</button> : <b>{a.title}</b>} <span className="muted">· not a child{a.machine ? ` · on ${labelOf(a.machine)}` : ''} · {shortPath(a.cwd, at)}{a.provider !== 'claude' ? ` · ${a.provider}` : ''}{a.model ? ` · ${a.model}` : ''}{a.browser ? ' · Claude in Chrome' : ''}</span></span>
+        {done && <span className={`hold-state ${a.started ? 'ok' : 'muted'}`}>{a.started ? <><CheckIcon size={12} /> Started</> : <><XIcon size={12} /> Not started</>}</span>}
+      </div>
+      <div className={`mail-text md${open ? '' : ' clamp'}`} onClick={() => done && setOpen(!open)} dangerouslySetInnerHTML={{ __html: renderMd(a.prompt) }} />
+      {!done && (
+        <div className="perm-actions">
+          <button className="primary" disabled={busy} onClick={() => decide(true)}>Start</button>
+          <input placeholder="Note to this session" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button className="danger" disabled={busy} onClick={() => decide(false)}>Do not start</button>
+        </div>
+      )}
     </div>
   )
 }

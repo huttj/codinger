@@ -8,20 +8,25 @@
 // its turn ends first, the parent gets one message that says so, and no separate idle note. Past MAX_RUN messages in a row from one sender, with no word from you in
 // either session, a message waits for your OK. A message to a session in another workspace
 // waits for your yes or no, as one to an archived session does, except between a parent and its children.
+// A session can also start a session that is not its child (start_session): it waits for your
+// Start or Do not start, unless the agent says you told it to start it.
 // A parent can send a message into the turn of its child or grandchild (interrupt): Claude Code
 // reads it with its next tool result, as your own message during a turn, and loses no work. Any
 // sender can list, change and take back its messages that wait (edit_queue), and hears once
 // when one has waited WAIT_NOTE (unless it sent it with wait_note false).
 
 import { randomUUID } from 'node:crypto'
-import type { Mail, Part, PermissionMode, SessionMeta } from '../shared/types.ts'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { Mail, Part, PermissionMode, SessionMeta, StartAsk } from '../shared/types.ts'
 import { MAX_RUN, excerpt } from '../shared/mail.ts'
 import { cacheLeft, knownTtl } from '../shared/cache.ts'
 import type { Session } from './session.ts'
 import type { Tool } from './mcp.ts'
 import { knownProviders } from './providers.ts'
 import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
-import { isRemoteId, otherMachines, ownId, remoteSessions, sendRemote } from './remotemail.ts'
+import { checkStart, isRemoteId, otherMachines, ownId, remoteSessions, sendRemote, startThere } from './remotemail.ts'
 import { remoteName } from './remote.ts'
 import { arrive, discard, findFiles, stage } from './mailfiles.ts'
 
@@ -30,7 +35,7 @@ export const MAX_CHILDREN = 8   // children of one session that are not archived
 
 type Ctx = {
   sessions: Map<string, Session>
-  create(o: { cwd: string; title: string; provider?: string | null; model?: string | null; effort?: string | null; permissionMode: PermissionMode; parentId: string }): Session
+  create(o: { cwd: string; title: string; provider?: string | null; model?: string | null; effort?: string | null; permissionMode: PermissionMode; flags?: string[]; parentId: string | null; workspace?: string | null }): Session
   workspace(m: SessionMeta): { id: string; name: string }
   hidden(s: Session, parts: Part[]): { hidden?: string; tasks?: string[] }
   changed(): void
@@ -55,7 +60,7 @@ export function startMail(c: Ctx) {
   setInterval(waitNotes, 60_000).unref()
 }
 
-export const MAIL_TOOLS = ['list_sessions', 'spawn_session', 'send_message', 'reply', 'edit_queue', 'set_inbox', 'read_session', 'stop_session', 'archive_session']
+export const MAIL_TOOLS = ['list_sessions', 'spawn_session', 'start_session', 'send_message', 'reply', 'edit_queue', 'set_inbox', 'read_session', 'stop_session', 'archive_session']
 const isMailTool = (name: string) => MAIL_TOOLS.some((t) => name === `mcp__codinger__${t}`)
 
 const busy = (m: SessionMeta) => m.status === 'working' || m.status === 'permission' || m.compacting
@@ -514,18 +519,59 @@ export function mailTools(id: string): Tool[] {
           agent: { type: 'string', enum: agentIds(), description: `The agent CLI it runs on. Omit it for your own (${providerOf(me().meta)}); choose another only when the work calls for it. On this machine: ${agentList()}` },
           effort: { type: 'string', description: 'How hard it thinks: low, medium, high, xhigh or max (the levels its agent and model take); omit for the default' },
           model: { type: 'string', description: `A model of that agent; omit for its default. claude: opus, sonnet, haiku or fable for the version Claude Code picks, or a full model ID (claude-opus-4-8) for one version.${agentModels()}` },
+          browser: { type: 'boolean', description: BROWSER },
         },
       },
-      run: ({ title, prompt, cwd, agent, model, effort }) => {
+      run: ({ title, prompt, cwd, agent, model, effort, browser }) => {
         const m = me().meta
-        if (depth(m) >= MAX_DEPTH) throw new Error('Your session is a child of a child, so it cannot start children. Do the work yourself, or ask your parent.')
+        if (depth(m) >= MAX_DEPTH) throw new Error('Your session is a child of a child, so it cannot start children. Do the work yourself, or ask your parent. For work that is separate from yours, start a new session with start_session.')
         if (childrenOf(id).filter((c) => !c.archived).length >= MAX_CHILDREN) throw new Error(`You have ${MAX_CHILDREN} children that are not archived, the most there can be. Ask the user to archive the ones that are done.`)
         if (!String(prompt ?? '').trim()) throw new Error('Give a prompt')
         const provider = agent ? String(agent) : providerOf(m)
+        if (browser === true && provider !== 'claude') throw new Error(NO_BROWSER(provider))
         // Its permission mode is the parent's when both run on the same CLI; another CLI starts in its own default.
-        const s = ctx.create({ cwd: String(cwd ?? '') || m.cwd, title: String(title ?? ''), provider, model: model ? String(model) : null, effort: effort ? String(effort) : null, permissionMode: provider === providerOf(m) ? m.permissionMode : 'default', parentId: id })
+        const s = ctx.create({ cwd: String(cwd ?? '') || m.cwd, title: String(title ?? ''), provider, model: model ? String(model) : null, effort: effort ? String(effort) : null, permissionMode: provider === providerOf(m) ? m.permissionMode : 'default', ...(browser === true ? { flags: ['--chrome'] } : {}), parentId: id })
         post(s, { from: id, title: m.title, text: String(prompt) })
-        return `Started \`${s.meta.id}\` ("${s.meta.title}") in ${s.meta.cwd}, with your prompt. You will hear when it ends its turn and is idle.`
+        return `Started \`${s.meta.id}\` ("${s.meta.title}") in ${s.meta.cwd}${browser === true ? ', with Claude in Chrome on' : ''}, with your prompt. You will hear when it ends its turn and is idle.`
+      },
+    },
+    {
+      name: 'start_session',
+      description: `Start a new session that is not your child: for an offshoot that is separate from your work, which you do not need to know about or manage. (For work that you delegate and follow, use spawn_session.) It goes at the top level of your workspace and gets your prompt as a message from you. You do not hear when it ends its turn: write the prompt so that it does not report back to you. Any session can start one, a child's child too. By default the user sees a block in your session with Start and Do not start, and the session starts only after Start. Set approved only when the user told you to start this session: then it starts at once. With machine, it starts on another of the user's machines.`,
+      inputSchema: {
+        type: 'object', required: ['title', 'prompt'],
+        properties: {
+          title: { type: 'string', description: 'Its name: 2 to 5 words' },
+          prompt: { type: 'string', description: 'The work, with all the context it needs: it does not see your conversation' },
+          cwd: { type: 'string', description: 'An existing directory, absolute or ~; yours by default' },
+          agent: { type: 'string', enum: agentIds(), description: `The agent CLI it runs on. Omit it for your own (${providerOf(me().meta)}). On this machine: ${agentList()}` },
+          effort: { type: 'string', description: 'How hard it thinks: low, medium, high, xhigh or max; omit for the default' },
+          model: { type: 'string', description: `A model of that agent; omit for its default. claude: opus, sonnet, haiku or fable, or a full model ID.${agentModels()}` },
+          browser: { type: 'boolean', description: BROWSER },
+          machine: { type: 'string', description: 'The name of another of the user\'s machines to start it on (list_sessions with no filter names them). Then give cwd too: a directory on that machine, as that machine writes it (C:\\Projects on Windows). agent must be there too. That machine\'s sharing settings must let this one write in your workspace. Omit it for this machine.' },
+          approved: { type: 'boolean', description: 'true only when the user told you to start this session. Omit it to ask the user first.' },
+        },
+      },
+      run: async ({ title, prompt, cwd, agent, model, effort, browser, approved, machine }) => {
+        const m = me().meta
+        if (!String(prompt ?? '').trim()) throw new Error('Give a prompt')
+        if (!String(title ?? '').trim()) throw new Error('Give a title')
+        const provider = agent ? String(agent) : providerOf(m)
+        if (browser === true && provider !== 'claude') throw new Error(NO_BROWSER(provider))
+        const far = String(machine ?? '').trim() === remoteName() ? '' : String(machine ?? '').trim()
+        const dir = far ? await checkStart(far, String(cwd ?? '').trim(), provider) : path.resolve(String(cwd ?? '').trim().replace(/^~(?=$|\/)/, os.homedir()) || m.cwd)
+        if (!far && (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory())) throw new Error(`Not a directory: ${dir}`)
+        const a: StartAsk = { id: `n${randomUUID().slice(0, 7)}`, ts: Date.now(), title: String(title).trim(), prompt: String(prompt), cwd: dir, provider, model: model ? String(model) : null, effort: effort ? String(effort) : null, ...(browser === true ? { browser: true } : {}), ...(far ? { machine: far } : {}) }
+        if (approved === true) {
+          const s = await startOne(me(), a)
+          return `Started \`${s.id}\` ("${s.title}") in ${a.cwd}${far ? ` on ${far}` : ''}${a.browser ? ', with Claude in Chrome on' : ''}${s.problem ? `, but your prompt did not go: ${s.problem}. Send it with send_message; do not start the session again` : ', with your prompt'}. It is not your child: you do not hear when it ends its turn.`
+        }
+        // Keep the requests that wait, and the latest 50 answered ones.
+        const all = m.starts ?? [], answered = all.filter((x) => x.started || x.dropped)
+        m.starts = [...all.filter((x) => !(x.started || x.dropped) || answered.indexOf(x) >= answered.length - 49), a]
+        ctx.changed()
+        void ctx.push({ title: m.title, body: `Asks to start a new session "${excerpt(a.title, 40)}"${far ? ` on ${far}` : ''}: ${excerpt(a.prompt, 90)}`, session: id })
+        return `Held for the user's OK as \`${a.id}\`: the user sees a block in your session with Start and Do not start. Do not ask again, and do not wait for the answer: go on with other work. After Start, the new session starts with your prompt. After Do not start, you get a message that says so.`
       },
     },
     {
@@ -695,6 +741,50 @@ export function mailTools(id: string): Tool[] {
     },
   ]
 }
+
+// A session that `from` starts with start_session: not its child, in its workspace, with the
+// prompt as a message from it. Same CLI: the same permission mode; another CLI: its own default.
+// With machine, on that machine (server/remotemail.ts), and its id is "<machine>~<id>".
+async function startOne(from: Session, a: StartAsk): Promise<{ id: string; title: string; problem?: string }> {
+  const m = from.meta
+  const o = { permissionMode: a.provider === providerOf(m) ? m.permissionMode : 'default' as PermissionMode, ...(a.browser ? { flags: ['--chrome'] } : {}) }
+  if (a.machine) return startThere(from, { ...a, machine: a.machine }, o)
+  const s = ctx.create({ cwd: a.cwd, title: a.title, provider: a.provider, model: a.model ?? null, effort: a.effort ?? null, ...o, parentId: null, workspace: m.workspace ?? null })
+  post(s, { from: m.id, title: m.title, text: a.prompt })
+  return { id: s.meta.id, title: s.meta.title }
+}
+
+// Your Start or Do not start on a session that s asked to start. s hears a no, and hears a
+// yes only if you wrote a note, or if the prompt did not go. If the start fails, the request still waits.
+const starting = new Set<string>()
+export async function decideStart(s: Session, id: string, start: boolean, note = '') {
+  const a = s.meta.starts?.find((x) => x.id === id)
+  if (!a) throw new Error('No such request')
+  if (a.started || a.dropped) throw new Error('You answered it already')
+  if (starting.has(id)) throw new Error('It starts now')
+  let said: string, problem = ''
+  if (start) {
+    starting.add(id)
+    try {
+      const n = await startOne(s, a)
+      a.started = n.id
+      problem = n.problem ?? ''
+      said = `The user started your session \`${n.id}\` ("${n.title}")${a.machine ? ` on ${a.machine}` : ''}. It is not your child: you do not hear when it ends its turn.${problem ? ` But your prompt did not go: ${problem}. Send it with send_message.` : ''}`
+    } finally { starting.delete(id) }
+  } else {
+    a.dropped = true
+    said = `The user said no to your new session "${a.title}" (\`${a.id}\`): it did not start. Do not ask again unless the user asks.`
+  }
+  ctx.changed()
+  const words = note.trim()
+  if ((start && !words && !problem) || s.meta.archived) return
+  post(s, { from: s.meta.id, title: s.meta.title, text: words ? `${said} The user's note: ${words}` : said, decided: true })
+}
+
+// The browser option of spawn_session and start_session: Claude Code's --chrome, kept in the
+// session's flags, so it is on again each time the session restarts or resumes.
+const BROWSER = 'true: it starts with Claude in Chrome on, so it gets the browser tools (mcp__claude-in-chrome__*) and works in the user\'s own Chrome, with the user\'s sign-ins. It stays on when the session restarts or resumes. Use it for work that needs a real browser: a site that blocks scripts and fetches, a page behind the user\'s sign-in, or a web app to check by hand. Only for agent claude. Omit it otherwise: the browser tools add to its context.'
+const NO_BROWSER = (provider: string) => `browser needs agent claude: Claude in Chrome is a Claude Code feature, and ${PROVIDER_NAMES[provider as keyof typeof PROVIDER_NAMES]?.cli ?? provider} does not have it. Omit browser, or use agent claude.`
 
 // The agent CLIs a session can start children on: the ones found here that Codinger can run.
 const runnable = () => knownProviders().filter((p) => p.installed && p.runs)

@@ -16,7 +16,7 @@ import type { Anchor } from '../../../shared/types.ts'
 import { holdKeyboard, marked, renderInline, renderText, served } from '../util.ts'
 import { anchorFromRange, mediaIn, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
 import { render as renderLive } from '../mdlive.ts'
-import { addDraft, api, changed, LOCAL, localId, machineOf, dismissItem, draftsOf, hasContent, markDone, removeDraft, reviveItem, setDoneText, state, uid, undismissItem, updateDraft, draftKey, useKey, useStore, type AnswerDraft, type DoneDraft, type NoteDraft } from '../store.ts'
+import { addDraft, api, changed, LOCAL, localId, machineOf, dismissItem, draftsOf, hasContent, keepRuns, markDone, removeDraft, reviveItem, savedRun, setDoneText, state, uid, undismissItem, updateDraft, draftKey, useKey, useStore, type AnswerDraft, type DoneDraft, type NoteDraft } from '../store.ts'
 import { revealItem, type TrackedItem } from '../items.ts'
 import { focusField, RichInput, sendFromComment, Thumbs } from './Inputs.tsx'
 import { CheckIcon, ChevronIcon, CommentIcon, PlusIcon, TerminalIcon, UndoIcon, XIcon } from './Icons.tsx'
@@ -805,15 +805,22 @@ function RunCard({ c, card, block, title, command, ready }: { c: Ctx; card: stri
   const st = useStore()
   const [done, setDone] = useState('')
   const flash = (s: string) => { setDone(s); setTimeout(() => setDone(''), 2000) }
-  const run = Object.values(st.runs).findLast((r) => r.sid === c.sid && r.card === card)
+  // This tab's run while it goes on; else how it ended, from what waits to go or went, so that every
+  // tab shows it, also after a reload; else this tab's ended run (you took its result back).
+  const mine = Object.values(st.runs).findLast((r) => r.sid === c.sid && r.card === card)
+  const saved = mine && mine.code == null ? undefined : savedRun(c.sid, c.within?.key ?? card, command)
+  const run: { code?: number; tail?: string } | undefined = saved && (!saved.sent || !mine) ? saved : mine
   // One run at a time: off while it starts and runs, and after it succeeds; a failure offers it again.
   const [starting, setStarting] = useState(false)
   const failed = run?.code != null && run.code !== 0
+  // In no item, its result waits here to go with your next message.
+  const queued = !c.within && draftsOf(c.sid).some((d) => d.kind === 'done' && d.key === card)
   const off = starting || (!!run && !failed)
   const start = () => {
     setStarting(true)
     api<{ token: string }>(`/api/sessions/${c.sid}/run`, 'POST', { command }).then(({ token }) => {
-      state.runs[token] = { sid: c.sid, card, command, ...(c.within ? { item: { key: c.within.key, label: c.within.label } } : {}) }
+      state.runs[token] = { sid: c.sid, card, command, title, at: Date.now(), ...(c.within ? { item: { key: c.within.key, label: c.within.label } } : {}) }
+      keepRuns()
       changed()
     }).finally(() => setStarting(false))
   }
@@ -835,6 +842,7 @@ function RunCard({ c, card, block, title, command, ready }: { c: Ctx; card: stri
           {done && <span className="muted">{done}</span>}
           {run && !done && (run.code == null ? <span className="muted">Running in Terminal…</span>
             : <span className={run.code === 0 ? 'run-ok' : 'run-bad'}>{run.code === 0 ? <CheckIcon size={12} /> : <XIcon size={12} />} Exit code {run.code}</span>)}
+          {queued && !done && <span className="muted">Goes with your next message <button className="link" onClick={() => undismissItem(c.sid, card)}>Undo</button></span>}
         </div>
       )}
       {run?.tail && <details className="run-out" onMouseUp={(e) => e.stopPropagation()}><summary>Output</summary><pre>{run.tail}</pre></details>}

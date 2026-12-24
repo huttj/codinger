@@ -587,7 +587,8 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
   const verdicts = drafts.filter((d) => d.kind === 'verdict').length
   const answers = drafts.filter((d) => d.kind === 'answer').length
   const dismissed = drafts.filter((d) => d.kind === 'dismiss').length
-  const done = drafts.filter((d) => d.kind === 'done').length
+  const done = drafts.filter((d) => d.kind === 'done' && d.code == null).length
+  const results = drafts.filter((d) => d.kind === 'done' && d.code != null).length
   const boardReplies = drafts.filter((d) => d.kind === 'board').length
   const [sending, setSending] = useState(false)
   const busy = m.status === 'working' || m.status === 'permission'
@@ -664,7 +665,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
   return (
     <div className="composer">
       <RunningTasks sid={m.id} bg={m.background} />
-      {(!!m.mail?.length || notes > 0 || verdicts > 0 || reactions > 0 || answers > 0 || dismissed > 0 || done > 0 || boardReplies > 0 || open.length > 0) && (
+      {(!!m.mail?.length || notes > 0 || verdicts > 0 || reactions > 0 || answers > 0 || dismissed > 0 || done > 0 || results > 0 || boardReplies > 0 || open.length > 0) && (
         <div className="queue">
           <Mailbox m={m} />
           {verdicts > 0 && <span className="chip static">{verdicts} {verdicts === 1 ? 'verdict' : 'verdicts'}</span>}
@@ -672,6 +673,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
           {reactions > 0 && <span className="chip static">{reactions} {reactions === 1 ? 'reaction' : 'reactions'}</span>}
           {answers > 0 && <span className="chip static">{answers} {answers === 1 ? 'answer' : 'answers'}</span>}
           {done > 0 && <span className="chip static">{done} done</span>}
+          {results > 0 && <span className="chip static">{results} run {results === 1 ? 'result' : 'results'}</span>}
           {boardReplies > 0 && <button className="chip" onClick={() => { setPanel(m.id, { tab: 'board' }); changed() }}>{boardReplies} board {boardReplies === 1 ? 'reply' : 'replies'}</button>}
           {dismissed > 0 && <DismissedChip sid={m.id} />}
           {open.length > 0 && <button className={`chip open-chip${warned ? ' warn' : ''}`} onClick={() => revealItem(open[0].key)}>{open.length} open</button>}

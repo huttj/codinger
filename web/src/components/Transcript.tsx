@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { AgentActivity, Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
 import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, select, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here } from '../store.ts'
-import { HoldCard, HoldDone, ReadDone, RemoteHold, heldIdOf } from './HoldCard.tsx'
+import { HoldCard, HoldDone, ReadDone, RemoteHold, StartCard, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
 import { holdKeyboard, kTokens, renderInline, renderMd, renderText } from '../util.ts'
@@ -651,6 +651,9 @@ function BlockView({ sid, b, msg, f, synthetic }: { sid: string; b: Block; msg: 
   // What an agent shows you (an image, a video, a file): in view, under its line.
   if (b.name === SHOW_FILE && !perm) return <MediaLine sid={sid} b={b} result={f.results.get(b.id)} />
   // A message that waited for your OK: a block, with Send and Do not send, then what became of it.
+  // A new session that is not a child (start_session) that waited for your OK: the same kind of block.
+  const start = b.name === START_SESSION && !state.share ? heldIdOf(f.results.get(b.id)?.text) : undefined
+  if (start) return <StartLine sid={sid} id={start} b={b} result={f.results.get(b.id)} />
   const held = (b.name === 'mcp__codinger__send_message' || b.name === READ_SESSION) && !state.share ? heldIdOf(f.results.get(b.id)?.text) : undefined
   if (held) return <HeldLine sid={sid} id={held} b={b} result={f.results.get(b.id)} />
   if ((b.name === 'Agent' || b.name === 'Task') && !perm && !state.share) return <AgentTool sid={sid} msg={msg} b={b} result={f.results.get(b.id)} f={f} />
@@ -881,7 +884,7 @@ export function PartHead({ p, sid }: { p: Part; sid?: string }) {
     {p.kind === 'dismiss' && <div className="sent-dismiss"><XIcon size={11} /> {p.items.map((i) => i.label).join(' · ')}</div>}
     {p.kind === 'pending' && <div className="sent-dismiss"><DashIcon size={11} /> Left open: {p.items.map((i) => i.label).join(' · ')}</div>}
     {p.kind === 'review' && <SentReview p={p} sid={sid} />}
-    {p.kind === 'done' && p.items.some((i) => !i.text?.trim()) && <div className="sent-dismiss sent-done"><CheckIcon size={11} /> {p.items.filter((i) => !i.text?.trim()).map((i) => i.label).join(' · ')}</div>}
+    {p.kind === 'done' && p.items.some((i) => !i.text?.trim()) && <div className="sent-dismiss sent-done">{p.items.some((i) => i.code) ? <XIcon size={11} /> : <CheckIcon size={11} />} {p.items.filter((i) => !i.text?.trim()).map((i) => i.code != null ? `${i.label} (exit code ${i.code})` : i.label).join(' · ')}</div>}
     {/* An item with a problem: its label, then the problem as markdown. */}
     {p.kind === 'done' && p.items.filter((i) => i.text?.trim()).map((i, k) => <div key={k}>
       <div className="sent-dismiss sent-done"><CheckIcon size={11} /> {i.label}</div>
@@ -997,8 +1000,9 @@ function ToolCall({ b, result, resolution }: { b: Extract<Block, { type: 'tool_u
 
 // The agent's messages to other sessions, and the sessions it started, in Codinger's colour.
 const READ_SESSION = 'mcp__codinger__read_session'
+const START_SESSION = 'mcp__codinger__start_session'
 const MAIL_TOOL: Record<string, string> = {
-  mcp__codinger__send_message: 'Message', mcp__codinger__reply: 'Reply', mcp__codinger__spawn_session: 'New session', mcp__codinger__stop_session: 'Stop', mcp__codinger__edit_queue: 'Queue',
+  mcp__codinger__send_message: 'Message', mcp__codinger__reply: 'Reply', mcp__codinger__spawn_session: 'New session', mcp__codinger__start_session: 'New session', mcp__codinger__stop_session: 'Stop', mcp__codinger__edit_queue: 'Queue',
 }
 // What an edit_queue call did, by its action.
 const QUEUE_ACTION: Record<string, string> = { list: 'Messages waiting for', remove: 'Took back a message to', flush: 'Took back all messages to', replace: 'Changed a message to', send_now: 'Sent into the turn of' }
@@ -1009,7 +1013,7 @@ function MailTool({ b, result }: { b: Extract<Block, { type: 'tool_use' }>; resu
   const i = b.input ?? {}
   // A reply goes to whoever sent the message it answers.
   const to = i.to ?? i.id ?? (b.name === 'mcp__codinger__reply' ? replyTarget(events, String(i.message_id ?? '')) : undefined)
-  const spawned = result?.text.match(/^Started `([^`]+)`/)?.[1]
+  const spawned = result?.text.match(/^(?:Started|The user started your session) `([^`]+)`/)?.[1]
   const target = sessions.find((s) => s.id === here(String(spawned ?? to)))
   const name = target?.title ?? i.title ?? to ?? ''
   const text = String(i.message ?? i.prompt ?? '')
@@ -1018,7 +1022,7 @@ function MailTool({ b, result }: { b: Extract<Block, { type: 'tool_use' }>; resu
       <button className="tool-line" onClick={() => setOpen(!open)}>
         <span className="tool-icon"><MailIcon size={13} /></span>
         <span className="tool-name">{i.interrupt === true ? 'Interrupt' : MAIL_TOOL[b.name]}</span>
-        <span className="tool-sum">{b.name === 'mcp__codinger__stop_session' ? `Stopped ${name}` : b.name === 'mcp__codinger__edit_queue' ? `${QUEUE_ACTION[String(i.action)] ?? 'Queue of'} ${name}${text ? `: ${text.split('\n')[0]}` : ''}` : `${b.name === 'mcp__codinger__spawn_session' ? '' : 'To '}${name}${text ? `: ${text.split('\n')[0]}` : ''}`}</span>
+        <span className="tool-sum">{b.name === 'mcp__codinger__stop_session' ? `Stopped ${name}` : b.name === 'mcp__codinger__edit_queue' ? `${QUEUE_ACTION[String(i.action)] ?? 'Queue of'} ${name}${text ? `: ${text.split('\n')[0]}` : ''}` : `${b.name === 'mcp__codinger__spawn_session' || b.name === START_SESSION ? '' : 'To '}${name}${text ? `: ${text.split('\n')[0]}` : ''}`}</span>
         {target && <span className="tool-perm" role="button" title="Show that session" onClick={(ev) => { ev.stopPropagation(); select(target.id) }}><OpenIcon size={12} /></span>}
       </button>
       {open && (
@@ -1044,6 +1048,14 @@ function HeldLine({ sid, id, b, result }: { sid: string; id: string; b: Extract<
   if (sent != null && b.name === READ_SESSION) return <ReadDone to={String(b.input?.id ?? '')} turns={Number(b.input?.turns) || 1} maxChars={Math.min(Number(b.input?.max_chars) || 3000, 20000)} allowed={sent} />
   if (sent != null) return <HoldDone to={String(b.input?.to ?? '')} text={String(b.input?.message ?? '')} sent={sent} />
   return <MailTool b={b} result={result} />
+}
+
+// A start_session call that waited for your OK: the block, before and after your answer.
+// Without the request (an older log), the plain line.
+function StartLine({ sid, id, b, result }: { sid: string; id: string; b: Extract<Block, { type: 'tool_use' }>; result?: Extract<Event, { t: 'tool_result' }> }) {
+  const { sessions } = useStore()
+  const a = sessions.find((s) => s.id === sid)?.starts?.find((x) => x.id === id)
+  return a ? <StartCard sid={sid} a={a} /> : <MailTool b={b} result={result} />
 }
 
 // The sender of a message a session got, by the message's id (ids are unique across sessions).

@@ -124,6 +124,9 @@ export type SessionMeta = {
   // sendAnswers: what became of this session's messages that waited for your OK, by mail id:
   // true when it went (your yes, or the receiver's cache got warm again), false after your no.
   sendAnswers?: Record<string, boolean>
+  // starts: the sessions it asked to start that are not its children (start_session): each
+  // waits for your Start or Do not start, then keeps what became of it (the latest 50 answered).
+  starts?: StartAsk[]
   // channels: sessions on your other machines ("<machine>~<id>") that may write to it whatever this
   // machine shares with theirs: the ones it wrote to (server/remotemail.ts). The latest 50.
   // outbox: its messages to sessions on other machines that wait for your OK, here, before they go.
@@ -168,6 +171,16 @@ export type OutMail = { id: string; ts: number; to: string; toTitle?: string; te
 // (server/mailfiles.ts). Until the message goes in, the copy waits in the data folder of the
 // machine where the message waits.
 export type MailFile = { name: string; path: string; size: number }
+
+// A session that another session asks to start with start_session: not its child, at the top
+// level of its workspace. It waits for your yes or no. started: the id of the session your yes
+// started ("<machine>~<id>" on another machine); dropped: your no.
+export type StartAsk = {
+  id: string; ts: number; title: string; prompt: string; cwd: string; provider: string
+  model?: string | null; effort?: string | null; started?: string; dropped?: boolean
+  browser?: boolean     // it starts with Claude in Chrome on (--chrome)
+  machine?: string      // it starts on this other one of your machines, and cwd is a directory there
+}
 
 // Autopilot (server/autopilot.ts): after each turn Codinger tells Claude to go on, until the
 // budget is spent or Claude stops. unit: dollars at API prices, or a share (0–1) of the 5-hour
@@ -230,7 +243,7 @@ export type Part = Stamps & (
   | { kind: 'pending'; text: string; items: { key: string; label: string }[]; images?: ImageRef[] }
   // Items the user marked done; `text` on one is a problem they hit doing it.
   // result: how a command the item asked for went.
-  | { kind: 'done'; text: string; items: (ItemRef & { text?: string; result?: string })[]; images?: ImageRef[] }
+  | { kind: 'done'; text: string; items: (ItemRef & { text?: string; result?: string; code?: number })[]; images?: ImageRef[] }
   // Verdicts on the agent's changes and comments on their lines (shared/review.ts).
   | { kind: 'review'; text: string; files: FileVerdict[]; comments: LineComment[]; images?: ImageRef[] }
   // A message from another session (see Mail); relation: what the sender is to this session.

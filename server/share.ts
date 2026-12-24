@@ -15,7 +15,7 @@ import { IMAGES, MEDIA } from './store.ts'
 import { hubAuth, remoteStatus } from './remote.ts'
 import { hubName } from '../shared/hub.ts'
 
-const MAIL = new Set(['mcp__codinger__send_message', 'mcp__codinger__reply', 'mcp__codinger__spawn_session', 'mcp__codinger__stop_session'])
+const MAIL = new Set(['mcp__codinger__send_message', 'mcp__codinger__reply', 'mcp__codinger__spawn_session', 'mcp__codinger__start_session', 'mcp__codinger__stop_session'])
 const SHOW_FILE = 'mcp__codinger__show_file'
 const START_TASK = 'mcp__codinger__start_task'
 
