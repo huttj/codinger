@@ -78,7 +78,7 @@ async function answer(e: { request: Request; clientId: string; resultingClientId
     if (x instanceof TunnelError && x.why === 'off' || await plainAllowed(e.clientId, machine)) return await fetch(e.request)
     return new Response(`No encrypted connection to ${machine}: ${(x as Error).message}`, { status: 502, headers: { 'content-type': 'text/plain; charset=utf-8' } })
   }
-  const r = sandboxed(await throughTunnel(t, e.request, path))
+  const r = sandboxed(await throughTunnel(async () => t.closed ? await tunnelTo(machine, pin) : t, e.request, path))
   if (lasting && r.status === 200) void cachePut(e.request, r.clone()).catch(() => {})
   return r
 }

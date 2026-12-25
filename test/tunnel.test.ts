@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import zlib from 'node:zlib'
 import { Readable } from 'node:stream'
 import { newKeyPair, type KeyPair } from '../shared/noise.ts'
-import { pairGuest, pairHost, toB64, Tunnel, type Handlers, type Pairing, type Pipe, type Res } from '../shared/tunnel.ts'
+import { fetchAgain, pairGuest, pairHost, toB64, Tunnel, type Handlers, type Pairing, type Pipe, type Res } from '../shared/tunnel.ts'
 
 type Wire = { a: Pipe; b: Pipe; first: Promise<string>; log: string[] }
 // change: the hub. It can return other text, or null to drop a frame.
@@ -124,4 +124,24 @@ test('pairing: a connection that closes is a no', async () => {
   w.a.close()
   assert.equal((await g.done).ok, false)
   assert.equal((await h.done).ok, false)
+})
+
+// A restart of the machine, or a deploy of the hub, closes the connection: here, while the machine works on the answer.
+test('a read whose connection closed goes again on a new one, once; a write does not', async () => {
+  const slow = async (close: boolean) => {
+    const w = wire(), { tunnel } = await open(w)
+    const plain = tunnel.fetch.bind(tunnel)
+    tunnel.fetch = (p, i) => { const r = plain(p, i); if (close) setImmediate(() => w.a.close()); return r }
+    return tunnel
+  }
+  const from = (closes: boolean[]) => { let n = 0; return { open: () => slow(closes[n++]), get n() { return n } } }
+  const ok = from([true, false]), r = await fetchAgain(ok.open, '/big', {}, [1, 1])
+  assert.ok(BIG.equals(Buffer.from(await r!.arrayBuffer())))
+  assert.equal(ok.n, 2)
+  const twice = from([true, true, false])
+  await assert.rejects(fetchAgain(twice.open, '/a', {}, [1, 1, 1]), /broke off/)
+  assert.equal(twice.n, 2)
+  const post = from([true, false])
+  await assert.rejects(fetchAgain(post.open, '/up', { method: 'POST', body: 'x' }, [1, 1]), /broke off/)
+  assert.equal(post.n, 1)
 })

@@ -17,5 +17,9 @@ export const APP_PATH = '/api/app/'
 // In place of an app's id there: the machine's artifacts, for another machine's own page (server/apps.ts,
 // doorTo). It is no APP_ID, so no app's host on the hub can name it.
 export const ARTIFACTS_DOOR = '_artifacts'
+// An error of Codinger's own on an app's address. An app may parse each answer as JSON with no look at the
+// status: plain text makes that fail, and the start of the text, which the browser's message quotes, says
+// who wrote it. As JSON it would pass for the app's own data.
+export const appError = (message: string) => ({ headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-codinger-error': '1' }, body: `Codinger: ${message}` })
 // The id in a host name, "app-<id>.…".
 export const appOfHost = (host: string) => /^app-([a-z0-9]{12})\./.exec(host)?.[1]

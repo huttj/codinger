@@ -62,7 +62,7 @@ import { CLAUDE, authState, cancelLogin, childEnv, initAuth, needed as authNeede
 import { deviceType, findDevice } from './device.ts'
 import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote, APP_HEADER, appsChanged, farFetch, KEY_HEADER, onApps, TUNNEL_HEADER } from './remote.ts'
 import { e2eLevel, e2ePeers, e2eState, e2eSync, goPlain, grant, guestAnswer, guestCancel, guestStart, hostAnswer, hostOpen, keepSub, removeDevice, setLevel } from './e2e.ts'
-import { answerApp, AppError, appOf, appRequest, appTool, closeAll, doorTo, openApps, startApps } from './apps.ts'
+import { answerApp, AppError, appFail, appOf, appRequest, appTool, closeAll, doorTo, openApps, startApps } from './apps.ts'
 import { APP_ID, APP_PATH, ARTIFACTS_DOOR } from '../shared/apps.ts'
 import { answerE2e, e2eNote, e2eTool, startE2eTool } from './e2etool.ts'
 import { accessNote, artifactAllowed, artifactsFor, checkApi, Denied, filterMsg, filterTasks, levelIn, mustSeal, seals, sharingDeps, whoIs, type Who } from './sharing.ts'
@@ -2248,7 +2248,8 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     const status = e instanceof HttpError || e instanceof Denied || e instanceof AppError ? e.status : 500
     if (status === 500) console.error(e)
-    if (!res.headersSent) send(res, status, { error: e instanceof Error ? e.message : String(e) })
+    const message = e instanceof Error ? e.message : String(e)
+    if (!res.headersSent) { if (req.url?.startsWith(APP_PATH)) appFail(res, status, message); else send(res, status, { error: message }) }
   }
 })
 

@@ -15,7 +15,7 @@ import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import http from 'node:http'
 import { Readable } from 'node:stream'
-import { APP_ID, type LocalApp } from '../shared/apps.ts'
+import { APP_ID, appError, type LocalApp } from '../shared/apps.ts'
 import { REQ_HEADERS, RES_HEADERS } from '../shared/remote.ts'
 import type { SessionMeta } from '../shared/types.ts'
 import type { Tool } from './mcp.ts'
@@ -63,6 +63,11 @@ const programNow = (port: number) => {
 
 // ---- a request to an app -----------------------------------------------------------------------
 
+// Codinger's own answer in place of the app's.
+export function appFail(res: http.ServerResponse, status: number, message: string) {
+  const e = appError(message)
+  res.writeHead(status, { ...e.headers, 'content-security-policy': framedBy(undefined, ctx.frames()) }).end(e.body)
+}
 export class AppError extends Error { status: number; constructor(status: number, m: string) { super(m); this.status = status } }
 
 // Only these pages may hold the answer in a frame. The app's other rules stay.
@@ -92,7 +97,7 @@ export async function appRequest(id: string, path: string, req: http.IncomingMes
   // "localhost": some apps listen on 127.0.0.1, some on ::1 only.
   const r = http.request({ host: 'localhost', port: app.port, method, path: path.startsWith('/') ? path : `/${path}`, headers, ...BOTH }, (a) => {
     const out: Record<string, string> = {}
-    for (const h of RES_HEADERS) if (a.headers[h]) out[h] = String(a.headers[h])
+    for (const h of RES_HEADERS) if (a.headers[h] && h !== 'x-codinger-error') out[h] = String(a.headers[h])
     if (a.headers['content-length']) out['content-length'] = String(a.headers['content-length'])
     const to = a.headers.location
     if (to) out.location = to.replace(new RegExp(`^http://(localhost|127\\.0\\.0\\.1|\\[::1\\]):${app.port}(?=/|$)`), '') || '/'
@@ -101,7 +106,7 @@ export async function appRequest(id: string, path: string, req: http.IncomingMes
     a.pipe(res)
     a.on('error', () => res.destroy())
   })
-  r.on('error', () => { if (res.headersSent) res.destroy(); else res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': framedBy(undefined, ctx.frames()) }).end(`${app.name} does not answer on port ${app.port}. Is it running?`) })
+  r.on('error', () => { if (res.headersSent) res.destroy(); else appFail(res, 502, `${app.name} does not answer on port ${app.port}. Is it running?`) })
   res.on('close', () => r.destroy())
   req.pipe(r)
 }
@@ -112,7 +117,7 @@ export async function appRequest(id: string, path: string, req: http.IncomingMes
 // gets a port of its own on 127.0.0.1, which keeps it apart from the others and from Codinger.
 
 const doors = new Map<string, Promise<number>>()
-export type Fetcher = (path: string, init: { method: string; headers: Record<string, string>; body: Uint8Array | null }) => Promise<Response>
+export type Fetcher = (path: string, init: { method: string; headers: Record<string, string>; body: Uint8Array | null; signal: AbortSignal }) => Promise<Response>
 // far: gets it from another machine; none: an app of this one.
 export function doorTo(key: string, id: string, far?: Fetcher): Promise<number> {
   const have = doors.get(key)
@@ -126,16 +131,17 @@ export function doorTo(key: string, id: string, far?: Fetcher): Promise<number> 
       if ((site && site !== 'same-origin' && site !== 'none' && req.headers['sec-fetch-mode'] !== 'navigate') || (req.headers.origin && req.headers.origin !== own)) return void res.writeHead(403).end()
       try {
         if (!far) return await appRequest(id, req.url ?? '/', req, res)
-        const body: Buffer[] = []
+        const body: Buffer[] = [], gone = new AbortController()
+        res.on('close', () => gone.abort())
         for await (const c of req) body.push(c as Buffer)
-        const r = await far(req.url ?? '/', { method: req.method ?? 'GET', headers: Object.fromEntries(PASS.flatMap((h) => req.headers[h] ? [[h, String(req.headers[h])]] : [])), body: body.length ? new Uint8Array(Buffer.concat(body)) : null })
+        const r = await far(req.url ?? '/', { method: req.method ?? 'GET', headers: Object.fromEntries(PASS.flatMap((h) => req.headers[h] ? [[h, String(req.headers[h])]] : [])), body: body.length ? new Uint8Array(Buffer.concat(body)) : null, signal: gone.signal })
         const out: Record<string, string> = {}
         for (const h of [...RES_HEADERS, 'location']) { const v = r.headers.get(h); if (v) out[h] = v }
         out['content-security-policy'] = framedBy(out['content-security-policy'], ctx.frames())
         res.writeHead(r.status, out)
         if (r.body) Readable.fromWeb(r.body as import('node:stream/web').ReadableStream).on('error', () => res.destroy()).pipe(res)
         else res.end()
-      } catch (e) { if (!res.headersSent) res.writeHead(e instanceof AppError ? e.status : 502, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': framedBy(undefined, ctx.frames()) }).end((e as Error).message) }
+      } catch (e) { if (!res.headersSent) appFail(res, e instanceof AppError ? e.status : 502, far ? `no answer from ${key.split('~')[0]}: ${(e as Error).message}` : (e as Error).message) }
     })
     s.on('error', no)
     s.listen(0, '127.0.0.1', () => { port = (s.address() as { port: number }).port; ok(port) })

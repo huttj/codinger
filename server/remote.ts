@@ -32,12 +32,12 @@ import { FROM_HEADER, machineName, PART_BYTES, PARTS_AHEAD, PING, PONG, REQ_HEAD
 import { cleanSharing, DEFAULT_SHARING, type Sharing } from '../shared/sharing.ts'
 import { DEFAULT_HUB, hubName } from '../shared/hub.ts'
 import type { RemoteStatus } from '../shared/types.ts'
-import { APP_PATH } from '../shared/apps.ts'
+import { APP_PATH, appError } from '../shared/apps.ts'
 import { DATA } from './store.ts'
 import { iconOf } from './icons.ts'
 import { dropSubs, e2eIncoming, e2eLevel, e2ePeer, gzip, keepSub, packs, pushSubs, startE2e } from './e2e.ts'
 import { encrypt, endpointId, type PushNote } from '../shared/webpush.ts'
-import { TUNNEL_PATH, TunnelError, type Handlers, type Pipe, type Req, type Res, type Sock } from '../shared/tunnel.ts'
+import { fetchAgain, TUNNEL_PATH, TunnelError, type Handlers, type Pipe, type Req, type Res, type Sock } from '../shared/tunnel.ts'
 import { accessFor } from '../shared/sharing.ts'
 import { readSafe, writeSafe } from './safefile.ts'
 
@@ -275,10 +275,10 @@ let apps: () => string[] = () => [], told = ''
 export const onApps = (f: () => string[]) => { apps = f }
 export function appsChanged() { const ids = apps(), s = ids.join(); if (s !== told) { told = s; sendHub({ t: 'apps', ids }) } }
 // A request to another machine, for this machine's own page: encrypted when it can be.
-export async function farFetch(target: string, init: { method: string; headers: Record<string, string>; body: Uint8Array | null }): Promise<Response> {
-  const r = await throughTunnel(target, init)
-  if (r instanceof Error) throw r
-  return r ?? await fetch(hubUrl() + target, { method: init.method, headers: { ...init.headers, authorization: `Bearer ${saved.token}` }, body: init.body as Uint8Array<ArrayBuffer> | null, redirect: 'manual' })
+export async function farFetch(target: string, init: { method: string; headers: Record<string, string>; body: Uint8Array | null; signal?: AbortSignal }): Promise<Response> {
+  const [, name, rest] = /^\/m\/([^/?]+)(\/.*)$/.exec(target)!
+  const r = await fetchAgain(() => e2ePeer(name), rest, init)
+  return r ?? await fetch(hubUrl() + target, { method: init.method, headers: { ...init.headers, authorization: `Bearer ${saved.token}` }, body: init.body as Uint8Array<ArrayBuffer> | null, redirect: 'manual', signal: init.signal })
 }
 
 function disconnect() {
@@ -362,7 +362,7 @@ function tunnelHandlers(from: Caller, only: string | undefined, key: string): Ha
         if (!gz && res.headers['content-length']) headers['content-length'] = String(res.headers['content-length'])
         ok({ status, headers, gz, body: gz ? res.on('error', () => {}).pipe(gzip()) : res })
       })
-      r.on('error', (e) => q.signal.aborted ? no(e) : ok({ status: 502, headers: { 'content-type': 'application/json' }, body: Readable.from([Buffer.from(JSON.stringify({ error: e.message }))]) }))
+      r.on('error', (e) => q.signal.aborted ? no(e) : app || q.path.startsWith(APP_PATH) ? ok({ status: 502, headers: appError('').headers, body: Readable.from([Buffer.from(appError(e.message).body)]) }) : ok({ status: 502, headers: { 'content-type': 'application/json' }, body: Readable.from([Buffer.from(JSON.stringify({ error: e.message }))]) }))
       if (q.body) Readable.from(q.body).on('error', () => r.destroy()).pipe(r)
       else r.end()
     }),

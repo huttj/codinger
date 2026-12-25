@@ -1,7 +1,7 @@
 // The service worker of the artifacts host, for one machine (/m/<machine>/), or of a local app's own
 // host (app-<id>.…): it gets the artifacts, or the app, through an encrypted connection, with the key that frame.ts made. That key can do nothing else.
 
-import { appOfHost } from '../../../shared/apps.ts'
+import { appError, appOfHost } from '../../../shared/apps.ts'
 import { fromB64, Tunnel, TunnelError, TUNNEL_PATH } from '../../../shared/tunnel.ts'
 import { dialTo, keep, kept, openKey, type FrameKey } from '../e2ekeep.ts'
 import { throughTunnel, type Sw } from './through.ts'
@@ -26,7 +26,7 @@ async function tunnel(): Promise<Tunnel> {
 }
 
 async function answer(r: Request, path: string): Promise<Response> {
-  try { return await throughTunnel(await tunnel(), r, path) } catch (x) {
+  try { return await throughTunnel(tunnel, r, path) } catch (x) {
     const why = x instanceof TunnelError ? x.why : 'failed'
     // The machine said it, inside the encrypted connection.
     if (why === 'off') return await fetch(r)
@@ -35,7 +35,8 @@ async function answer(r: Request, path: string): Promise<Response> {
       await keep(machine, null)
       return Response.redirect(`${base}/_codinger/start#${path}`)
     }
-    return new Response(`No encrypted connection to ${machine}: ${(x as Error).message}`, { status: 502, headers: { 'content-type': 'text/plain; charset=utf-8' } })
+    const e = appError(`no answer through the encrypted connection: ${(x as Error).message}`)
+    return new Response(e.body, { status: 502, headers: e.headers })
   }
 }
 

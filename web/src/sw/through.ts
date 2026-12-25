@@ -1,7 +1,7 @@
 // What the two service workers share: the types of a worker that they use (the page's TypeScript setup
 // has the DOM's types only), and one request of the browser through an encrypted connection.
 
-import type { Tunnel } from '../../../shared/tunnel.ts'
+import { fetchAgain, type Tunnel } from '../../../shared/tunnel.ts'
 
 type Wait = { waitUntil(p: Promise<unknown> | void): void }
 type Client = { id: string; url: string; postMessage(m: unknown, t?: Transferable[]): void; focus?(): Promise<unknown> }
@@ -17,7 +17,8 @@ export type Sw = {
   clients: { claim(): Promise<void>; get(id: string): Promise<Client | undefined>; matchAll(o: object): Promise<Client[]>; openWindow(u: string): Promise<unknown> }
 }
 
-export async function throughTunnel(t: Tunnel, r: Request, path: string): Promise<Response> {
+// open: gives the connection, a new one when the last one closed.
+export async function throughTunnel(open: () => Promise<Tunnel>, r: Request, path: string): Promise<Response> {
   const body = r.method === 'GET' || r.method === 'HEAD' ? null : await r.arrayBuffer()
-  return await t.fetch(path, { method: r.method, headers: Object.fromEntries(r.headers), body, signal: r.signal })
+  return (await fetchAgain(open, path, { method: r.method, headers: Object.fromEntries(r.headers), body, signal: r.signal }))!
 }

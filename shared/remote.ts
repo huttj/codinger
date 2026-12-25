@@ -39,8 +39,9 @@ export const PARTS_AHEAD = 4
 
 // Request headers that go through to the machine, and response headers that come back.
 export const REQ_HEADERS = ['content-type', 'accept', 'if-none-match', 'range']
+// x-codinger-error: Codinger wrote this answer, not the local app that was asked (server/apps.ts, appFail).
 // The sandbox of a page an agent shows (server/index.ts: /api/media, /file) must come through too.
-export const RES_HEADERS = ['content-type', 'cache-control', 'etag', 'content-disposition', 'content-range', 'accept-ranges', 'last-modified', 'content-security-policy', 'x-content-type-options']
+export const RES_HEADERS = ['content-type', 'cache-control', 'etag', 'content-disposition', 'content-range', 'accept-ranges', 'last-modified', 'content-security-policy', 'x-content-type-options', 'x-codinger-error']
 
 // A machine you connected, as web.codinger.app/_remote/machines lists it.
 // name: it goes in /m/<name>/; label: the name the sidebar shows, if you gave one.

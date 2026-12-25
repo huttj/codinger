@@ -18,7 +18,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { EmailMessage } from 'cloudflare:email'
 import { PING, PONG, REQ_HEADERS, RES_HEADERS, type Caller, type HubMsg, type MachineMsg, type RemoteMachine } from '../../shared/remote.ts'
 import { TUNNEL_PATH } from '../../shared/e2e.ts'
-import { APP_ID, APP_PATH, appOfHost } from '../../shared/apps.ts'
+import { APP_ID, APP_PATH, appError, appOfHost } from '../../shared/apps.ts'
 import { mediaKind, mediaType } from '../../shared/media.ts'
 import { newVapid, sendPush, type Subscription, type Vapid } from './push.ts'
 import { endpointId } from '../../shared/webpush.ts'
@@ -502,8 +502,8 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
       return json({ error: 'Not signed in' }, 401)
     }
     const machine = this.socket(name)
-    if (!machine) return json({ error: `${name} is not connected` }, 502)
     const path = '/' + rest.join('/') + url.search
+    if (!machine) return failed(path, `${name} is not connected`, 502)
     const from: Caller = m ? { kind: 'machine', id: await machineId(m), name: m.name } : { kind: 'web', email: s!.email }
     if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') return this.channel(req, name, path, machine, from)
     return this.request(req, name, path, machine, from)
@@ -521,7 +521,7 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
       this.pending.set(id, (m) => { clearTimeout(timer); resolve(m) })
       send(machine, { t: 'req', id, method: req.method, path, headers, from, ...(body ? { body } : {}), ...(art ? { art } : {}), ...(app ? { app } : {}) })
     })
-    if (!res) return json({ error: 'The machine did not answer in time' }, 504)
+    if (!res) return failed(path, `${name} did not answer in time`, 504)
     const out = new Headers()
     for (const h of art || app || path.startsWith(APP_PATH) ? [...RES_HEADERS, 'location'] : RES_HEADERS) if (res.headers[h]) out.set(h, res.headers[h])
     if (res.more) return new Response(this.stream(id, name, machine), { status: res.status, headers: out })
@@ -773,6 +773,12 @@ async function listAll(bucket: R2Bucket, prefix: string): Promise<string[]> {
 
 // ---- helpers -----------------------------------------------------------------
 
+// An error in place of a machine's answer; on a local app's path, one that the app cannot take for its own data.
+const failed = (path: string, error: string, status: number) => {
+  if (!path.startsWith(APP_PATH)) return json({ error }, status)
+  const e = appError(error)
+  return new Response(e.body, { status, headers: e.headers })
+}
 type Stream = { machine: string; writer: WritableStreamDefaultWriter<Uint8Array>; idle: ReturnType<typeof setTimeout> | null }
 
 const send = (ws: WebSocket, m: HubMsg) => { try { ws.send(JSON.stringify(m)) } catch { /* gone */ } }

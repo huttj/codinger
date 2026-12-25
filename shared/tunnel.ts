@@ -323,6 +323,33 @@ export class Tunnel {
   }
 }
 
+// One request, through a connection that can break before the answer starts: the machine restarts to
+// update itself, or a deploy of the hub closes every connection. A read then goes again, once, when the
+// machine is back; any other request does not, as the machine may have done it already. A break after
+// the answer started is an error for the reader. Null when open gives no connection.
+const AGAIN_MS = [1000, 2000, 4000, 8000, 8000]   // a restart takes some seconds, and longer when it builds the page
+const FIRST_TRIES = 3   // of these waits, when the machine was away from the start: it can be off
+export async function fetchAgain(open: () => Promise<Tunnel | null>, path: string, init: NonNullable<Parameters<Tunnel['fetch']>[1]>, waits = AGAIN_MS): Promise<Response | null> {
+  const read = ['GET', 'HEAD'].includes((init.method ?? 'GET').toUpperCase())
+  const left = [...waits]
+  let sent = 0
+  for (;;) {
+    let t: Tunnel | null = null
+    try {
+      t = await open()
+      if (!t) return null
+      sent++
+      return await t.fetch(path, init)
+    } catch (e) {
+      const broke = e instanceof TunnelError && (t ? e.why === 'failed' || e.why === 'offline' : e.why === 'offline')
+      if (!broke || !read || sent > 1 || !left.length || (!sent && waits.length - left.length >= FIRST_TRIES) || init.signal?.aborted) throw e
+      const ms = left.shift()!
+      await new Promise((r) => setTimeout(r, ms))
+      init.signal?.throwIfAborted()
+    }
+  }
+}
+
 async function* pieces(b: Uint8Array | ArrayBuffer | Blob | string): AsyncGenerator<Uint8Array> {
   if (typeof b === 'string') yield enc.encode(b)
   else if (b instanceof Blob) for (let i = 0; i < b.size; i += WINDOW) yield new Uint8Array(await b.slice(i, i + WINDOW).arrayBuffer())
