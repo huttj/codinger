@@ -2,7 +2,7 @@
 // web.codinger.app for the maintainer. To deploy a hub of your own: README.md here.
 //
 // - The Codinger UI itself (the built dist/, Workers static assets).
-// - Sign-in by an email link, to the addresses in ALLOWED_EMAILS only.
+// - Sign-in by an email link, to the addresses in OWNER_EMAILS or ALLOWED_EMAILS only.
 // - Connecting a machine: its Codinger asks for a code, you approve it here
 //   (signed in), and the machine gets a token.
 // - /m/<machine>/… goes through that machine's one outbound WebSocket
@@ -28,7 +28,9 @@ type Env = {
   EMAIL: SendEmail
   SHARES: R2Bucket
   ASSETS: Fetcher
-  ALLOWED_EMAILS: string   // comma-separated
+  // Who may sign in, comma-separated: the secret OWNER_EMAILS, else the variable ALLOWED_EMAILS (README.md).
+  OWNER_EMAILS?: string
+  ALLOWED_EMAILS?: string
   MAIL_FROM: string
 }
 
@@ -200,7 +202,7 @@ export class Hub extends DurableObject<Env> {
   // ---- sign-in -----------------------------------------------------------------
 
   private allowedEmail(email: string) {
-    return this.env.ALLOWED_EMAILS.split(',').map((s) => s.trim().toLowerCase()).includes(email)
+    return !!email && (this.env.OWNER_EMAILS || this.env.ALLOWED_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).includes(email)
   }
 
   // Ask for a link. The answer is the same for any address, so it tells nobody which ones are on the list.

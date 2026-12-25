@@ -13,8 +13,11 @@
   // Also at codinger-web.<account>.workers.dev, for networks where web.codinger.app does not resolve.
   "workers_dev": true,
   "preview_urls": false,
-  "vars": { "ALLOWED_EMAILS": "squashai@gmail.com,joshua@huttj.com", "MAIL_FROM": "login@codinger.app" },
-  "send_email": [{ "name": "EMAIL", "allowed_destination_addresses": ["squashai@gmail.com", "joshua@huttj.com"] }],
+  // Who may sign in is the secret OWNER_EMAILS (comma-separated), so it is not in this public file:
+  // npx wrangler secret put OWNER_EMAILS. For wrangler dev: OWNER_EMAILS="…" in remote/.dev.vars, which git ignores.
+  // The mail can go only to verified addresses of the account (Email Routing).
+  "vars": { "MAIL_FROM": "login@codinger.app" },
+  "send_email": [{ "name": "EMAIL" }],
   "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
   // Published transcripts (/s/<id>). Create it once: npx wrangler r2 bucket create codinger-shares
   "r2_buckets": [{ "binding": "SHARES", "bucket_name": "codinger-shares" }],
@@ -22,8 +25,8 @@
   "env": {
     "dev": {
       "routes": [],
-      "vars": { "ALLOWED_EMAILS": "squashai@gmail.com,joshua@huttj.com", "MAIL_FROM": "login@codinger.app" },
-      "send_email": [{ "name": "EMAIL", "allowed_destination_addresses": ["squashai@gmail.com", "joshua@huttj.com"] }],
+      "vars": { "MAIL_FROM": "login@codinger.app" },
+      "send_email": [{ "name": "EMAIL" }],
       "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
       "r2_buckets": [{ "binding": "SHARES", "bucket_name": "codinger-shares-dev" }]
     }

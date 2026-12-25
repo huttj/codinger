@@ -85,6 +85,9 @@ Git ignores `wrangler.local.jsonc`, so an update of Codinger does not change it.
 | `send_email[0].allowed_destination_addresses` | The same addresses as `ALLOWED_EMAILS` |
 | `r2_buckets[0].bucket_name` | The bucket from step 3 |
 
+To keep the addresses out of the config, leave `ALLOWED_EMAILS` and `allowed_destination_addresses` out,
+and set a secret after the first deploy: `npx wrangler secret put OWNER_EMAILS -c wrangler.local.jsonc`.
+
 The name `codinger-web` is the name of the Worker in your account. You can change it.
 
 ## 5. Build and deploy
