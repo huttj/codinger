@@ -5,7 +5,7 @@ agent keeps it up to date with a tool. The user reads all of it and answers all 
 go to a history ("Filed") that stays available.
 
 Source: the hand-built board of the lead session `dac02088`
-(`~/.codinger/artifacts/chloe-swarm-board/`) and Joshua's 10 notes on it.
+and the user's 10 notes on it.
 
 ## 1. The tab
 
@@ -15,7 +15,7 @@ Source: the hand-built board of the lead session `dac02088`
   always. An empty board shows an **Ask for a board** button: it adds a note to the next send that
   asks the agent to keep a board.
 
-### Layout (to try, from Joshua's notes)
+### Layout (to try, from the user's notes)
 
 - In a wide pane, two columns: decisions on the left, to-dos on the right. In a narrow pane,
   one column. Left: `decide` items, then future decisions. Right: `do` items, then to-dos.
@@ -217,7 +217,7 @@ own In work row with op work: it shows on your board.
 3. "Running now" from the task list; the child rows on the parent's board.
 4. `board:<id>` links in messages (not built yet: the prompt asks the agent to say in one line what it put on the board).
 
-## 10. Answers (Joshua, 2026-12-09)
+## 10. Answers (2026-12-09)
 
 - `send`: with the chat's Send; the board also has a Send button with the same count.
 - `chat-items`: the board shows only board items; a session that uses the board uses it for

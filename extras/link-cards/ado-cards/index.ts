@@ -80,7 +80,7 @@ async function adoWorkItem(m: RegExpExecArray, _url: string): Promise<LinkPrevie
 // The settings of this extra, in ~/.codinger/extras/ado-cards.json (optional). For each repository
 // (by name): a short label, and the environments to check for its merged pull requests, in order.
 // An environment is an Azure DevOps environment (its id: its last deploy that succeeded gives the
-// commit), or a URL of a JSON file whose "build" is the deployed commit (Spryker's /build.json).
+// commit), or a URL of a JSON file whose "build" is the deployed commit (for example /build.json).
 //   { "repos": { "My-Repo": { "label": "App", "environments": [{ "name": "dev", "environment": 148 },
 //     { "name": "prd", "buildJson": "https://app.example/build.json" }] } } }
 type EnvSetting = { name: string; environment?: number; buildJson?: string }

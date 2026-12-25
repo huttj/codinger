@@ -5,7 +5,7 @@ Two features for remote access:
 1. **End-to-end encryption.** A setting with two levels, "Enabled" and "Required for everything". The hub
    passes on encrypted data that it cannot read.
 2. **Local apps.** A session can open one local port of its machine to you, for example
-   `localhost:4620`. You approve it first.
+   `localhost:3000`. You approve it first.
 
 Section 8 has the order of the work and the results. Section 9 lists the decisions.
 
@@ -248,10 +248,10 @@ Each app gets its own host name, for example `app-k3v9x2m4q7.codinger.app`. The 
 keeps two apps apart from each other, from artifacts and from Codinger. The name is random, and
 Codinger does not use it again for another app.
 
-I chose this and not a path such as `/app/4620/`, because on a path:
+I chose this and not a path such as `/app/3000/`, because on a path:
 
 - all apps share one origin, so one app can read another
-- an address such as `/api/orders` goes to the wrong place
+- an address such as `/api/items` goes to the wrong place
 
 This needs a wildcard DNS record and a Worker route for `*.codinger.app`. The free Cloudflare
 certificate covers one level of names, so the name is `app-….codinger.app` and not `….apps.codinger.app`.
@@ -261,19 +261,12 @@ must test that nothing changes there. Any other host below `codinger.app` needs 
 ### What an app must do
 
 - **Its addresses: nothing.** Absolute paths such as `/api/…` work.
-- **Its Host check: nothing.** The machine sends `Host: localhost:4620`.
-- **Frames: nothing.** Codinger shows the app in a frame, and the order explorer forbids frames
+- **Its Host check: nothing.** The machine sends `Host: localhost:3000`.
+- **Frames: nothing.** Codinger shows the app in a frame, and some apps forbid frames
   (`frame-ancestors 'none'`). For an app that you approved, Codinger changes that one rule to allow
   only the Codinger page. The app's other security rules stay.
 - **Not in the first version:** WebSockets (so no live reload), cookies, and apps with a service worker of
-  their own. Links with the full address `http://localhost:4620/…` do not work either.
-
-From its code, the order explorer needs no change. I will test it only with `npm run demo`.
-
-### Production data
-
-Whether your company's data rules allow customer data through this path is your decision, also when
-encryption is on. I will not open the production data. If you open it, mark the app "encrypted only".
+  their own. Links with the full address `http://localhost:3000/…` do not work either.
 
 ## 8. Order of the work
 
@@ -283,7 +276,7 @@ encryption is on. I will not open the production data. If you open it, mark the 
 | 2. Protocol | `shared/` code for the handshake, the pairing code and the messages | Published vectors, a changed message, a repeated message, a wrong key, different codes |
 | 3. Tunnel, pairing and the setting | The Codinger page and the machines talk through the tunnel | Each level does what section 5 says; no silent fallback, also with an old version; a removed key stops at once |
 | 4. Images, files, artifacts, push and the agent tool | All of the table in section 6 | What passes through the test hub holds no plain content |
-| 5. Local apps | The order explorer demo on a phone, in plain form and encrypted | One app cannot reach another app, another port or Codinger; an "encrypted only" app never goes in plain form |
+| 5. Local apps | A test app on a phone, in plain form and encrypted | One app cannot reach another app, another port or Codinger; an "encrypted only" app never goes in plain form |
 
 - I will test with a hub that runs on this Mac (`wrangler dev`) and with a second Codinger that has no sessions.
 - A real iPhone needs HTTPS. So in step 4 I will ask you for a test hub on Cloudflare, apart from yours.
@@ -329,7 +322,7 @@ hub recorded all that it passed on.
 - "Encrypted only" stays on, and holds, when you turn encryption off.
 - Not tested: an iPhone, Safari with the whole page, Firefox, and a real push service.
 
-**Step 5 (2026-12-24): local apps work.** The order explorer with its made-up data shows in Chrome on this Mac, and at the
+**Step 5 (2026-12-24): local apps work.** A test app with made-up data shows in Chrome on this Mac, and at the
 size of a phone, without a change to the app. It shows in plain form, encrypted, on the machine itself and from
 another machine.
 
