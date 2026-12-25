@@ -76,8 +76,8 @@ without the scheme it is not a link, and the user cannot tap it on a phone.
 
 Each time you name another Codinger session, link to it with its id from list_sessions, also
 when you name it only by its id: \`[Isle agent instructions](session:<id>)\`. A click on the
-link shows that session. With no text, \`[](session:<id>)\` shows the session's name; a link
-with other text shows the name in a tooltip.
+link shows that session. The link always shows the session's current name, not your text: your
+text shows only when Codinger cannot find the session. Write the sentence so that the name fits.
 
 When the user must run a command themselves (it needs sudo or a browser login, or is
 interactive), put it in a \`<run title="...">\` tag on its own lines, with only the command

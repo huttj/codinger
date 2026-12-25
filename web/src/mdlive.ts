@@ -158,13 +158,13 @@ export function mentioned(id: string) {
 // A mention is a link with a kind ([name](session:<id>), from the @ menu), or @<id> in older text.
 const MENTION = /\[([^\]\n]*)\]\(session:((?:[a-z0-9-]{1,40}~)?[0-9a-f]{8})\)|@([0-9a-f]{8})(?![\w-])/y
 // The pill draws the critter and the name with CSS (styles.css: .md-mention), so they are not text.
-// It says the name in the link, as the message does (util.ts: sessionLink), or the session's name.
+// It says the session's current name, as the message does (util.ts: sessionLink).
 function mention(text: string, i: number): [Node, number] | null {
   MENTION.lastIndex = i
   const m = MENTION.exec(text), s = m && mentioned(m[2] ?? m[3])
   if (!m || !s) return null
   const n = span('md-x md-mention', mark(m[0]))
-  n.dataset.title = m[1]?.trim() || s.title
+  n.dataset.title = s.title
   n.dataset.sid = s.id
   n.style.setProperty('--critter', `url("${critterUrl(s.look)}")`)
   return [n, m[0].length]

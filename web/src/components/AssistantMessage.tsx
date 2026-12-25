@@ -13,7 +13,7 @@ import DOMPurify from 'dompurify'
 import { parseAskBody, type Ask } from '../../../shared/asks.ts'
 import { askOf, commandOf, draftOf, isCritical, isTask, reviewFilesOf, reviewTextOf, segmentsOf, type Segment } from '../../../shared/blocks.ts'
 import type { Anchor } from '../../../shared/types.ts'
-import { holdKeyboard, linkText, marked, renderInline, renderText, served } from '../util.ts'
+import { holdKeyboard, linkText, linkedNames, marked, renderInline, renderText, served } from '../util.ts'
 import { anchorFromRange, mediaIn, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
 import { render as renderLive } from '../mdlive.ts'
 import { addDraft, api, changed, LOCAL, localId, machineOf, dismissItem, draftsOf, hasContent, keepRuns, markDone, removeDraft, reviveItem, savedRun, setDoneText, state, uid, undismissItem, updateDraft, draftKey, useKey, useStore, type AnswerDraft, type DoneDraft, type NoteDraft } from '../store.ts'
@@ -154,7 +154,8 @@ function blockHtml(t: Token, links: Links): string {
 const NO_REACTS: Reaction[] = []
 export const AssistantMessage = memo(function AssistantMessage({ sid, msg, text, items = NO_ITEMS, sent = [], reacts = NO_REACTS, live = false }: Props) {
   useStore()
-  const pieces = useMemo(() => piecesOf(live ? trimPartialTag(text) : text), [text, live])
+  const names = linkedNames(text)
+  const pieces = useMemo(() => piecesOf(live ? trimPartialTag(text) : text), [text, live, names])
   const root = useRef<HTMLDivElement>(null)
   // Comments and reactions to a selection are highlighted; reactions to a whole paragraph are not.
   const notes = live ? [] : draftsOf(sid).filter((d): d is NoteDraft => d.kind === 'note' && d.anchor.msg === msg && !(d.whole && d.reaction))
@@ -943,7 +944,7 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
   const status = c.live ? 'live' : asOpen(item?.status)
   const draft = draftsOf(c.sid).find((d): d is AnswerDraft => d.kind === 'answer' && d.askKey === askKey)
   useKey(draftKey(c.sid, draft?.id ?? ''))
-  const question = useMemo(() => DOMPurify.sanitize(marked.parse(ask.question, { async: false }) as string), [ask.question])
+  const question = useMemo(() => DOMPurify.sanitize(marked.parse(ask.question, { async: false }) as string), [ask.question, linkedNames(ask.question)])
   const answer = item?.reply?.kind === 'answer' ? item.reply : undefined
   const label = ask.question.split('\n')[0]
   const attrs = compact ? {} : { 'data-item': askKey }

@@ -71,8 +71,8 @@ function urlCode({ text }: { text: string }): string | false {
 }
 
 // [title](session:<id>) names another session; a click shows it (main.tsx). DOMPurify
-// drops a session: href, so the id goes in a data attribute. With no title ([](session:<id>))
-// the link says the session's name; with a title that is not its name, a tip says the name.
+// drops a session: href, so the id goes in a data attribute. The link says the session's current
+// name, whatever its title says; the title shows only for a session that this machine does not know.
 // A link to a session that this machine knows has its critter before the name, as an @ mention has.
 const critterSpan = (url: string) => `<span class="session-link-critter" style="background-image: url('${url}')"></span>`
 // The critter and the first word of the name, in a span that does not wrap: a line can break
@@ -102,19 +102,23 @@ function sessionLink(href: string, html: string): string | false {
   if (!id) return false
   const s = linkedSession(id)
   const said = html.replace(/<[^>]*>/g, '').trim()
-  const tip = s && said && said !== s.title ? ` data-tip="${escapeHtml(s.title).replace(/"/g, '&quot;')}"` : ''
   // The session's own address, so that Cmd+click and a middle click open it in a new tab, as on any link.
-  return `<a class="session-link${s ? ' has-critter' : ''}" href="${s ? escapeHtml(sessionUrl(s.id, s)) : '#'}" data-session="${id}"${tip}>${s ? critterAnd(critterUrl(s.look), said ? html : escapeHtml(s.title)) : said ? html : escapeHtml(id)}</a>`
+  return `<a class="session-link${s ? ' has-critter' : ''}" href="${s ? escapeHtml(sessionUrl(s.id, s)) : '#'}" data-session="${id}">${s ? critterAnd(critterUrl(s.look), escapeHtml(s.title)) : said ? html : escapeHtml(id)}</a>`
+}
+
+// The names and looks that the session links and @ mentions of a text show now: a component that
+// keeps the HTML of the text makes it again when this changes (a rename, a new look).
+export function linkedNames(md: string): string {
+  return [...md.matchAll(/\bsession:([\w.~-]+)|@([0-9a-f]{8})(?![\w-])/g)]
+    .map((m) => { const s = m[1] ? linkedSession(m[1]) : mentioned(m[2]); return s ? `${s.title}\n${JSON.stringify(s.look ?? null)}` : '' }).join('\n')
 }
 
 // A suggested answer of an <ask> shows as plain text in a chip (a button): each markdown link
-// in it shows as its text, and a session link with no text as the session's name.
+// in it shows as its text, and a session link as the session's current name.
 export function linkText(s: string): string {
   return s.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (_, text: string, href: string) => {
-    if (text.trim()) return text
     const id = SESSION_HREF.exec(href)?.[1]
-    if (!id) return href
-    return linkedSession(id)?.title ?? id
+    return (id && linkedSession(id)?.title) || text.trim() || id || href
   })
 }
 
