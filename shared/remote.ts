@@ -8,7 +8,7 @@
 
 // From the hub to a machine.
 export type HubMsg =
-  | { t: 'req'; id: string; method: string; path: string; headers: Record<string, string>; body?: string; art?: boolean; from?: Caller } // body: base64; art: for the artifacts server (artifacts.codinger.app/m/<machine>/…)
+  | { t: 'req'; id: string; method: string; path: string; headers: Record<string, string>; body?: string; art?: boolean; app?: boolean; from?: Caller } // body: base64; app: for a local app (shared/apps.ts), and path is APP_PATH<id>/…; art: for the artifacts server (artifacts.codinger.app/m/<machine>/…)
   | { t: 'open'; chan: string; path: string; protocols: string[]; from?: Caller }
   | { t: 'msg'; chan: string; data: string }
   | { t: 'close'; chan: string }
@@ -25,6 +25,7 @@ export type MachineMsg =
   | { t: 'msgs'; chan: string; data: string[] }
   | { t: 'close'; chan: string }
   | { t: 'ping' }
+  | { t: 'apps'; ids: string[] }   // the local apps that are open now: the hub passes on the requests to their hosts
 
 // The machine's heartbeat. The hub's runtime answers it for any socket the hub still holds, without
 // waking the hub; a WebSocket ping is not enough, as it gets an answer where the hub has lost the socket.

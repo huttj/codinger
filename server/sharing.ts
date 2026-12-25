@@ -119,6 +119,7 @@ export function checkApi(who: Who, method: string, [a, id, b]: string[], notFoun
   // Content-addressed images and media, and the model list: nothing that names a workspace.
   if (read && (a === 'models' || a === 'providers' || a === 'agent-logos' || a === 'images' || a === 'media')) return
   if (a === 'remote' && read && !id) return
+  if (a === 'app') return // the route decides, by the app's session
   if (a === 'inbox' && read && !id) return // only the sessions of its workspaces: in the route (server/remotemail.ts)
   if (a === 'sessions') {
     if (!id && method === 'POST') { if (anyWrite(acc)) return; throw denied(who, 'start sessions') } // the workspace: in the route

@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import type { LocalApp } from '../../../shared/apps.ts'
 import type { E2eAsk, Mail, OutMail, SessionMeta, StartAsk } from '../../../shared/types.ts'
 import { api, select, workspaces, wsOf, here, useStore, idFrom, machineOf, labelOf } from '../store.ts'
 import { shortPath } from './DirPicker.tsx'
 import { kTokens, renderMd } from '../util.ts'
 import { cacheOf, moneyLong } from '../cache.ts'
-import { CheckIcon, LockedIcon, MailIcon, XIcon } from './Icons.tsx'
+import { showApp } from './Artifacts.tsx'
+import { AppIcon, CheckIcon, LockedIcon, MailIcon, XIcon } from './Icons.tsx'
 
 // A message this session wants to send that waits for your yes or no (server/mail.ts, post()):
 // the receiver is archived, in another workspace, or has an expired cache. Or a read of a session
@@ -207,6 +209,40 @@ export function EncryptionAsk({ sid, a }: { sid: string; a: E2eAsk }) {
           <button disabled={busy} onClick={() => void answer(false)}>Not now</button>
         </div>
       </> : <div className="hold-cost">Answer this in Codinger on {labelOf(machine)} itself, or in a paired browser.</div>)}
+    </div>
+  )
+}
+
+// A local app that this session asks to open (open_app, server/apps.ts): what it is, your Open or Do not
+// open, and then its state, with Show and Close.
+export function AppAsk({ sid, a }: { sid: string; a: LocalApp }) {
+  const { machines } = useStore()
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [only, setOnly] = useState(!!a.encryptedOnly)
+  const machine = machineOf(sid), e = machines[machine]?.e2e
+  const answer = async (open: boolean) => { setBusy(true); try { await api(`/api/sessions/${sid}/app/${a.id}`, 'POST', { open, note, ...(open && e ? { encryptedOnly: only } : {}) }) } catch { /* shown */ } finally { setBusy(false) } }
+  const done = a.state !== 'asked'
+  return (
+    <div className={`ask-card hold-card${done ? ` answered ${a.state === 'open' ? 'sent' : 'dropped'}` : ''}`} data-pid="app-ask">
+      <div className="ask-head">
+        <span className="ask-tag"><AppIcon size={11} /> App</span>
+        <span className="hold-to"><b>{a.name}</b> <span className="muted">· port {a.port}{machine ? ` on ${labelOf(machine)}` : ''} · {a.write ? 'can also change data' : 'read only (GET)'}{a.encryptedOnly && done ? ' · encrypted only' : ''}</span></span>
+        {done && <span className={`hold-state ${a.state === 'open' ? 'ok' : 'muted'}`}>{a.state === 'open' ? <><CheckIcon size={12} /> Open</> : <><XIcon size={12} /> {a.state === 'no' ? 'Not opened' : 'Closed'}</>}</span>}
+      </div>
+      <div className="mail-text">{a.reason}</div>
+      {a.why && <div className="hold-cost">{a.why}.</div>}
+      {!done && <>
+        <div className="app-program muted">Program: {a.program ? <code>{a.program}</code> : 'this machine does not say'}</div>
+        <div className="muted">After Open, your browsers and machines that see this session can use this port. Nothing else on the machine opens.</div>
+        <label className="toggle app-only"><input type="checkbox" checked={only} disabled={!e} onChange={(x) => setOnly(x.target.checked)} /> Encrypted only: through the hub, only paired browsers and machines can open it{e?.level === 'off' ? ' (encryption is off now)' : ''}</label>
+        <div className="perm-actions">
+          <button className="primary" disabled={busy} onClick={() => void answer(true)}>Open</button>
+          <input placeholder="Note to this session" value={note} onChange={(x) => setNote(x.target.value)} />
+          <button className="danger" disabled={busy} onClick={() => void answer(false)}>Do not open</button>
+        </div>
+      </>}
+      {a.state === 'open' && <div className="perm-actions"><button onClick={() => showApp(sid, a.id)}>Show</button><button className="danger" disabled={busy} onClick={() => void answer(false)}>Close</button></div>}
     </div>
   )
 }

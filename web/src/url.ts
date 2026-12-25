@@ -103,13 +103,15 @@ export function openSession(id: string, e?: { metaKey: boolean; ctrlKey: boolean
 
 // ?window=artifact&a=<name>&v=<n>: a page with only that artifact and its chat (Artifacts.tsx:
 // ArtifactWindow), which "Open in a new tab" opens. Its address stays as it is.
+// ?window=app&a=<id>: a page with only a local app (Artifacts.tsx, AppWindow).
+export const appWindow: string | null = (() => { const q = new URLSearchParams(location.search); return q.get('window') === 'app' ? q.get('a') : null })()
 export const artifactWindow: { name: string; v?: number } | null = (() => {
   const q = new URLSearchParams(location.search)
   return q.get('window') === 'artifact' && q.get('a') ? { name: q.get('a')!, v: num(q.get('v')) } : null
 })()
 
 export function initUrl() {
-  if (artifactWindow) return
+  if (artifactWindow || appWindow) return
   const q = new URLSearchParams(location.search)
   if (q.has('new') || q.has('prompt')) linkedNew = { cwd: q.get('cwd') ?? '', title: q.get('title') ?? '', prompt: q.get('prompt') ?? '' }
   for (const k of NEW_KEYS) q.delete(k)

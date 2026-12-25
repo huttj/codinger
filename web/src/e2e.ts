@@ -10,8 +10,8 @@ import type { KeyPair } from '../../shared/noise.ts'
 import { dialTo, keep, kept, makeKey, openKey, type KeptKey, type Pin } from './e2ekeep.ts'
 import { fromB64, pairGuest, Tunnel, TunnelError, TUNNEL_PATH, type Pairing, type Sock } from '../../shared/tunnel.ts'
 
-type Ctx = { machines(): { name: string; id?: string }[]; changed(): void; reconnect(machine: string): void }
-let ctx: Ctx = { machines: () => [], changed: () => {}, reconnect: () => {} }
+type Ctx = { machines(): { name: string; id?: string }[]; changed(): void; reconnect(machine: string): void; appMachine(id: string): string | undefined }
+let ctx: Ctx = { appMachine: () => undefined, machines: () => [], changed: () => {}, reconnect: () => {} }
 
 let key: KeyPair | null = null
 let pins: Pin[] = []
@@ -221,13 +221,16 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
   if (e.data?.type === 'codinger-plain') e.ports[0]?.postMessage(plainOk.has(String(e.data.machine)))
 })
 window.addEventListener('message', (e) => {
-  const d = e.data as { codinger?: string; machine?: string; pub?: string }
-  if (d?.codinger !== 'e2e-key' || e.origin !== location.origin.replace('//web.', '//artifacts.') || e.origin === location.origin) return
-  const machine = String(d.machine), say = (m: object) => (e.source as Window | null)?.postMessage({ codinger: 'e2e-key', ...m }, e.origin)
+  const d = e.data as { codinger?: string; machine?: string; app?: string; pub?: string }
+  if (d?.codinger !== 'e2e-key' || !location.hostname.startsWith('web.')) return
+  // An app can ask only for itself: its id is in its host.
+  const app = typeof d.app === 'string' ? d.app : undefined
+  if (e.origin !== location.origin.replace('//web.', app ? `//app-${app}.` : '//artifacts.')) return
+  const machine = app ? ctx.appMachine(app) ?? '' : String(d.machine), say = (m: object) => (e.source as Window | null)?.postMessage({ codinger: 'e2e-key', ...m }, e.origin)
   void (async () => {
     const t = await tunnelTo(machine), pin = pinOf(machine)
     if (!t || !pin) throw new Error('This connection is not encrypted now')
-    const r = await t.fetch('/api/remote/e2e/grant', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pub: d.pub, what: 'artifacts' }) })
+    const r = await t.fetch('/api/remote/e2e/grant', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pub: d.pub, what: app ?? 'artifacts' }) })
     const j = await r.json() as { until?: number; error?: string }
     if (!r.ok || !j.until) throw new Error(j.error ?? `${r.status}`)
     say({ remote: pin.pub, until: j.until })

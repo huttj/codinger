@@ -1,3 +1,4 @@
+import type { LocalApp } from './apps.ts'
 import type { E2eLevel, E2eNote, E2eState } from './e2e.ts'
 import type { ProviderId } from './providers.ts'
 // Everything the server and the browser both speak. The server keeps one
@@ -142,6 +143,8 @@ export type SessionMeta = {
   encryptedOnly?: boolean
   locked?: boolean
   e2eAsks?: E2eAsk[]
+  // apps: the local ports it asked to open to you (open_app, server/apps.ts).
+  apps?: LocalApp[]
   e2eTold?: E2eLevel
   share?: Published       // its transcript, published read-only (server/share.ts)
 }

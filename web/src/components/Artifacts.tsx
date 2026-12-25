@@ -7,7 +7,7 @@ import { LockedNote } from './Encryption.tsx'
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
-import { api, artifactIn, artifactSrc, changed, here, hubLabel, LOCAL, machineList, setPanelKeep, showArchive, state, useStore, workspaces } from '../store.ts'
+import { api, appSession, appSrc, artifactIn, artifactSrc, lockOf, machineOf, changed, here, hubLabel, LOCAL, machineList, setPanelKeep, showArchive, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
 import { LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
@@ -38,7 +38,7 @@ export const NarrowIcon = ({ size }: { size?: number }) => <Svg size={size}><pat
 export const SHOW_ARTIFACT = 'mcp__codinger__show_artifact'
 const SANDBOX = 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads allow-modals'
 
-function srcOf(target: PreviewTarget, a: Artifact | undefined, port: number, at: number): string | null {
+function srcOf(target: Exclude<PreviewTarget, { app: string }>, a: Artifact | undefined, port: number, at: number): string | null {
   if ('url' in target) return target.url
   const v = target.v != null && target.v !== a?.latest ? `@${target.v}` : ''
   // The page tells the bridge which window holds it; t: a change to its files (or a show) loads it again.
@@ -65,10 +65,33 @@ export function showArtifactIn(sid: string, artifact: string, v?: number) {
   changed()
 }
 
+// A local app that you opened (server/apps.ts), on an address of its own.
+export function AppFrame({ id, at = 0 }: { id: string; at?: number }) {
+  const st = useStore()
+  const s = appSession(id), a = s?.apps?.find((x) => x.id === id)
+  const say = (t: string) => <div className="artifact-missing muted">{t}</div>
+  if (!s || !a) return say('There is no such app now.')
+  const m = machineOf(s.id)
+  if (a.state !== 'open') return say(a.why ? `${a.name} is closed: ${a.why}.` : `${a.name} is not open.`)
+  if ((a.encryptedOnly || s.encryptedOnly) && m && lockOf(m)?.lock !== 'locked') return <LockedNote what="app" title={a.name} machine={m} />
+  const src = appSrc(id)
+  if (!src) return say(st.web && !location.hostname.startsWith('web.') ? 'Local apps show only at the address of the hub that starts with “web.”. Open this page there.' : 'Loading…')
+  return <iframe key={`${src}${at}`} className="artifact-frame" aria-label={a.name} sandbox={SANDBOX} src={src} />
+}
+export const appUrl = (id: string) => `${location.pathname}?window=app&a=${encodeURIComponent(id)}`
+export function AppWindow({ id }: { id: string }) {
+  useStore()
+  const a = appSession(id)?.apps?.find((x) => x.id === id)
+  useEffect(() => { document.title = a?.name ?? 'App' }, [a?.name])
+  return <div className="artifact-window"><AppFrame id={id} /></div>
+}
+export const showApp = (sid: string, id: string) => { showIn(sid, { app: id }); setPanelKeep(sid, 'preview'); changed() }
+
 // No title attribute: the browser shows it as a tooltip over the whole page.
 // inline: in a message, as tall as a page there (.media-frame).
 export function ArtifactFrame({ target, at = 0, hidden, inline, frameRef }: { target: PreviewTarget; at?: number; hidden?: boolean; inline?: boolean; frameRef?: React.Ref<HTMLIFrameElement> }) {
   const st = useStore()
+  if ('app' in target) return hidden ? null : <AppFrame id={target.app} at={at} />
   const a = 'artifact' in target ? st.artifacts.find((x) => x.name === target.artifact) : undefined
   if ('artifact' in target && !st.artifactsPort) return null
   if ('artifact' in target && !a) return <div className="artifact-missing muted">There is no artifact “{target.artifact}” now.</div>
@@ -426,8 +449,8 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
   const target: PreviewTarget | null = shown?.target ?? (mine[0] ? { artifact: mine[0].name } : null)
   const a = target && 'artifact' in target ? st.artifacts.find((x) => x.name === target.artifact) : undefined
   const v = target && 'artifact' in target ? target.v : undefined
-  const key = target ? ('url' in target ? target.url : `${target.artifact}@${v ?? ''}`) : ''
-  const tab = target && ('url' in target ? target.url : windowUrl(target.artifact, target.v))
+  const key = target ? ('url' in target ? target.url : 'app' in target ? `app:${target.app}` : `${target.artifact}@${v ?? ''}`) : ''
+  const tab = target && ('url' in target ? target.url : 'app' in target ? appUrl(target.app) : windowUrl(target.artifact, target.v))
   const frame = useRef<HTMLIFrameElement>(null)
   // Comment mode: a click in the page starts a comment (ArtifactNotes.tsx).
   const [commenting, setCommenting] = useState(false)
@@ -438,7 +461,9 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
   return (
     <div className="artifact-pane">
       <div className="artifact-top">
-        {target && 'url' in target
+        {target && 'app' in target
+          ? <span className="artifact-url">{appSession(target.app)?.apps?.find((x) => x.id === target.app)?.name ?? 'App'}</span>
+          : target && 'url' in target
           ? <span className="artifact-url" title={target.url}>{target.url}</span>
           : <Picker label="Artifact" className="artifact-picker" value={a?.name ?? ''} onPick={(name) => showIn(sid, { artifact: name })}
             choices={choices.map((x) => ({ value: x.name, label: x.title, sub: timeAgo(x.mtime), star: !!x.starred }))} />}

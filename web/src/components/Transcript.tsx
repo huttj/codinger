@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { AgentActivity, Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
 import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, select, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here } from '../store.ts'
-import { HoldCard, HoldDone, ReadDone, RemoteHold, StartCard, EncryptionAsk, heldIdOf } from './HoldCard.tsx'
+import { HoldCard, HoldDone, ReadDone, RemoteHold, StartCard, AppAsk, EncryptionAsk, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
 import { holdKeyboard, kTokens, renderInline, renderMd, renderText } from '../util.ts'
@@ -443,7 +443,7 @@ function items(events: Event[], f: Folded, steps: Set<string>): Item[] {
       case 'assistant':
         // Messages to other sessions stay in view, out of the folded activity. So does a read of
         // another session that waited for your OK (its block, then your answer).
-        e.blocks.forEach((b, i) => out.push({ key: `${e.seq}.${i}`, e, block: b, i, activity: b.type === 'tool_use' ? !MAIL_TOOL[b.name] && b.name !== SHOW_ARTIFACT && b.name !== SHOW_FILE && !((b.name === READ_SESSION || b.name === ENCRYPTION) && heldIdOf(f.results.get(b.id)?.text)) : b.type !== 'text' || steps.has(`${e.seq}.${i}`) }))
+        e.blocks.forEach((b, i) => out.push({ key: `${e.seq}.${i}`, e, block: b, i, activity: b.type === 'tool_use' ? !MAIL_TOOL[b.name] && b.name !== SHOW_ARTIFACT && b.name !== SHOW_FILE && !((b.name === READ_SESSION || b.name === ENCRYPTION || b.name === OPEN_APP) && heldIdOf(f.results.get(b.id)?.text)) : b.type !== 'text' || steps.has(`${e.seq}.${i}`) }))
         break
       case 'permission': {
         const resolved = f.resolved.has(e.requestId)
@@ -654,6 +654,8 @@ function BlockView({ sid, b, msg, f, synthetic }: { sid: string; b: Block; msg: 
   // A new session that is not a child (start_session) that waited for your OK: the same kind of block.
   const start = b.name === START_SESSION && !state.share ? heldIdOf(f.results.get(b.id)?.text) : undefined
   const enc = b.name === ENCRYPTION && !state.share ? heldIdOf(f.results.get(b.id)?.text) : undefined
+  const app = b.name === OPEN_APP && !state.share ? heldIdOf(f.results.get(b.id)?.text) : undefined
+  if (app) return <AppLine sid={sid} id={app} b={b} result={f.results.get(b.id)} />
   if (enc) return <EncryptionLine sid={sid} id={enc} b={b} result={f.results.get(b.id)} />
   if (start) return <StartLine sid={sid} id={start} b={b} result={f.results.get(b.id)} />
   const held = (b.name === 'mcp__codinger__send_message' || b.name === READ_SESSION) && !state.share ? heldIdOf(f.results.get(b.id)?.text) : undefined
@@ -1002,6 +1004,7 @@ function ToolCall({ b, result, resolution }: { b: Extract<Block, { type: 'tool_u
 
 // The agent's messages to other sessions, and the sessions it started, in Codinger's colour.
 const READ_SESSION = 'mcp__codinger__read_session'
+const OPEN_APP = 'mcp__codinger__open_app'
 const ENCRYPTION = 'mcp__codinger__hub_encryption'
 const START_SESSION = 'mcp__codinger__start_session'
 const MAIL_TOOL: Record<string, string> = {
@@ -1059,6 +1062,12 @@ function StartLine({ sid, id, b, result }: { sid: string; id: string; b: Extract
   const { sessions } = useStore()
   const a = sessions.find((s) => s.id === sid)?.starts?.find((x) => x.id === id)
   return a ? <StartCard sid={sid} a={a} /> : <MailTool b={b} result={result} />
+}
+
+function AppLine({ sid, id, b, result }: { sid: string; id: string; b: Extract<Block, { type: 'tool_use' }>; result?: Extract<Event, { t: 'tool_result' }> }) {
+  const { sessions } = useStore()
+  const a = sessions.find((s) => s.id === sid)?.apps?.find((x) => x.id === id)
+  return a ? <AppAsk key={a.id} sid={sid} a={a} /> : <ToolCall b={b} result={result} />
 }
 
 function EncryptionLine({ sid, id, b, result }: { sid: string; id: string; b: Extract<Block, { type: 'tool_use' }>; result?: Extract<Event, { t: 'tool_result' }> }) {

@@ -329,6 +329,18 @@ hub recorded all that it passed on.
 - "Encrypted only" stays on, and holds, when you turn encryption off.
 - Not tested: an iPhone, Safari with the whole page, Firefox, and a real push service.
 
+**Step 5 (2026-12-24): local apps work.** The order explorer with its made-up data shows in Chrome on this Mac, and at the
+size of a phone, without a change to the app. It shows in plain form, encrypted, on the machine itself and from
+another machine.
+
+- One app cannot read another app or Codinger. Codinger's own ports are refused.
+- An "encrypted only" app is refused in plain form. A paired browser's key for one app opens only that app.
+- An app closes when you close it, when its session is archived, or when a different program uses the port.
+- On a machine's own page, each app gets a port of its own on `127.0.0.1`, as it has no hub address there.
+- All requests to the hub now go through its Worker first, also for the page's own files. Before, Cloudflare
+  answered those by itself. An app can have any path, so the Worker must look at the host name first.
+- Not tested: the wildcard route on Cloudflare, Windows (how Codinger finds the program on a port), and an iPhone.
+
 ## 9. Decisions
 
 Decided on 2026-12-24:
@@ -337,6 +349,16 @@ Decided on 2026-12-24:
   Codinger. Single pages can require encryption.
 - Local apps follow the setting. They do not always need a paired browser.
 - The design is good. Step 1 can start.
+
+## 10. The release
+
+1. **The DNS record.** In the zone `codinger.app`, add type `AAAA`, name `*`, content `100::`, proxied. Without it, local
+   apps do not open through the hub, and all else works.
+2. **The push to `main`.** It deploys the hub with the new route `*.codinger.app/*`. The machines then update themselves.
+3. **The check.** `web.`, `artifacts.` and the site `codinger.app` must answer as before.
+4. **The iPhone test.** Encryption is off on each machine until you turn it on.
+
+To go back, revert the commit on `main`, or in Cloudflare choose the version before for the Worker.
 
 ## Sources
 

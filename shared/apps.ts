@@ -1,0 +1,18 @@
+// Local apps: one port of a machine that a session asks to open to you, for example a page at
+// localhost:4620 (docs/hub-encryption-design.md, section 7; server/apps.ts).
+
+// What became of it. asked: it waits for your Open; no: you said no; closed: it was open.
+export type AppState = 'asked' | 'open' | 'no' | 'closed'
+// id: random, and never used again: its web address on the hub is app-<id>.<the hub's domain>.
+// write: requests other than GET and HEAD go through. program: what listens on the port.
+// encryptedOnly: through the hub, only for connections that are encrypted end to end.
+// why: why it closed, when you did not close it.
+export type LocalApp = {
+  id: string; ts: number; port: number; name: string; reason: string; state: AppState
+  write?: boolean; encryptedOnly?: boolean; program?: string; why?: string
+}
+export const APP_ID = /^[a-z0-9]{12}$/
+// The path of an app on its machine's own server, which only server/remote.ts may use.
+export const APP_PATH = '/api/app/'
+// The id in a host name, "app-<id>.…".
+export const appOfHost = (host: string) => /^app-([a-z0-9]{12})\./.exec(host)?.[1]

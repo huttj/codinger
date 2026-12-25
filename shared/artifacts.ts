@@ -53,7 +53,7 @@ export type Visibility = 'public' | 'unlisted' | 'private'
 
 // What the preview pane of a session shows: an artifact, or a page a dev server serves.
 // v: one of its versions; without, the artifact as it is now.
-export type PreviewTarget = { artifact: string; v?: number } | { url: string }
+export type PreviewTarget = { artifact: string; v?: number } | { url: string } | { app: string }   // app: a local app's id (shared/apps.ts)
 
 // The Prolifica account Codinger publishes with, once connected.
 export type ProlificaState = { handle: string | null; origin: string } | null

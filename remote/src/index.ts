@@ -10,6 +10,7 @@
 //   browser or another machine (with its token) can use it.
 // - Transcripts your machines publish (server/share.ts), kept in R2 and readable by
 //   anyone with the link at /s/<id>.
+// - A local app of a machine at app-<id>.codinger.app (shared/apps.ts), each on a host of its own.
 // - A machine's artifacts at artifacts.codinger.app/m/<machine>/…, a host of their own,
 //   so their scripts never run as web.codinger.app.
 
@@ -17,6 +18,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { EmailMessage } from 'cloudflare:email'
 import { PING, PONG, REQ_HEADERS, RES_HEADERS, type Caller, type HubMsg, type MachineMsg, type RemoteMachine } from '../../shared/remote.ts'
 import { TUNNEL_PATH } from '../../shared/e2e.ts'
+import { APP_ID, APP_PATH, appOfHost } from '../../shared/apps.ts'
 import { mediaKind, mediaType } from '../../shared/media.ts'
 import { newVapid, sendPush, type Subscription, type Vapid } from './push.ts'
 import { endpointId } from '../../shared/webpush.ts'
@@ -44,8 +46,9 @@ type Code = { code: string; exp: number; tries: number; login: string; next?: st
 const CODE_TRIES = 5
 type Session = { email: string; exp: number }
 // On artifacts.codinger.app: good for as long as the sign-in on web.codinger.app it came from (of: its hash).
-type ArtSession = { of: string }
-type Ticket = { of: string; exp: number }
+// host: an app's host, for a sign-in there; none: the artifacts host.
+type ArtSession = { of: string; host?: string }
+type Ticket = { of: string; exp: number; host?: string }
 type Link = { name: string; poll: string; exp: number; token?: string }
 type Machine = { name: string; created: number; tokenHash: string; label?: string }
 // A published transcript: in R2 at s/<id>/share.json, with the files it shows at s/<id>/f/<name>.
@@ -53,6 +56,8 @@ type ShareRec = { id: string; title: string; machine: string; created: number; u
 const SHARE_PATH = /^\/_remote\/shares\/([A-Za-z0-9]{16})(?:\/f\/([0-9a-f]{24}\.[a-z0-9]{1,8}))?$/
 const SHARE_FILE = /^[0-9a-f]{24}\.[a-z0-9]{1,8}$/
 // Where a ticket may send the browser on artifacts.codinger.app.
+// And on an app's host.
+const APP_TO = /^\/(?![/\\])/
 const ART_PATH = /^\/m\/[a-z0-9-]{1,40}\/[^/\\]/
 
 export default {
@@ -60,7 +65,11 @@ export default {
     // A published transcript is public: no sign-in, so no need for the hub's state.
     const url = new URL(req.url)
     if (url.pathname.startsWith('/s/')) return await readShare(req, env, url).catch((e) => json({ error: e instanceof Error ? e.message : String(e) }, 500))
-    // One owner, so one hub. Static files never get here (wrangler.jsonc: run_worker_first).
+    // The page's own files. Every request comes here first (wrangler.jsonc: run_worker_first), as a
+    // local app has any path on a host of its own.
+    const web = !url.hostname.startsWith('artifacts.') && !appOfHost(url.hostname)
+    if (web && !url.pathname.startsWith('/_remote/') && !url.pathname.startsWith('/m/')) return env.ASSETS.fetch(req)
+    // One owner, so one hub.
     return env.HUB.get(env.HUB.idFromName('owner')).fetch(req)
   },
 } satisfies ExportedHandler<Env>
@@ -81,6 +90,8 @@ export class Hub extends DurableObject<Env> {
     const p = url.pathname
     try {
       if (url.hostname.startsWith('artifacts.')) return await this.artifacts(req, url)
+      const app = appOfHost(url.hostname)
+      if (app) return await this.localApp(req, url, app)
       if (p.startsWith('/m/')) return await this.tunnel(req, url)
       switch (`${req.method} ${p}`) {
         case 'GET /_remote/whoami': {
@@ -495,7 +506,8 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
   }
 
   // art: for the machine's artifacts server, whose redirects come through too.
-  private async request(req: Request, name: string, path: string, machine: WebSocket, from: Caller, art = false): Promise<Response> {
+  // app: for a local app (shared/apps.ts): path is APP_PATH<id>/….
+  private async request(req: Request, name: string, path: string, machine: WebSocket, from: Caller, art = false, app = false): Promise<Response> {
     const id = crypto.randomUUID()
     const headers: Record<string, string> = {}
     for (const h of REQ_HEADERS) { const v = req.headers.get(h); if (v) headers[h] = v }
@@ -503,11 +515,11 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
     const res = await new Promise<Extract<MachineMsg, { t: 'res' }> | null>((resolve) => {
       const timer = setTimeout(() => { this.pending.delete(id); resolve(null) }, TIMEOUT_MS)
       this.pending.set(id, (m) => { clearTimeout(timer); resolve(m) })
-      send(machine, { t: 'req', id, method: req.method, path, headers, from, ...(body ? { body } : {}), ...(art ? { art } : {}) })
+      send(machine, { t: 'req', id, method: req.method, path, headers, from, ...(body ? { body } : {}), ...(art ? { art } : {}), ...(app ? { app } : {}) })
     })
     if (!res) return json({ error: 'The machine did not answer in time' }, 504)
     const out = new Headers()
-    for (const h of art ? [...RES_HEADERS, 'location'] : RES_HEADERS) if (res.headers[h]) out.set(h, res.headers[h])
+    for (const h of art || app || path.startsWith(APP_PATH) ? [...RES_HEADERS, 'location'] : RES_HEADERS) if (res.headers[h]) out.set(h, res.headers[h])
     if (res.more) return new Response(this.stream(id, name, machine), { status: res.status, headers: out })
     return new Response(req.method === 'HEAD' ? null : fromBase64(res.body), { status: res.status, headers: out })
   }
@@ -570,7 +582,7 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
     if (o ? o !== url.origin : req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'Not allowed' }, 403)
     // End-to-end encryption: the scripts that get an artifact through the machine's encrypted
     // connection (web/src/sw/), and that connection.
-    if (m[2].startsWith('/_codinger/')) return await this.frameFile(m[1], m[2].slice(11), url)
+    if (m[2].startsWith('/_codinger/')) return await this.frameFile(`/m/${m[1]}/`, m[2].slice(11), url)
     const machine = this.socket(m[1])
     if (req.headers.get('upgrade')) {
       if (m[2] !== TUNNEL_PATH || !machine) return new Response('No WebSockets here', { status: 400 })
@@ -580,25 +592,53 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
     return this.request(req, m[1], m[2] + url.search, machine, { kind: 'web', email: signed.email }, true)
   }
 
+  // ---- app-<id>.codinger.app: a local app of a machine --------------------------------------
+  //
+  // Each app has a host of its own, so the browser keeps it apart from the others, from artifacts and
+  // from this site. The machine says which apps are open. The sign-in goes as for artifacts, with a
+  // cookie for that host only.
+
+  private async localApp(req: Request, url: URL, id: string): Promise<Response> {
+    const p = url.pathname
+    if (req.method === 'GET' && p === '/_remote/enter') return await this.artEnter(url)
+    const signed = await this.artSession(req, url.hostname)
+    const site = req.headers.get('sec-fetch-site'), mode = req.headers.get('sec-fetch-mode'), o = req.headers.get('origin')
+    // Another app or an artifact is on the same site, so its requests bring this cookie: only a page of
+    // this host loads anything here, and a frame or a tab may open it.
+    if ((site && site !== 'same-origin' && site !== 'none' && mode !== 'navigate') || (o && o !== url.origin)) return json({ error: 'Not allowed' }, 403)
+    if (!signed) {
+      if (req.method !== 'GET' || (mode && mode !== 'navigate')) return json({ error: 'Not signed in' }, 401)
+      return new Response(null, { status: 302, headers: { location: `${url.origin.replace(/\/\/app-[a-z0-9]+\./, '//web.')}/_remote/artifacts?app=${id}&to=${encodeURIComponent(p + url.search)}` } })
+    }
+    if (p.startsWith('/_codinger/')) return await this.frameFile('/', p.slice(11), url)
+    const ws = this.ctx.getWebSockets('m').find((w) => w.readyState === WebSocket.READY_STATE_OPEN && (w.deserializeAttachment() as { apps?: string[] } | null)?.apps?.includes(id))
+    if (!ws) return page('Not open', '<p>This app is not open now. Open it again in Codinger.</p>', 404)
+    const name = this.ctx.getTags(ws)[1].slice(2), from: Caller = { kind: 'web', email: signed.email }
+    if (req.headers.get('upgrade')) return p === TUNNEL_PATH ? this.channel(req, name, TUNNEL_PATH, ws, from) : new Response('No WebSockets here', { status: 400 })
+    return this.request(req, name, `${APP_PATH}${id}${p}${url.search}`, ws, from, false, true)
+  }
+
   // No answer of a machine is in these, so they are the same for all.
-  private async frameFile(machine: string, name: string, url: URL): Promise<Response> {
+  private async frameFile(scope: string, name: string, url: URL): Promise<Response> {
     const head = { 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }
     if (name === 'start') return new Response('<!doctype html><meta charset="utf-8"><title>Codinger</title><body><script src="frame.js"></script>', { headers: { ...head, 'content-type': 'text/html; charset=utf-8' } })
     const file = name === 'frame.js' ? '/frame.js' : name === 'sw.js' ? '/frame-sw.js' : null
     const r = file && await this.env.ASSETS.fetch(new Request(new URL(file, url)))
     if (!r || !r.ok) return new Response('Not found', { status: 404 })
-    return new Response(r.body, { headers: { ...head, 'content-type': 'text/javascript; charset=utf-8', 'service-worker-allowed': `/m/${machine}/` } })
+    return new Response(r.body, { headers: { ...head, 'content-type': 'text/javascript; charset=utf-8', 'service-worker-allowed': scope } })
   }
 
   // On web.codinger.app: a ticket for a cookie on artifacts.codinger.app, then back to the artifact.
   private async artTicket(req: Request, url: URL): Promise<Response> {
     const to = url.searchParams.get('to') ?? ''
-    if (!url.hostname.startsWith('web.') || !ART_PATH.test(to)) return new Response('Not found', { status: 404 })
+    const app = url.searchParams.get('app')
+    if (!url.hostname.startsWith('web.') || !(app ? APP_ID.test(app) && APP_TO.test(to) : ART_PATH.test(to))) return new Response('Not found', { status: 404 })
+    const host = app ? url.hostname.replace(/^web\./, `app-${app}.`) : undefined
     const s = (await this.signedIn(req))?.s
-    if (!s) return page('Not signed in', `<p>Sign in on <a href="/" target="_top">${esc(url.host)}</a> to see this artifact.</p>`, 401)
+    if (!s) return page('Not signed in', `<p>Sign in on <a href="/" target="_top">${esc(url.host)}</a> to see this.</p>`, 401)
     const t = token()
-    await this.ctx.storage.put(`ticket:${await hash(t)}`, { of: await hash(s), exp: Date.now() + TICKET_MS } satisfies Ticket)
-    return new Response(null, { status: 302, headers: { location: `${url.origin.replace('//web.', '//artifacts.')}/_remote/enter?t=${t}&to=${encodeURIComponent(to)}` } })
+    await this.ctx.storage.put(`ticket:${await hash(t)}`, { of: await hash(s), exp: Date.now() + TICKET_MS, ...(host ? { host } : {}) } satisfies Ticket)
+    return new Response(null, { status: 302, headers: { location: `${host ? url.origin.replace(url.hostname, host) : url.origin.replace('//web.', '//artifacts.')}/_remote/enter?t=${t}&to=${encodeURIComponent(to)}` } })
   }
 
   private async artEnter(url: URL): Promise<Response> {
@@ -606,17 +646,17 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
     const ticket = await this.ctx.storage.get<Ticket>(key)
     await this.ctx.storage.delete(key)
     const to = url.searchParams.get('to') ?? ''
-    if (!ticket || ticket.exp < Date.now() || !ART_PATH.test(to)) return page('Link expired', '<p>Open the artifact again in Codinger.</p>', 400)
+    if (!ticket || ticket.exp < Date.now() || (ticket.host ? ticket.host !== url.hostname || !APP_TO.test(to) : !url.hostname.startsWith('artifacts.') || !ART_PATH.test(to))) return page('Link expired', '<p>Open the artifact again in Codinger.</p>', 400)
     const s = token()
-    await this.ctx.storage.put(`art:${await hash(s)}`, { of: ticket.of } satisfies ArtSession)
+    await this.ctx.storage.put(`art:${await hash(s)}`, { of: ticket.of, ...(ticket.host ? { host: ticket.host } : {}) } satisfies ArtSession)
     return new Response(null, { status: 302, headers: { location: to, 'set-cookie': `${ART_COOKIE}=${s}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86_400}` } })
   }
 
-  private async artSession(req: Request): Promise<Session | null> {
+  private async artSession(req: Request, host?: string): Promise<Session | null> {
     for (const s of cookies(req, ART_COOKIE)) {
       const key = `art:${await hash(s)}`
       const a = await this.ctx.storage.get<ArtSession>(key)
-      if (!a) continue
+      if (!a || a.host !== host) continue
       const v = await this.ctx.storage.get<Session>(`session:${a.of}`)
       if (v && v.exp > Date.now() && this.allowedEmail(v.email)) return v
       await this.ctx.storage.delete(key)
@@ -641,6 +681,7 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
       try { m = JSON.parse(data) } catch { return }
       if (m.t === 'res') { this.pending.get(m.id)?.(m); this.pending.delete(m.id) }
       else if (m.t === 'part') this.part(ws, m)
+      else if (m.t === 'apps') ws.serializeAttachment({ ...ws.deserializeAttachment() as object, apps: m.ids.filter((x) => APP_ID.test(x)).slice(0, 80) })
       else if (m.t === 'msgs') for (const b of this.ctx.getWebSockets(`c:${m.chan}`)) for (const d of m.data) b.send(d)
       else if (m.t === 'close') for (const b of this.ctx.getWebSockets(`c:${m.chan}`)) b.close(1000, 'Closed')
       return

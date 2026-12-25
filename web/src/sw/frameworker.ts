@@ -1,6 +1,7 @@
-// The service worker of the artifacts host, for one machine (/m/<machine>/): it gets the artifacts
-// through an encrypted connection, with the key that frame.ts made. That key reads artifacts only.
+// The service worker of the artifacts host, for one machine (/m/<machine>/), or of a local app's own
+// host (app-<id>.…): it gets the artifacts, or the app, through an encrypted connection, with the key that frame.ts made. That key can do nothing else.
 
+import { appOfHost } from '../../../shared/apps.ts'
 import { fromB64, Tunnel, TunnelError, TUNNEL_PATH } from '../../../shared/tunnel.ts'
 import { dialTo, keep, kept, openKey, type FrameKey } from '../e2ekeep.ts'
 import { throughTunnel, type Sw } from './through.ts'
@@ -10,7 +11,7 @@ sw.addEventListener('install', () => void sw.skipWaiting())
 sw.addEventListener('activate', (e) => e.waitUntil(sw.clients.claim()))
 sw.addEventListener('message', (e) => { if (e.data?.type === 'claim') e.waitUntil(sw.clients.claim()) })
 
-const machine = /^\/m\/([a-z0-9-]{1,40})\//.exec(location.pathname)![1], base = `/m/${machine}`
+const appId = appOfHost(location.host), machine = appId ?? /^\/m\/([a-z0-9-]{1,40})\//.exec(location.pathname)![1], base = appId ? '' : `/m/${machine}`
 let open: Promise<Tunnel> | null = null
 async function tunnel(): Promise<Tunnel> {
   const have = await open?.catch(() => null)

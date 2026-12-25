@@ -7,13 +7,13 @@ import { Sidebar } from './components/Sidebar.tsx'
 import { SessionView } from './components/SessionView.tsx'
 import { Splitter, useWidth } from './components/Splitter.tsx'
 import { AppearanceDialog } from './components/AppearanceDialog.tsx'
-import { ArtifactCheck, ArtifactsView, ArtifactWindow, PublishToasts } from './components/Artifacts.tsx'
+import { ArtifactCheck, ArtifactsView, ArtifactWindow, AppWindow, PublishToasts } from './components/Artifacts.tsx'
 import { useFavicon } from './favicon.tsx'
 import { ChevronIcon, MenuIcon } from './components/Icons.tsx'
 import { initTooltips } from './tooltip.ts'
 import { initPeek } from './peek.ts'
 import { startAttention } from './attention.ts'
-import { artifactWindow, closeLinkedNew, initUrl, linkedNew, newTab, openSession } from './url.ts'
+import { appWindow, artifactWindow, closeLinkedNew, initUrl, linkedNew, newTab, openSession } from './url.ts'
 import { NewSession } from './components/NewSession.tsx'
 import { EncryptionBanner, PairDialogs } from './components/Encryption.tsx'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
@@ -45,7 +45,7 @@ function App() {
     : sel?.title
   const tabTitle = onView ? `${onView} · Codinger` : workspaces().length > 1 ? `${ws.name} · Codinger` : 'Codinger'
   // The tab with only an artifact has the artifact's title (ArtifactWindow).
-  useEffect(() => { if (!artifactWindow) document.title = tabTitle }, [tabTitle])
+  useEffect(() => { if (!artifactWindow && !appWindow) document.title = tabTitle }, [tabTitle])
   useCritterIcons(st.sessions)
 
   // The first load asks for a colour; the welcome stays until you close it.
@@ -53,12 +53,12 @@ function App() {
   useEffect(() => { if (st.loaded && !st.settings.appearance) setWelcome(true) }, [st.loaded])
 
   // A tab with only an artifact and its chat.
-  if (artifactWindow) return (
+  if (artifactWindow || appWindow) return (
     <div className="app artifact-window-app">
       <main>
         <SignIn />
         <EncryptionBanner />
-        <ArtifactWindow name={artifactWindow.name} v={artifactWindow.v} />
+        {appWindow ? <AppWindow id={appWindow} /> : <ArtifactWindow name={artifactWindow!.name} v={artifactWindow!.v} />}
       </main>
       <PairDialogs />
       <ConfirmDialog />
@@ -346,5 +346,5 @@ void start()
 initTooltips()
 initPeek()
 // A window with one artifact only is not a session on view.
-if (!artifactWindow) startAttention()
+if (!artifactWindow && !appWindow) startAttention()
 createRoot(document.getElementById('root')!).render(<App />)

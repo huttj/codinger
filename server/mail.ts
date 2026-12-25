@@ -15,6 +15,7 @@
 // sender can list, change and take back its messages that wait (edit_queue), and hears once
 // when one has waited WAIT_NOTE (unless it sent it with wait_note false).
 
+import { closeAll } from './apps.ts'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -734,6 +735,7 @@ export function mailTools(id: string): Tool[] {
         if (s.meta.archived) return `"${s.meta.title}" is already archived.`
         if (busy(s.meta)) throw new Error(`"${s.meta.title}" is in a turn. Wait until it is idle, or stop it with stop_session first.`)
         s.meta.archived = true
+        closeAll(s.meta)
         s.stop()
         ctx.changed()
         return `Archived "${s.meta.title}". A message from its parent takes it out of the archive again, if the user says yes.`

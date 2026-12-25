@@ -778,7 +778,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
   const { sessions, artifacts } = useStore()
   const parent = sessions.find((x) => x.id === s.parentId)
   const made = artifactsOf(artifacts, s.id)
-  const asks = sendAsksOf(sessions, s.id).length + (s.starts?.filter((a) => !a.started && !a.dropped).length ?? 0) + (s.outbox?.length ?? 0) + (s.e2eAsks?.filter((a) => !a.answer).length ?? 0)
+  const asks = sendAsksOf(sessions, s.id).length + (s.starts?.filter((a) => !a.started && !a.dropped).length ?? 0) + (s.outbox?.length ?? 0) + (s.e2eAsks?.filter((a) => !a.answer).length ?? 0) + (s.apps?.filter((a) => a.state === 'asked').length ?? 0)
   return (
     // A link to the session, so a Cmd+click or a middle click opens it in a new tab in the background, as the browser does.
     <a href={sessionUrl(s.id, s)} draggable={false} className={`row${active ? ' active' : ''}${s.unread ? ' unread' : ''}${alertOf(s) ? ' alert' : ''}${s.status === 'error' ? ' error' : ''}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={(e) => { if (!newTab(e)) { e.preventDefault(); select(s.id) } }} onPointerDown={onPointerDown} onContextMenu={onMenu && ((e) => onMenu(e, rowItems(s)))}>
@@ -792,7 +792,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
           {made > 0 && <span className="row-icon row-artifacts" data-tip={made === 1 ? 'It worked on an artifact' : `It worked on ${made} artifacts`} data-tip-at="right"><ArtifactIcon size={11} /></span>}</span>
       </span>
       {!!s.pendingCritical && <span className="count critical" data-tip="Critical items" data-tip-at="right">{s.pendingCritical}</span>}
-      {asks > 0 && <span className="count held" data-tip="Asks to send a message or start a session: it waits for your OK" data-tip-at="right">{asks}</span>}
+      {asks > 0 && <span className="count held" data-tip="Asks for something (a message, a session, an app, encryption): it waits for your OK" data-tip-at="right">{asks}</span>}
       {s.kind === 'worker' && !s.archived && (
         <span className="row-close" role="button" title="Archive session" onClick={(e) => { e.preventDefault(); e.stopPropagation(); void closeSession(s.id) }}><XIcon size={12} /></span>
       )}

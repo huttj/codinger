@@ -5,9 +5,11 @@
   "name": "codinger-web",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
-  "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/_remote/*", "/m/*", "/s/*"] },
+  "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": true },
   // artifacts.codinger.app: a machine's artifacts, on a host of their own (src/index.ts).
-  "routes": [{ "pattern": "web.codinger.app", "custom_domain": true }, { "pattern": "artifacts.codinger.app", "custom_domain": true }],
+  "routes": [{ "pattern": "web.codinger.app", "custom_domain": true }, { "pattern": "artifacts.codinger.app", "custom_domain": true }, { "pattern": "*.codinger.app/*", "zone_name": "codinger.app" }],
+  // *.codinger.app: a local app of a machine, at app-<id>.codinger.app. It needs a proxied DNS record for
+  // * (AAAA 100::), which wrangler does not make. This route also gets the two hosts above it.
   // Also at codinger-web.<account>.workers.dev, for networks where web.codinger.app does not resolve.
   "workers_dev": true,
   "preview_urls": false,

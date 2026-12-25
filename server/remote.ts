@@ -32,6 +32,7 @@ import { FROM_HEADER, machineName, PART_BYTES, PARTS_AHEAD, PING, PONG, REQ_HEAD
 import { cleanSharing, DEFAULT_SHARING, type Sharing } from '../shared/sharing.ts'
 import { DEFAULT_HUB, hubName } from '../shared/hub.ts'
 import type { RemoteStatus } from '../shared/types.ts'
+import { APP_PATH } from '../shared/apps.ts'
 import { DATA } from './store.ts'
 import { iconOf } from './icons.ts'
 import { dropSubs, e2eIncoming, e2eLevel, e2ePeer, gzip, keepSub, packs, pushSubs, startE2e } from './e2e.ts'
@@ -103,6 +104,9 @@ function localHeaders(h: Record<string, string>, from?: Caller, encrypted = fals
   return { ...out, ...(from ? { [FROM_HEADER]: JSON.stringify(from) } : {}), ...(encrypted ? { [TUNNEL_HEADER]: '1' } : {}) }
 }
 export const TUNNEL_HEADER = 'x-codinger-tunnel'
+// The request is for a local app at the app's own address, or from another machine's server: never from a
+// page of Codinger's own origin, where an app's script must not run.
+export const APP_HEADER = 'x-codinger-app'
 
 // The hub and this machine's token, to publish there (server/share.ts); null before it is connected.
 export const hubAuth = () => saved.token ? { hub: hubUrl(), token: saved.token } : null
@@ -204,6 +208,7 @@ function connect() {
   const chans = new Map<string, { in(data: string): void; end(): void }>()
   // Answers going in parts; null until the hub says it takes them.
   let outs: Map<string, Out> | null = null
+  sendHub = (m) => { if (hub === ws) send(m) }
   const send = (m: MachineMsg) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)) }
   // A socket can die with no close on either end (a dropped route): both still say connected,
   // and requests for this machine wait at the hub until they time out. The hub's runtime answers
@@ -225,7 +230,7 @@ function connect() {
     let m: HubMsg
     try { m = JSON.parse(String(raw)) } catch { return }
     // The hub says who this machine is there (a rename or a new display name, from anywhere).
-    if (m.t === 'hello') { outs = m.parts ? outs ?? new Map() : null; saved.name = m.name; if (m.label) saved.label = m.label; else delete saved.label; save(); tell(); return }
+    if (m.t === 'hello') { send({ t: 'apps', ids: apps() }); outs = m.parts ? outs ?? new Map() : null; saved.name = m.name; if (m.label) saved.label = m.label; else delete saved.label; save(); tell(); return }
     if (m.t === 'bye') {
       if (m.why === 'forgotten') { unlink(); save(); disconnect(); tell() }
       else { disconnect(); wait = 1000; connect() }
@@ -263,6 +268,18 @@ function connect() {
   ws.on('error', () => { /* the close handler tries again */ })
 }
 let wait = 1000
+
+// The local apps that are open (server/apps.ts), for the hub: again when they change.
+let sendHub: (m: MachineMsg) => void = () => {}
+let apps: () => string[] = () => [], told = ''
+export const onApps = (f: () => string[]) => { apps = f }
+export function appsChanged() { const ids = apps(), s = ids.join(); if (s !== told) { told = s; sendHub({ t: 'apps', ids }) } }
+// A request to another machine, for this machine's own page: encrypted when it can be.
+export async function farFetch(target: string, init: { method: string; headers: Record<string, string>; body: Uint8Array | null }): Promise<Response> {
+  const r = await throughTunnel(target, init)
+  if (r instanceof Error) throw r
+  return r ?? await fetch(hubUrl() + target, { method: init.method, headers: { ...init.headers, authorization: `Bearer ${saved.token}` }, body: init.body as Uint8Array<ArrayBuffer> | null, redirect: 'manual' })
+}
 
 function disconnect() {
   if (retry) { clearTimeout(retry); retry = null }
@@ -324,20 +341,22 @@ class TunnelChan {
 }
 
 // What comes out of an encrypted connection, replayed here as request() and Chan do.
-// key: the paired browser's or machine's public key (KEY_HEADER). artifacts: only the artifacts server answers.
+// key: the paired browser's or machine's public key (KEY_HEADER). only: 'artifacts' (the artifacts server answers), or a local
+// app's id (server/apps.ts).
 export const KEY_HEADER = 'x-codinger-key'
-function tunnelHandlers(from: Caller, artifacts: boolean, key: string): Handlers {
+function tunnelHandlers(from: Caller, only: string | undefined, key: string): Handlers {
+  const artifacts = only === 'artifacts', app = artifacts ? undefined : only
   const to = artifacts ? artPort : port, local = `127.0.0.1:${to}`
   const headersOf = (h: Record<string, string>) => {
     const low = Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), String(v)]))
-    return { ...localHeaders(Object.fromEntries(REQ_HEADERS.flatMap((k) => low[k] ? [[k, low[k]]] : [])), from, true), host: local, ...(artifacts ? { 'x-codinger-base': `/m/${saved.name}` } : { origin: `http://${local}` }), 'x-codinger-remote': '1', [KEY_HEADER]: key }
+    return { ...localHeaders(Object.fromEntries(REQ_HEADERS.flatMap((k) => low[k] ? [[k, low[k]]] : [])), from, true), host: local, ...(artifacts ? { 'x-codinger-base': `/m/${saved.name}` } : { origin: `http://${local}` }), 'x-codinger-remote': '1', [KEY_HEADER]: key, ...(app || from.kind === 'machine' ? { [APP_HEADER]: '1' } : {}) }
   }
   return {
     http: (q: Req) => new Promise<Res>((ok, no) => {
       if (!q.path.startsWith('/')) throw new Error('Bad address')
-      const r = http.request({ host: '127.0.0.1', port: to, method: q.method, path: q.path, headers: headersOf(q.headers), signal: q.signal }, (res) => {
+      const r = http.request({ host: '127.0.0.1', port: to, method: q.method, path: app ? `${APP_PATH}${app}${q.path}` : q.path, headers: headersOf(q.headers), signal: q.signal }, (res) => {
         const headers: Record<string, string> = {}
-        for (const h of artifacts ? [...RES_HEADERS, 'location'] : RES_HEADERS) { const v = res.headers[h]; if (v) headers[h] = String(v) }
+        for (const h of only || q.path.startsWith(APP_PATH) ? [...RES_HEADERS, 'location'] : RES_HEADERS) { const v = res.headers[h]; if (v) headers[h] = String(v) }
         const status = res.statusCode ?? 502
         const gz = status === 200 && packs(headers['content-type'] ?? '')
         if (!gz && res.headers['content-length']) headers['content-length'] = String(res.headers['content-length'])
@@ -348,7 +367,7 @@ function tunnelHandlers(from: Caller, artifacts: boolean, key: string): Handlers
       else r.end()
     }),
     ws: (p: string, s: Sock) => {
-      if (artifacts) return s.close()
+      if (only) return s.close()
       const early: string[] = [], ws = new WebSocket(`ws://${local}${p.startsWith('/') ? p : '/'}`, { headers: headersOf({}) })
       const out = batch((list) => { for (const d of list) s.send(d) })
       s.onmessage = (e) => { if (ws.readyState === WebSocket.OPEN) ws.send(e.data); else early.push(e.data) }
@@ -393,10 +412,10 @@ function request(local: string, m: Extract<HubMsg, { t: 'req' }>, send: (m: Mach
     headers: { ...localHeaders(m.headers, m.from), host: `127.0.0.1:${artPort}`, 'x-codinger-base': `/m/${saved.name}`, 'x-codinger-remote': '1' },
   } : {
     host: '127.0.0.1', port, method: m.method, path: m.path,
-    headers: { ...localHeaders(m.headers, m.from), host: local, origin: `http://${local}`, 'x-codinger-remote': '1' },
+    headers: { ...localHeaders(m.headers, m.from), host: local, origin: `http://${local}`, 'x-codinger-remote': '1', ...(m.app || (m.from?.kind === 'machine' && m.path.startsWith(APP_PATH)) ? { [APP_HEADER]: '1' } : {}) },
   }, (res) => {
     const headers: Record<string, string> = {}
-    for (const h of RES_HEADERS) { const v = res.headers[h]; if (v) headers[h] = String(v) }
+    for (const h of m.app || m.path.startsWith(APP_PATH) ? [...RES_HEADERS, 'location'] : RES_HEADERS) { const v = res.headers[h]; if (v) headers[h] = String(v) }
     let parts: Buffer[] = [], size = 0, inParts = false, ahead = 0, done = false
     const flush = (end: boolean) => {
       send({ t: 'part', id: m.id, data: Buffer.concat(parts).toString('base64'), ...(end ? { end } : {}) })

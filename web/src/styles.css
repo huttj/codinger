@@ -2664,3 +2664,5 @@ button.running-task.bg-task { cursor: pointer; }
 .only-mark { display: inline-flex; align-items: center; color: var(--ok); line-height: 0; }
 .locked-note { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 60px 24px; }
 .locked-note p { margin: 0; max-width: 46ch; }
+.app-program code { font-size: calc(11.5px * var(--fs, 1)); overflow-wrap: anywhere; }
+.app-only { display: flex; flex-direction: row; align-items: baseline; gap: 8px; margin: 4px 0; }

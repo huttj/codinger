@@ -36,6 +36,11 @@ The hub needs two host names on your domain, and their names must start with `we
 - `artifacts.example.com`: artifact pages. They run on a host of their own, so that their
   scripts never run as the hub's page.
 
+Local apps of your machines open at `app-<id>.example.com`. For these, the config has a route for
+`*.example.com/*`, and you make one DNS record yourself: type `AAAA`, name `*`, content `100::`,
+proxied. The route gets every host below your domain that has no route of its own. If you use other hosts
+there, remove the route from the config: then local apps do not open through the hub.
+
 The hub and the page find one host from the other by that start (`web.` to `artifacts.`), so
 other names do not work. You do not make DNS records: `wrangler deploy` makes them.
 

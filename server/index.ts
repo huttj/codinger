@@ -53,8 +53,10 @@ import { blame, initFileHistory, noteEdit, record as recordVersion, versions } f
 import { claim, refresh, toolEnded, toolStarted, whoChanged } from './changes.ts'
 import { CLAUDE, authState, cancelLogin, childEnv, initAuth, needed as authNeeded, startLogin, submitCode } from './auth.ts'
 import { deviceType, findDevice } from './device.ts'
-import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote, KEY_HEADER, TUNNEL_HEADER } from './remote.ts'
+import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote, APP_HEADER, appsChanged, farFetch, KEY_HEADER, onApps, TUNNEL_HEADER } from './remote.ts'
 import { e2eLevel, e2ePeers, e2eState, e2eSync, goPlain, grant, guestAnswer, guestCancel, guestStart, hostAnswer, hostOpen, keepSub, removeDevice, setLevel } from './e2e.ts'
+import { answerApp, AppError, appOf, appRequest, appTool, closeAll, doorTo, openApps, startApps } from './apps.ts'
+import { APP_ID, APP_PATH } from '../shared/apps.ts'
 import { answerE2e, e2eNote, e2eTool, startE2eTool } from './e2etool.ts'
 import { accessNote, artifactAllowed, artifactsFor, checkApi, Denied, filterMsg, filterTasks, levelIn, mustSeal, seals, sharingDeps, whoIs, type Who } from './sharing.ts'
 import { startUpdates, updateModeChanged, updateNow, updatePrompt, updateStatus } from './update.ts'
@@ -382,7 +384,7 @@ function launchFor(meta: SessionMeta): () => Launch {
         '--mcp-config', JSON.stringify({ mcpServers: { codinger: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp/${MCP_TOKEN}/look/${meta.id}` } } }),
         // Started with your MCP servers off: only Codinger's, until one is turned on (server/mcpservers.ts).
         ...(meta.mcp ? ['--strict-mcp-config'] : []),
-        '--allowedTools', `mcp__codinger__set_look,mcp__codinger__hub_encryption,mcp__codinger__set_title,mcp__codinger__claim_changes,mcp__codinger__start_task,mcp__codinger__stop_task,mcp__codinger__list_tasks,mcp__codinger__show_artifact,mcp__codinger__show_file,${MAIL_TOOLS.map((t) => `mcp__codinger__${t}`).join(',')},mcp__codinger__list_workspaces,mcp__codinger__create_workspace,mcp__codinger__update_workspace,mcp__codinger__move_sessions_to_workspace${settings.estimates !== false ? ESTIMATE_TOOLS.map((t) => `,mcp__codinger__${t}`).join('') : ''}${meta.mcp && settings.mcpClaude !== false ? ',mcp__codinger__use_mcp_server' : ''}`,
+        '--allowedTools', `mcp__codinger__set_look,mcp__codinger__hub_encryption,mcp__codinger__open_app,mcp__codinger__set_title,mcp__codinger__claim_changes,mcp__codinger__start_task,mcp__codinger__stop_task,mcp__codinger__list_tasks,mcp__codinger__show_artifact,mcp__codinger__show_file,${MAIL_TOOLS.map((t) => `mcp__codinger__${t}`).join(',')},mcp__codinger__list_workspaces,mcp__codinger__create_workspace,mcp__codinger__update_workspace,mcp__codinger__move_sessions_to_workspace${settings.estimates !== false ? ESTIMATE_TOOLS.map((t) => `,mcp__codinger__${t}`).join('') : ''}${meta.mcp && settings.mcpClaude !== false ? ',mcp__codinger__use_mcp_server' : ''}`,
         // Agents ask with <ask> cards. The permission card cannot send answers to this tool, so an Allow would give the agent no answer.
         '--disallowedTools', 'AskUserQuestion',
         // Artifacts live in one folder for every session (server/artifacts.ts).
@@ -589,6 +591,12 @@ function boardsSoon() { if (!autoTimer) autoTimer = setTimeout(() => { autoTimer
 setInterval(boardsAuto, 15_000).unref()
 startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify, cacheGuard: () => settings.cacheGuard ?? DEFAULT_CACHE_GUARD, interrupts: () => ({ on: !settings.noInterrupts, critical: !!settings.interruptCritical }) })
 // Messages to and from sessions on your other machines (server/remotemail.ts).
+onApps(openApps)
+startApps({
+  metas, meta: (id) => sessions.get(id)?.meta, ownPorts: () => [PORT, artifactsPort], frames: () => [...UI_ORIGINS, ...hubOrigins(remoteStatus().hub)],
+  changed: () => { metaChanged(); appsChanged() }, push: notify, note: (id, text) => { const s = sessions.get(id); if (s) noteTo(s, text) },
+  show: (sid, id) => broadcast({ type: 'preview', sessionId: sid, target: { app: id }, at: Date.now() }),
+})
 startE2eTool({
   meta: (id) => sessions.get(id)?.meta, artifact: (name) => listArtifacts().find((x) => x.name === name), markArtifact: (name, on) => { sealArtifact(name, on); artifactsChanged() },
   changed: metaChanged, push: notify, note: (id, text) => { const s = sessions.get(id); if (s) noteTo(s, text) },
@@ -1210,6 +1218,14 @@ function mayE2e(headers: http.IncomingHttpHeaders, who = whoIs(headers)): boolea
   if (!who.remote) return true
   return !!headers[TUNNEL_HEADER] && !!who.access && (who.access.all || who.access.manage)
 }
+async function grantFor(req: http.IncomingMessage) {
+  const b = await json(req), what = String(b.what ?? 'artifacts'), who = whoIs(req.headers)
+  if (what !== 'artifacts') {
+    const x = appOf(what)
+    if (!x || x.app.state !== 'open' || !levelIn(who, x.meta.workspace)) throw new HttpError(404, 'This app is not open. Ask the session to open it again.')
+  }
+  return grant(String(req.headers[KEY_HEADER]), b.pub, what)
+}
 async function e2eApi(req: http.IncomingMessage, res: http.ServerResponse, method: string, what: string | undefined) {
   const caller = callerOf(req.headers), tunnel = !!req.headers[TUNNEL_HEADER]
   // Between two paired machines: each checks what it takes from the other.
@@ -1218,7 +1234,7 @@ async function e2eApi(req: http.IncomingMessage, res: http.ServerResponse, metho
   if (method === 'GET' && what === 'peers' && tunnel) return send(res, 200, e2ePeers())
   // A key for an artifact's frame in a paired browser.
   if (method === 'POST' && what === 'grant' && tunnel && caller?.kind === 'web') {
-    try { return send(res, 200, grant(String(req.headers[KEY_HEADER]), (await json(req)).pub)) } catch (e) { throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message) }
+    try { return send(res, 200, await grantFor(req)) } catch (e) { throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message) }
   }
   // A paired browser's push subscription: its notifications then come encrypted end to end.
   if (method === 'POST' && what === 'push' && tunnel) return send(res, 200, { ok: keepSub((await json(req)).sub) })
@@ -1249,6 +1265,22 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   // A caller through web.codinger.app: only what this machine shares with it (server/sharing.ts).
   const who = whoIs(req.headers)
   checkApi(who, method, parts, (what) => new HttpError(404, what))
+
+  // A local app, for its own address on the hub, or for another machine's server (server/apps.ts).
+  if (a === 'app' && id) {
+    const x = req.headers[APP_HEADER] ? appOf(id) : null
+    if (!x || !levelIn(who, x.meta.workspace) || (who.remote && !who.access)) throw notFound()
+    const plain = who.remote && !who.encrypted
+    if (plain && (x.app.encryptedOnly || x.meta.encryptedOnly)) throw new HttpError(403, 'This app is "encrypted only". Pair this browser or machine in Settings → Remote access.')
+    return await appRequest(id, url.pathname.slice(APP_PATH.length + id.length) + url.search, req, res, levelIn(who, x.meta.workspace) !== 'write')
+  }
+  // Where this machine's own page shows an app: a port here. machine: the app is on that one.
+  if (a === 'app-door' && id && method === 'GET') {
+    if (who.remote) throw notFound()
+    const far = url.searchParams.get('machine') ?? ''
+    if (!APP_ID.test(id) || (far && !/^[a-z0-9-]{1,40}$/.test(far)) || (!far && !appOf(id))) throw notFound()
+    return send(res, 200, { port: await doorTo(`${far}~${id}`, id, far ? (p, init) => farFetch(`/m/${far}${APP_PATH}${id}${p}`, init) : undefined) })
+  }
 
   // Remote access (server/remote.ts): set up on this machine only, not from the web.
   if (a === 'remote') {
@@ -1749,7 +1781,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (body.encryptedOnly) for (const [ws, w] of sockets) if (w.remote && !w.encrypted) ws.close(1012, 'Encrypted only')
     }
     if (typeof body.starred === 'boolean' && s.meta.kind === 'worker') s.meta.starred = body.starred || undefined
-    if (typeof body.archived === 'boolean' && s.meta.kind === 'worker') { s.meta.archived = body.archived; if (body.archived) s.stop() }
+    if (typeof body.archived === 'boolean' && s.meta.kind === 'worker') { s.meta.archived = body.archived; if (body.archived) { s.stop(); closeAll(s.meta); appsChanged() } }
     // A thinking level mid-chat: only agents that take one (LIVE_EFFORT); Default is set at the start only.
     if (typeof body.effort === 'string') {
       if (!LIVE_EFFORT.includes(providerOf(s.meta))) throw new HttpError(400, `${PROVIDER_NAMES[providerOf(s.meta)].cli} takes its thinking level only when it starts`)
@@ -1936,6 +1968,11 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       try { await decideRemote(s, String(c), choice, String(body.note ?? '')) } catch (e) { throw new HttpError(404, (e as Error).message) }
       return send(res, 200, { ok: true })
     }
+    // Your Open or Do not open on a local app (open_app), or your Close on an open one.
+    case 'app':
+      if (body.encryptedOnly === false && s.meta.apps?.find((x) => x.id === c)?.encryptedOnly && !mayE2e(req.headers, who)) throw new HttpError(403, 'Take “encrypted only” off on the machine itself, or in a paired browser')
+      try { answerApp(s.meta, String(c), body.open === true, { encryptedOnly: typeof body.encryptedOnly === 'boolean' ? body.encryptedOnly : undefined, note: String(body.note ?? '') }) } catch (e) { throw new HttpError(400, (e as Error).message) }
+      return send(res, 200, { ok: true })
     // Your answer to what this session asked for with hub_encryption.
     case 'encryption':
       if (!mayE2e(req.headers, who)) throw new HttpError(403, 'Answer this on the machine itself, or in a paired browser')
@@ -2052,7 +2089,7 @@ const server = http.createServer(async (req, res) => {
     // this machine's token (a caller would then act as this machine there).
     if (req.headers['x-codinger-remote'] && (url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/'))) throw new HttpError(403, 'Not through web.codinger.app')
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
-    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), boardTool(look), e2eTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
+    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), boardTool(look), e2eTool(look), appTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
     // The web UI asks this first; here it is a machine's own page.
     if (url.pathname === '/_remote/whoami') return send(res, 200, { web: false })
     if (url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || /^\/api\/remote\/push\/(key|subscribe|unsubscribe)$/.test(url.pathname)) return await remoteProxy(req, res, url)
@@ -2060,7 +2097,7 @@ const server = http.createServer(async (req, res) => {
     if (vite) return vite.middlewares(req, res)
     serveStatic(url.pathname, res, req.headers['x-codinger-remote'] ? `/m/${remoteName()}` : '')
   } catch (e) {
-    const status = e instanceof HttpError || e instanceof Denied ? e.status : 500
+    const status = e instanceof HttpError || e instanceof Denied || e instanceof AppError ? e.status : 500
     if (status === 500) console.error(e)
     if (!res.headersSent) send(res, status, { error: e instanceof Error ? e.message : String(e) })
   }

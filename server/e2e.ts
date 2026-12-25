@@ -22,8 +22,9 @@ const DAY = 24 * 3600_000
 const SEEN_MS = 10 * 60_000
 
 // A key that a paired browser vouched for (by: that browser's key): an artifact's frame, which may read
-// artifacts here and nothing else, until a time.
-type Grant = { pub: string; by: string; what: 'artifacts'; until: number }
+// artifacts here and nothing else (what: 'artifacts'), or a local app's, which may use that app and
+// nothing else (what: the app's id), until a time.
+type Grant = { pub: string; by: string; what: string; until: number }
 const GRANT_MS = 12 * 3600_000
 
 type Saved = { subs: Subscription[]; grants: Grant[]; level: E2eLevel; key?: { pub: string; pkcs8: string }; devices: Device[]; removed: { pub: string; at: number }[] }
@@ -35,8 +36,8 @@ type Ctx = {
   id(): Promise<string | undefined>       // this machine's id on the hub
   changed(): void                         // tell the pages
   dial(machine: string): Promise<Pipe>    // a WebSocket to another machine's TUNNEL_PATH
-  // What comes in through an encrypted connection; artifacts: only for the artifacts server.
-  handlers(from: Caller, artifacts: boolean, key: string): Handlers
+  // What comes in through an encrypted connection. only: 'artifacts', or a local app's id.
+  handlers(from: Caller, only: string | undefined, key: string): Handlers
   dropPlain(): void                       // end the plain connections that are open
   full(d: Device): boolean                // this machine shares everything with that machine
   online(): Promise<string[]>             // the other machines that are on line
@@ -112,7 +113,7 @@ export async function e2eIncoming(pipe: Pipe, first: string, from?: Caller) {
     me: await me(), known: (pub) => !!device(pub) || !!grantOf(pub), level: saved.level,
     // The key says who asks, not the hub. The page's own list of machines is read by id, so a
     // machine without one (an older hub) gets no more than its sharing settings give to nobody.
-    handlers: (pub) => { const g = grantOf(pub), d = device(g ? g.by : pub)!; return ctx.handlers(d.kind === 'web' ? { kind: 'web', email: '' } : { kind: 'machine', id: d.id ?? '', name: d.name }, !!g, d.pub) },
+    handlers: (pub) => { const g = grantOf(pub), d = device(g ? g.by : pub)!; return ctx.handlers(d.kind === 'web' ? { kind: 'web', email: '' } : { kind: 'machine', id: d.id ?? '', name: d.name }, g?.what, d.pub) },
   }).catch(() => { pipe.close(); return null })
   if (!r) return
   const set = open.get(r.pub) ?? new Set()
@@ -130,10 +131,10 @@ export async function e2eIncoming(pipe: Pipe, first: string, from?: Caller) {
 
 // A key for a frame, asked for by the paired browser that shows it. The caller of the request is known
 // by its kind only, so the browser's own key comes from its connection (server/remote.ts).
-export function grant(by: string, pub: unknown): { until: number } {
+export function grant(by: string, pub: unknown, what: string): { until: number } {
   if (!device(by) || !isPub(pub) || device(pub)) throw new Error('Not a key')
   const until = Date.now() + GRANT_MS
-  saved.grants = [...saved.grants.filter((g) => g.until > Date.now() && g.pub !== pub), { pub, by, what: 'artifacts' as const, until }].slice(-200)
+  saved.grants = [...saved.grants.filter((g) => g.until > Date.now() && g.pub !== pub), { pub, by, what, until }].slice(-200)
   save()
   return { until }
 }

@@ -357,6 +357,29 @@ export function artifactSrc(path: string, port: number): string | null {
   return state.web && m && needsWorker(`/m/${m}/`) ? `${base}/_codinger/start#${path}` : base + path
 }
 
+// A local app (shared/apps.ts): its session, and where this page shows it. On the hub: at the app's own
+// host, by way of the frame's key when the connection is encrypted. On a machine: at a port that its
+// server opens for it (server/apps.ts, doorTo), asked for once.
+export const appSession = (id: string) => state.sessions.find((s) => s.apps?.some((a) => a.id === id))
+const doors = new Map<string, string | null>()
+export function appSrc(id: string): string | null {
+  const s = appSession(id)
+  if (!s) return null
+  const machine = machineOf(s.id)
+  if (state.web) {
+    if (!location.hostname.startsWith('web.')) return null
+    const base = location.origin.replace('//web.', `//app-${id}.`)
+    return needsWorker(`/m/${machine}/`) ? `${base}/_codinger/start#/` : `${base}/`
+  }
+  const key = `${machine}~${id}`
+  if (!doors.has(key)) {
+    doors.set(key, null)
+    void api<{ port: number }>(`/api/app-door/${id}${machine ? `?machine=${encodeURIComponent(machine)}` : ''}`, 'GET', undefined, LOCAL)
+      .then((r) => { doors.set(key, `http://localhost:${r.port}/`); changed() }).catch(() => { setTimeout(() => doors.delete(key), 5000) })
+  }
+  return doors.get(key) ?? null
+}
+
 // The hub's name in text ("web.codinger.app"): on the hub, this page's own; on a machine, the hub it
 // reaches (shared/hub.ts).
 export const hubLabel = () => hubName(state.web ? location.origin : state.machines[LOCAL]?.remote?.hub ?? DEFAULT_HUB)
@@ -605,7 +628,7 @@ export async function start() {
   if (who.web) {
     if (!who.email) { location.href = signIn(); return }
     state.email = who.email
-    await startE2e({ machines: () => known, changed, reconnect })
+    await startE2e({ machines: () => known, changed, reconnect, appMachine: (id) => { const s = appSession(id); return s && machineOf(s.id) } })
   } else {
     state.machines[LOCAL] = blank(LOCAL)
     void connect(LOCAL)

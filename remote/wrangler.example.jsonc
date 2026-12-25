@@ -7,10 +7,13 @@
   "name": "codinger-web",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
-  "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/_remote/*", "/m/*", "/s/*"] },
+  "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": true },
   // Two hosts on a domain in your Cloudflare account. The names must start with "web." and
   // "artifacts.": the hub and the page find one host from the other by that start.
-  "routes": [{ "pattern": "web.example.com", "custom_domain": true }, { "pattern": "artifacts.example.com", "custom_domain": true }],
+  "routes": [{ "pattern": "web.example.com", "custom_domain": true }, { "pattern": "artifacts.example.com", "custom_domain": true }, { "pattern": "*.example.com/*", "zone_name": "example.com" }],
+  // The third is for local apps (app-<id>.example.com). It gets every host below your domain that has no
+  // route of its own, so take it out when you use other hosts there; then local apps do not open through
+  // the hub. It needs a proxied DNS record: type AAAA, name *, content 100::.
   "workers_dev": false,
   "preview_urls": false,
   // ALLOWED_EMAILS: the addresses that can sign in, comma-separated. MAIL_FROM: the sender of the
