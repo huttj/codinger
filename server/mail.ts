@@ -27,7 +27,7 @@ import type { Session } from './session.ts'
 import type { Tool } from './mcp.ts'
 import { knownProviders } from './providers.ts'
 import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
-import { checkStart, isRemoteId, otherMachines, ownId, remoteSessions, sendRemote, startThere } from './remotemail.ts'
+import { checkStart, isRemoteId, otherMachines, ownId, readRemote, remoteSessions, sendRemote, startThere } from './remotemail.ts'
 import { remoteName } from './remote.ts'
 import { arrive, discard, findFiles, stage } from './mailfiles.ts'
 
@@ -197,11 +197,13 @@ export function flushMail(s: Session) {
   if (parts.length) s.send(parts, { from: 'mail', ...ctx.hidden(s, parts) })
 }
 
-// The messages ready to go in, taken off the session's list.
-export function takeMail(s: Session): Part[] {
-  const ready = (s.meta.mail ?? []).filter((m) => !m.held && !m.step)
+// The messages ready to go in, taken off the session's list. now: you pressed Send, so a
+// child's message that waits for its next step goes too.
+export function takeMail(s: Session, now = false): Part[] {
+  const waits = (m: Mail) => !!m.held || (!!m.step && !now)
+  const ready = (s.meta.mail ?? []).filter((m) => !waits(m))
   if (!ready.length) return []
-  s.meta.mail = s.meta.mail!.filter((m) => m.held || m.step)
+  s.meta.mail = s.meta.mail!.filter(waits)
   return partsOf(s, ready)
 }
 
@@ -486,26 +488,68 @@ export function mailTools(id: string): Tool[] {
   return [
     {
       name: 'list_sessions',
-      description: 'The other Codinger sessions (each a full Claude Code session with a name): id, title, directory, status, workspace, parent and children, what each is to you, its context use and its prompt cache, and whether it takes messages from you (every session does, unless it closed its inbox with set_inbox; a message to a session in another workspace waits for the user\'s OK). It also lists your archived children. A message to a session whose cache expired writes its whole context to the cache again, at full price, and with a large context it waits for the user\'s OK: write to such a session only when you have something it needs, not only to thank it or to say that you got its message.',
-      inputSchema: { type: 'object', properties: { machine: { type: 'string', description: 'The name of another of the user\'s machines (the last entry lists them): the sessions there that this machine may see. Their ids are <machine>~<id>; send_message takes them. Omit it for the sessions on this machine.' } } },
-      run: async ({ machine }) => {
+      description: 'Find other Codinger sessions (each a full Claude Code session with a name). Say what you look for: all filters you give must match. With no filter you get you, your parent, your children (archived too) and your siblings, then the sessions with the most recent activity, up to limit. Each line: id, title, directory, status, workspace, what it is to you, its context use and its prompt cache, parent and children, and only when they differ from the usual: archived, a closed inbox, and whether a message needs the user\'s OK (a session in another workspace that is not your parent or child). A message to a session whose cache expired writes its whole context to the cache again, at full price, and with a large context it waits for the user\'s OK: write to such a session only when you have something it needs, not only to thank it or to say that you got its message.',
+      inputSchema: { type: 'object', properties: {
+        query: { type: 'string', description: 'Words that must all be in the title, the id or the directory (any case).' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'Exact session ids, for example to check an @ id the user gave.' },
+        workspace: { type: 'string', description: 'A workspace name or id.' },
+        folder: { type: 'string', description: 'A directory: the sessions that work in it or below it.' },
+        is: { type: 'string', enum: ['family', 'children', 'any'], description: 'family: you, your parent, your children and your siblings. children: your children and their children. any (the default): no filter.' },
+        status: { type: 'string', enum: ['busy', 'idle'], description: 'busy: in a turn now. idle: not in a turn.' },
+        archived: { type: 'boolean', description: 'true: also archived sessions (by default only your archived children show).' },
+        limit: { type: 'number', description: 'At most this many sessions (default 10, at most 50). The last line says how many more match.' },
+        machine: { type: 'string', description: 'The name of another of the user\'s machines (a session on this machine with no filter lists them): the sessions there that this machine may see. Their ids are <machine>~<id>; send_message takes them. Omit it for the sessions on this machine.' },
+      } },
+      run: async ({ machine, query, ids, workspace, folder, is, status, archived, limit }) => {
         const m = me().meta
-        if (machine && String(machine) !== remoteName()) return remoteSessions(String(machine))
-        const others = await otherMachines()
-        const list: Record<string, unknown>[] = workers().filter((x) => !x.archived || x.parentId === m.id).map((x) => ({
+        const max = Math.max(1, Math.min(Number(limit) || 10, 50))
+        const words = String(query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+        const ws = String(workspace ?? '').trim().toLowerCase()
+        const dir = folder ? path.resolve(String(folder).trim().replace(/^~(?=$|\/)/, os.homedir())) : ''
+        const under = (cwd: string) => !dir || cwd === dir || cwd.startsWith(dir.endsWith('/') ? dir : `${dir}/`)
+        if (machine && String(machine) !== remoteName()) {
+          // The other machine sends its whole list; the same filters apply here.
+          const want = Array.isArray(ids) ? new Set(ids.map(String)) : null
+          const there = (await remoteSessions(String(machine))).filter((x) => (!want || want.has(x.id)) &&
+            words.every((w) => `${x.title}\n${x.id}\n${x.cwd}`.toLowerCase().includes(w)) &&
+            (!ws || x.workspace.toLowerCase() === ws) && under(x.cwd) &&
+            (status !== 'busy' || x.status === 'working' || x.status === 'permission') && (status !== 'idle' || (x.status !== 'working' && x.status !== 'permission')))
+          const lines = there.slice(0, max).map((x) => JSON.stringify(x))
+          if (!lines.length) lines.push('No session there matches.')
+          if (there.length > max) lines.push(`${there.length - max} more match. Narrow the filters (query, workspace, folder, status), or raise limit.`)
+          return lines.join('\n')
+        }
+        const want = Array.isArray(ids) ? new Set(ids.map(sessionKey)) : null
+        const family = (x: SessionMeta) => x.id === m.id || !!relation(m, x) || (!!x.parentId && x.parentId === m.parentId)
+        const filtered = !!(words.length || want || ws || dir || (is && is !== 'any') || status)
+        const match = (x: SessionMeta) =>
+          (!x.archived || archived === true || x.parentId === m.id || !!want?.has(x.id)) &&
+          (!want || want.has(x.id)) &&
+          words.every((w) => `${x.title}\n${x.id}\n${x.cwd}`.toLowerCase().includes(w)) &&
+          (!ws || ctx.workspace(x).name.toLowerCase() === ws || ctx.workspace(x).id.toLowerCase() === ws) &&
+          under(x.cwd) &&
+          (is !== 'family' || family(x)) && (is !== 'children' || isAncestor(m.id, x)) &&
+          (status !== 'busy' || busy(x)) && (status !== 'idle' || !busy(x))
+        // You and your family first, then the most recent activity.
+        const found = workers().filter(match).sort((a, b) => Number(family(b)) - Number(family(a)) || b.lastActivity - a.lastActivity)
+        const lines = found.slice(0, max).map((x) => JSON.stringify({
           id: x.id, title: x.title, cwd: x.cwd, status: x.status, agent: providerOf(x), workspace: ctx.workspace(x).name,
           ...(x.id !== m.id && busy(x) && ctx.sessions.get(x.id)?.turnFrom ? { in_turn_for: minutes(Date.now() - ctx.sessions.get(x.id)!.turnFrom) } : {}),
           ...((n) => n ? { your_messages_waiting: n } : {})((x.mail ?? []).filter((y) => y.from === m.id && !y.read && !isNote(y)).length),
           ...(x.archived ? { archived: true } : {}),
           ...(x.id === m.id ? { you: true } : { is: relation(m, x) ?? (x.parentId && x.parentId === m.parentId ? 'sibling' : 'other') }),
           ...(x.id === m.id ? {} : { context: `${Math.round(x.context.used / 1000)}k of ${Math.round(x.context.window / 1000)}k tokens`, cache: cacheOf(x) }),
-          parent: x.parentId, children: childrenOf(x.id).filter((c) => !c.archived).map((c) => c.id),
-          inbox: x.mailFilter?.mode === 'none' ? 'parent and children' : x.mailFilter?.mode === 'only' ? `parent, children and ${x.mailFilter.ids?.join(', ')}` : 'any',
-          ...(x.id === m.id ? {} : { takes_messages_from_you: !refusal(m, x) }),
+          ...(x.parentId ? { parent: x.parentId } : {}),
+          ...((c) => c.length ? { children: c } : {})(childrenOf(x.id).filter((c) => !c.archived).map((c) => c.id)),
+          ...(x.mailFilter?.mode === 'none' ? { inbox: 'parent and children' } : x.mailFilter?.mode === 'only' ? { inbox: `parent, children and ${x.mailFilter.ids?.join(', ')}` } : {}),
+          ...(x.id !== m.id && refusal(m, x) ? { takes_messages_from_you: false } : {}),
           ...(x.id !== m.id && apart(m, x) ? { needs_user_ok: 'in another workspace' } : {}),
         }))
-        if (others.length) list.push({ other_machines: others, note: 'Call list_sessions with machine to see the sessions there. messages: yes (it goes in at once), asks (it waits for the user\'s OK in your session first), closed (its inbox is closed).' })
-        return list
+        if (!lines.length) lines.push(filtered ? 'No session matches. Try fewer or other filters.' : 'No sessions.')
+        if (found.length > max) lines.push(`${found.length - max} more match. Narrow the filters (query, workspace, folder, is, status), or raise limit.`)
+        const others = filtered ? [] : await otherMachines()
+        if (others.length) lines.push(`Other machines: ${others.join(', ')}. Call list_sessions with machine to see the sessions there. messages: yes (it goes in at once), asks (it waits for the user's OK in your session first), closed (its inbox is closed).`)
+        return lines.join('\n')
       },
     },
     {
@@ -692,11 +736,12 @@ export function mailTools(id: string): Tool[] {
     },
     {
       name: 'read_session',
-      description: "Read a condensed transcript of the last turns of another session: any session in your workspace, your parent, or your children (and their children) in any workspace. A read of another session in another workspace waits for the user's OK, and the transcript then comes to you in a message. Costs context: keep max_chars small.",
-      inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, turns: { type: 'number', description: 'Turns to go back (default 1)' }, max_chars: { type: 'number', description: 'Default 3000' } } },
+      description: "Read a condensed transcript of the last turns of another session: any session in your workspace, your parent, or your children (and their children) in any workspace. A read of another session in another workspace waits for the user's OK, and the transcript then comes to you in a message. A session on another of the user's machines has the id <machine>~<id>: you can read it when that machine shares its workspace with this machine (list_sessions with machine shows those sessions). Costs context: keep max_chars small.",
+      inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'The session id; <machine>~<id> for a session on another machine' }, turns: { type: 'number', description: 'Turns to go back (default 1)' }, max_chars: { type: 'number', description: 'Default 3000' } } },
       run: ({ id: target, turns, max_chars }) => {
+        const read = { turns: Math.max(1, Number(turns) || 1), maxChars: Math.min(Number(max_chars) || 3000, 20000) }
+        if (isRemoteId(sessionKey(target))) return readRemote(sessionKey(target), read.turns, read.maxChars)
         const s = session(target)
-        const read = { turns: Number(turns) || 1, maxChars: Math.min(Number(max_chars) || 3000, 20000) }
         // The same reach as a message: in another workspace, except your parent and your
         // descendants, the read waits for the user's OK, as a held request in the other session.
         if (!apart(me().meta, s.meta) || isAncestor(id, s.meta)) return s.digest(read.maxChars, read.turns)

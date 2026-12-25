@@ -90,6 +90,95 @@ function lineKey(el: HTMLElement, e: React.KeyboardEvent): boolean {
   return true
 }
 
+// The box of a caret at a DOM position: its x, and the top and bottom of its line. A caret just
+// before a newline, or next to an element, has no box of its own, so the character or the element
+// beside it gives one. On an empty line there is none: null.
+function caretBox(n: Node, o: number): { x: number; top: number; bottom: number } | null {
+  const r = document.createRange()
+  r.setStart(n, o)
+  const own = r.getClientRects()[0]
+  if (own?.height) return { x: own.left, top: own.top, bottom: own.bottom }
+  const side = (k: Node | null | undefined, after: boolean) => {
+    if (k instanceof Element && k.nodeName !== 'BR') {
+      const b = k.getBoundingClientRect()
+      return b.height ? { x: after ? b.left : b.right, top: b.top, bottom: b.bottom } : null
+    }
+    if (k?.nodeType !== Node.TEXT_NODE) return null
+    const t = k.textContent ?? '', i = after ? 0 : t.length - 1
+    if (!t || t[i] === '\n') return null
+    const c = document.createRange()
+    c.setStart(k, i)
+    c.setEnd(k, i + 1)
+    const b = c.getClientRects()[0]
+    return b?.height ? { x: after ? b.left : b.right, top: b.top, bottom: b.bottom } : null
+  }
+  if (n.nodeType === Node.TEXT_NODE) {
+    const t = n.textContent ?? ''
+    if (o > 0 && t[o - 1] !== '\n') {
+      r.setStart(n, o - 1)
+      r.setEnd(n, o)
+      const b = r.getClientRects()[0]
+      if (b?.height) return { x: b.right, top: b.top, bottom: b.bottom }
+    }
+    if (o < t.length && t[o] !== '\n') {
+      r.setStart(n, o)
+      r.setEnd(n, o + 1)
+      const b = r.getClientRects()[0]
+      if (b?.height) return { x: b.left, top: b.top, bottom: b.bottom }
+    }
+    return (o === 0 ? side(n.previousSibling, false) : null) ?? (o === t.length ? side(n.nextSibling, true) : null)
+  }
+  return side(n.childNodes[o - 1], false) ?? side(n.childNodes[o], true)
+}
+
+// Where the caret aims on Up and Down: the x it had when the moves started, while each move
+// lands where the last one put it.
+const goals = new WeakMap<HTMLElement, { x: number; at: number }>()
+
+// Up and Down go to the same x on the line above or below. Chrome got it wrong from a line that is
+// an inline block (a list item, a quote): Down went to the end of the field, or to a place after the
+// line where the caret did not show. Returns true when it moved; else the browser moves the caret.
+function verticalKey(el: HTMLElement, e: React.KeyboardEvent): boolean {
+  if (e.metaKey || e.ctrlKey || e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return false
+  const s = getSelection()
+  if (!s?.rangeCount || !el.contains(s.focusNode)) return false
+  const down = e.key === 'ArrowDown'
+  const f = el.getBoundingClientRect()
+  const top = f.top + el.clientTop, bottom = top + el.clientHeight
+  let box = caretBox(s.focusNode!, s.focusOffset)
+  if (!box) return false
+  // The line to go to must be in view to find a place on it: scroll the field by a line first.
+  const LINE = 24
+  if (down && box.bottom + LINE > bottom) el.scrollTop += box.bottom + LINE - bottom
+  if (!down && box.top - LINE < top) el.scrollTop -= top - (box.top - LINE)
+  box = caretBox(s.focusNode!, s.focusOffset)
+  if (!box) return false
+  const from = document.createRange()
+  from.setStart(s.focusNode!, s.focusOffset)
+  const g = goals.get(el)
+  const x = g && g.at === rangeOffset(el, from) ? g.x : box.x
+  for (let d = 1; d <= 60; d += 3) {
+    const y = down ? box.bottom + d : box.top - d
+    if (y < top || y > bottom) break
+    const at = caretAt(x, y)
+    if (!at || !el.contains(at.startContainer)) continue
+    // Only a place past the caret, on another line, counts.
+    if (from.comparePoint(at.startContainer, at.startOffset) !== (down ? 1 : -1)) continue
+    const b = caretBox(at.startContainer, at.startOffset)
+    if (b && (down ? b.top < box.bottom - 2 : b.bottom > box.top + 2)) continue
+    let node: Node = at.startContainer, off = at.startOffset
+    // A point on a pill is before it.
+    const pill = (node instanceof Element ? node : node.parentElement)?.closest('[contenteditable="false"]')
+    if (pill && el.contains(pill)) { node = pill.parentNode!; off = [...node.childNodes].indexOf(pill) }
+    if (e.shiftKey) s.extend(node, off)
+    else s.collapse(node, off)
+    from.setStart(node, off)
+    goals.set(el, { x, at: rangeOffset(el, from) })
+    return true
+  }
+  return false
+}
+
 // Give a field the focus with the caret at its end, so that on iOS it takes the typing (a
 // contenteditable with the focus but no caret there takes none). What worked there, step by step:
 // - focus without a scroll of the page (iOS scrolled the passage away), the caret at the end;
@@ -502,6 +591,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
               if (p != null) { e.preventDefault(); select(ed.current!, p); activate(ed.current!); return }
             }
             if (lineKey(ed.current!, e)) { e.preventDefault(); return }
+            if (verticalKey(ed.current!, e)) { e.preventDefault(); return }
             gapKey(e.nativeEvent)
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return }
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return }

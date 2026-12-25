@@ -33,6 +33,9 @@ export type BridgeOpts = {
   dirs: string[]          // more folders it may write to (the artifacts folder)
   allowed: string[]       // tools approved in advance, as claude names them (mcp__codinger__set_title)
   env: NodeJS.ProcessEnv
+  // A one-off call on the conversation (server/agentcall.ts): the CLI forks it and does not keep the
+  // fork. replay: the conversation as text, for a CLI that cannot fork (it starts a new session).
+  fork?: { replay: string }
 }
 
 // The bridge's state, plain data, so it survives a handoff.
@@ -98,7 +101,7 @@ export abstract class Bridge implements Channel {
   // ---- to be written by each driver -------------------------------------
   protected abstract open(): void                    // start or resume the CLI's session
   protected abstract fromAgent(msg: any): void        // a JSON-RPC message from the CLI
-  protected abstract prompt(content: any): void       // a user message (claude content: string or blocks)
+  protected abstract prompt(content: any, uuid?: string): void   // a user message (claude content: string or blocks) and its id
   protected abstract interrupt(): void
   protected abstract setMode(mode: PermissionMode): void
   protected abstract answer(key: string, allow: boolean, always: boolean): void
@@ -106,7 +109,7 @@ export abstract class Bridge implements Channel {
   protected setEffort(_effort: string | undefined) {}
 
   private fromSession(msg: any) {
-    if (msg.type === 'user') { this.prompt(msg.message?.content ?? ''); return }
+    if (msg.type === 'user') { this.prompt(msg.message?.content ?? '', msg.uuid); return }
     if (msg.type === 'control_request') {
       const r = msg.request ?? {}
       if (r.subtype === 'interrupt') this.interrupt()
@@ -188,7 +191,7 @@ export abstract class Bridge implements Channel {
 
   // Tokens the CLI used (server/agentusage.ts): a turn's own, or the thread's total so far (Codex),
   // of which Session counts what grew.
-  protected tokens(t: { turn?: AgentTokens; total?: AgentTokens }) { this.emit({ type: 'agent_usage', model: this.st.model, ...t }) }
+  protected tokens(t: { turn?: AgentTokens; total?: AgentTokens; last?: AgentTokens }) { this.emit({ type: 'agent_usage', model: this.st.model, ...t }) }
   // How much of its account's plan limits the CLI reports used.
   protected limits(l: Omit<AgentLimits, 'at'> | null) { if (l) this.emit({ type: 'agent_limits', limits: l }) }   // or only its plan's name
 

@@ -7,7 +7,9 @@ import { Bridge, registerDriver, userParts, type BridgeOpts, type BridgeState } 
 import { codexLimits } from './agentusage.ts'
 import type { Proc } from './proc.ts'
 
-type Extra = { waiting?: unknown[]; compact?: boolean; files?: Record<string, number> }
+// waiting: prompts sent while a turn runs, each with the id of Session's message (an older state has bare inputs).
+// uuid: the message whose turn/start is out; its turn id goes to Session (agent_turn), for a rewind.
+type Extra = { waiting?: ({ input: unknown[]; uuid?: string } | unknown[])[]; compact?: boolean; files?: Record<string, number>; uuid?: string }
 
 // Codinger's permission modes as Codex approval and sandbox settings. Auto mode sends
 // approvals to Codex's own reviewer, as Claude Code's auto mode uses a classifier.
@@ -59,10 +61,12 @@ class Codex extends Bridge {
         const u = p.tokenUsage ?? {}
         if (u.last) this.context(u.last.totalTokens ?? (u.last.inputTokens ?? 0) + (u.last.outputTokens ?? 0), u.modelContextWindow)
         // Codex's input counts the cached part too.
-        if (u.total) this.tokens({ total: {
-          calls: 0, input: Math.max(0, (u.total.inputTokens ?? 0) - (u.total.cachedInputTokens ?? 0)), read: u.total.cachedInputTokens ?? 0,
-          write: u.total.cacheWriteInputTokens ?? 0, output: u.total.outputTokens ?? 0, reasoning: u.total.reasoningOutputTokens ?? 0,
-        } })
+        // The thread's total (what Session counts) and the last call's own (what a one-off call counts, server/agentcall.ts).
+        const conv = (x: any) => ({
+          calls: 0, input: Math.max(0, (x.inputTokens ?? 0) - (x.cachedInputTokens ?? 0)), read: x.cachedInputTokens ?? 0,
+          write: x.cacheWriteInputTokens ?? 0, output: x.outputTokens ?? 0, reasoning: x.reasoningOutputTokens ?? 0,
+        })
+        if (u.total) this.tokens({ total: conv(u.total), ...(u.last ? { last: conv(u.last) } : {}) })
         return
       }
       case 'account/rateLimits/updated': this.limits(codexLimits(p.rateLimits)); return
@@ -73,7 +77,7 @@ class Codex extends Bridge {
         this.st.busy = 0
         this.done(t.status === 'failed' ? (t.error?.message ?? 'The turn failed.') : undefined, t.status === 'interrupted')
         const next = this.x.waiting?.shift()
-        if (next) this.startTurn(next as unknown[])
+        if (next) Array.isArray(next) ? this.startTurn(next) : this.startTurn(next.input, next.uuid)
         return
       }
     }
@@ -160,18 +164,25 @@ class Codex extends Bridge {
       case 'initialize':
         this.notify('initialized', {})
         this.request('account/rateLimits/read', {})
-        if (this.st.sid) this.request('thread/resume', { threadId: this.st.sid, excludeTurns: true, ...this.threadParams() })
+        // A one-off call: a fork that Codex does not keep. A rewind (meta.resumeAt): a fork through the last turn to keep.
+        if (this.st.sid && this.o.fork) this.request('thread/fork', { threadId: this.st.sid, ephemeral: true, excludeTurns: true, ...this.threadParams(), approvalPolicy: 'never', sandbox: 'read-only' })
+        else if (this.st.sid && this.o.meta.resumeAt) this.request('thread/fork', { threadId: this.st.sid, lastTurnId: this.o.meta.resumeAt, excludeTurns: true, ...this.threadParams() })
+        else if (this.st.sid) this.request('thread/resume', { threadId: this.st.sid, excludeTurns: true, ...this.threadParams() })
         else this.request('thread/start', this.threadParams())
         return
-      case 'thread/start': case 'thread/resume':
+      case 'thread/start': case 'thread/resume': case 'thread/fork':
         this.opened(r.thread?.id ?? this.st.sid, r.model ?? null)
         return
-      case 'turn/start': this.st.turn = r.turn?.id ?? this.st.turn; return
+      case 'turn/start':
+        this.st.turn = r.turn?.id ?? this.st.turn
+        if (r.turn?.id && this.x.uuid) this.emit({ type: 'agent_turn', uuid: this.x.uuid, turn: r.turn.id })
+        this.x.uuid = undefined
+        return
       case 'account/rateLimits/read': this.limits(codexLimits(r.rateLimits)); return
     }
   }
 
-  protected prompt(content: any) {
+  protected prompt(content: any, uuid?: string) {
     const { text, images } = userParts(content)
     // /compact compacts the thread; Codex's other slash commands belong to its terminal UI.
     if (text.length === 1 && /^\/compact\b/.test(text[0].trim()) && !images.length) {
@@ -184,13 +195,14 @@ class Codex extends Bridge {
       ...text.map((t) => ({ type: 'text', text: t, text_elements: [] })),
       ...images.map((i) => ({ type: 'image', url: `data:${i.mediaType};base64,${i.data}` })),
     ]
-    if (this.st.turn || this.st.busy) { (this.x.waiting ??= []).push(input); return }
-    this.startTurn(input)
+    if (this.st.turn || this.st.busy) { (this.x.waiting ??= []).push({ input, uuid }); return }
+    this.startTurn(input, uuid)
   }
 
-  private startTurn(input: unknown[]) {
+  private startTurn(input: unknown[], uuid?: string) {
     const { approvalPolicy, approvalsReviewer, sandboxPolicy } = policy(this.st.mode, this.o.dirs)
     this.st.busy = 1
+    this.x.uuid = uuid
     this.turnStart()
     this.request('turn/start', { threadId: this.st.sid, input, approvalPolicy, approvalsReviewer, sandboxPolicy, ...(this.o.meta.effort ? { effort: this.o.meta.effort } : {}) })
   }

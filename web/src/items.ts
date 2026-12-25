@@ -3,7 +3,7 @@
 
 import { useMemo } from 'react'
 import type { Event, Part } from '../../shared/types.ts'
-import { itemsOf, type Item } from '../../shared/blocks.ts'
+import { closesOf, itemsOf, type Item } from '../../shared/blocks.ts'
 import { fromUser } from '../../shared/inbox.ts'
 import { draftsOf, hasContent, sentEventsOf, useStore } from './store.ts'
 import { noChangesLeft, replacedBy, reviewDone } from './review.ts'
@@ -18,6 +18,7 @@ export type ItemStatus =
   | 'completed'   // marked done and sent
   | 'pending'     // left open when you sent anyway: you can still reply
   | 'raised'      // the agent raised it again in a later message
+  | 'closed'      // the agent closed it: the user answered it some other way (<close>)
   | 'skipped'     // an earlier turn moved on without it
   | 'settled'     // a review you moved on from, whose files have no changes left (review.ts noChangesLeft)
   | 'outdated'    // a review that a newer review replaces: it names all its files again (review.ts replacedBy)
@@ -82,10 +83,33 @@ function raisedIn(events: Event[]): Map<string, string> {
   return raised
 }
 
+// Items the agent closed (<close>, shared/blocks.ts closesOf), with every copy of each one: the
+// item that a closed copy raised again, and the copies that raised it later.
+const closedOf = new WeakMap<Event[], Set<string>>()
+function closedIn(events: Event[], raised: Map<string, string>): Set<string> {
+  let closed = closedOf.get(events)
+  if (closed) return closed
+  closed = new Set<string>()
+  for (const e of events) {
+    if (e.t !== 'assistant' || e.synthetic) continue
+    for (const b of e.blocks) if (b.type === 'text') for (const k of closesOf(b.text)) closed.add(k)
+  }
+  if (closed.size) {
+    const back = new Map([...raised].map(([from, to]) => [to, from]))
+    for (const k of [...closed]) {
+      for (let x = back.get(k); x && !closed.has(x); x = back.get(x)) closed.add(x)
+      for (let x = raised.get(k); x && !closed.has(x); x = raised.get(x)) closed.add(x)
+    }
+  }
+  closedOf.set(events, closed)
+  return closed
+}
+
 export function trackItems(sid: string, events: Event[], fold: ItemFold): TrackedItem[] {
   const lastUser = events.findLastIndex(fromUser)
   const out: TrackedItem[] = []
   const raised = raisedIn(events)
+  const closed = closedIn(events, raised)
   const newest = (key: string) => { const seen = new Set<string>(); while (raised.has(key) && !seen.has(key)) { seen.add(key); key = raised.get(key)! } return key }
   events.forEach((e, idx) => {
     if (e.t !== 'assistant' || e.synthetic) return
@@ -98,6 +122,7 @@ export function trackItems(sid: string, events: Event[], fold: ItemFold): Tracke
         const critical = it.kind === 'consider' && it.critical
         const was: ItemStatus = fold.done.has(key) ? 'completed'
           : reply ? 'answered'
+          : closed.has(key) || (it.parent && closed.has(`${msg}:${it.parent}`)) ? 'closed'
           // A reply drafted after the dismissal went shows as one.
           : raised.has(key) || (it.parent && raised.has(`${msg}:${it.parent}`)) ? 'raised'
           : fold.dismissed.has(key) ? draftStatus(sid, key, critical) ?? 'dismissed'

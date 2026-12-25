@@ -5,7 +5,7 @@ import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, select, s
 import { HoldCard, HoldDone, ReadDone, RemoteHold, StartCard, AppAsk, EncryptionAsk, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
-import { holdKeyboard, kTokens, renderInline, renderMd, renderText } from '../util.ts'
+import { holdKeyboard, kTokens, linkText, renderInline, renderMd, renderText } from '../util.ts'
 import { AssistantMessage, type Reaction } from './AssistantMessage.tsx'
 import { focusField, RichInput, Thumbs } from './Inputs.tsx'
 import { foldItems, revealItem, trackItems, type TrackedItem } from '../items.ts'
@@ -484,10 +484,29 @@ function ItemView({ sid, item, f }: { sid: string; item: Item; f: Folded }) {
     case 'permission': return <PermissionCard sid={sid} e={e} resolution={f.resolved.get(e.requestId)} />
     case 'notice': if (e.accountSwitch) return <AccountSwitchNotice sid={sid} e={e} />
       if (e.cut) return <CutNotice sid={sid} e={e} />
+      if (e.phoneAsk ?? PHONE_ASK.exec(e.text)?.[1]) return <PhoneAsk sid={sid} e={e} question={e.phoneAsk ?? PHONE_ASK.exec(e.text)![1]} />
       return <div className={`notice ${e.level}`}>{e.text.length > 600 ? <details><summary>{e.text.split('\n')[0].slice(0, 120)}</summary><pre>{e.text}</pre></details> : e.text}</div>
     case 'result': return e.isError ? <div className="notice error">{e.text ?? 'The turn ended with an error.'}</div> : <div className="turn-end" title={`${(e.durationMs / 1000).toFixed(1)}s`} />
     default: return null
   }
+}
+
+// A question the agent sent to your phone (ask_user). Your next message in this session answers
+// it, so the card says so until that message comes. Older logs have only the notice's text.
+const PHONE_ASK = /^Asked you on your phone: "([\s\S]*)"$/
+function PhoneAsk({ sid, e, question }: { sid: string; e: Extract<Event, { t: 'notice' }>; question: string }) {
+  const st = useStore()
+  const later = (st.events[sid] ?? []).some((x) => x.seq > e.seq && x.t === 'user')
+  const focus = () => document.querySelector<HTMLElement>('.composer .rich-input [contenteditable]')?.focus()
+  return (
+    <div className={`phone-ask${later ? ' answered' : ''}`}>
+      <div className="phone-ask-head muted">Asked on your phone</div>
+      <div className="phone-ask-q">{question}</div>
+      {!st.share && (later
+        ? <div className="phone-ask-foot muted">Your next message answered it.</div>
+        : <div className="phone-ask-foot muted"><button className="primary" onClick={focus}>Answer</button> Your next message in this session is the answer.</div>)}
+    </div>
+  )
 }
 
 // Claude Code would not resume this session: another account started it. Allow goes on with the
@@ -793,8 +812,8 @@ function UserTurn({ sid, e }: { sid: string; e: Extract<Event, { t: 'user' }> })
       </div></div>
       {long && <button className="link user-more" onClick={() => setMore(!more)}>{more ? 'Show less' : 'Show more'}</button>}
     </div>
-      {/* Edit and Delete rewind the agent's conversation: only Claude Code can do that yet. */}
-      {!state.share && !state.sessions.find((x) => x.id === sid)?.provider && <div className="user-actions">
+      {/* Edit and Delete rewind the agent's conversation: Claude Code and Codex can (server/session.ts rewind). */}
+      {!state.share && [undefined, 'claude', 'codex'].includes(state.sessions.find((x) => x.id === sid)?.provider) && <div className="user-actions">
         <button className="icon-btn" title="Edit" disabled={busy} onClick={() => setEditing(true)}><PencilIcon size={13} /></button>
         {confirm
           ? <button className="link danger" disabled={busy} onClick={() => run(() => rewind(sid, e.seq))}>Delete from here</button>
@@ -896,7 +915,7 @@ export function PartHead({ p, sid }: { p: Part; sid?: string }) {
     </div>)}
     {p.kind === 'board' && <SentBoard p={p} sid={sid} />}
     {p.kind === 'answer' && <div className="answer-q" dangerouslySetInnerHTML={{ __html: renderInline(p.question.split('\n')[0]) }} />}
-    {p.kind === 'answer' && p.choices?.length ? <div className="answer-choices">{p.choices.join('; ')}</div> : null}
+    {p.kind === 'answer' && p.choices?.length ? <div className="answer-choices">{p.choices.map(linkText).join('; ')}</div> : null}
   </>
 }
 

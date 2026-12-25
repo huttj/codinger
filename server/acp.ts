@@ -16,6 +16,7 @@ type Extra = {
   waiting?: unknown[]                 // prompts sent while one runs
   instruct?: boolean                  // the agent cannot take a system prompt: send it with the next prompt
   compact?: boolean                   // the running prompt is a compaction
+  replay?: string                     // a one-off call's conversation as text, for the first prompt
   perms?: { id: string; values: string[] }  // a config option for approvals (Copilot: allow_all off|auto|on)
   thought?: { id: string; values: string[] }  // a config option for the thinking level (Antigravity: thought_level)
 }
@@ -132,6 +133,12 @@ class Acp extends Bridge {
         this.x.caps = r.agentCapabilities ?? {}
         this.x.instruct = !this.x.caps?._meta?.antigravity?.systemPrompt?.append
         const sid = this.st.sid
+        // A one-off call: a fork when the agent can fork, else a new session that gets the conversation as text.
+        if (this.o.fork) {
+          if (sid && this.x.caps.sessionCapabilities?.fork) { this.x.instruct = false; this.request('session/fork', { sessionId: sid, ...this.sessionParams() }) }
+          else { this.x.replay = this.o.fork.replay; this.request('session/new', this.sessionParams()) }
+          return
+        }
         if (sid && this.x.caps.sessionCapabilities?.resume) this.request('session/resume', { sessionId: sid, ...this.sessionParams() })
         else if (sid && this.x.caps.loadSession) { this.x.loading = true; this.request('session/load', { sessionId: sid, ...this.sessionParams() }) }
         else {
@@ -140,7 +147,7 @@ class Acp extends Bridge {
         }
         return
       }
-      case 'session/new': case 'session/resume': case 'session/load': {
+      case 'session/new': case 'session/resume': case 'session/load': case 'session/fork': {
         this.x.loading = false
         const sid = r.sessionId ?? this.st.sid
         this.x.modes = (r.modes?.availableModes ?? []).map((m: any) => m.id)
@@ -158,7 +165,7 @@ class Acp extends Bridge {
         const tier = r._meta?.antigravity?.tier?.name
         if (tier) this.limits({ plan: String(tier) })
         // A resumed session has the instructions from an earlier prompt: it gets them again only when they changed.
-        if (method !== 'session/new' && this.o.meta.promptSent === promptHash(this.o.prompt)) this.x.instruct = false
+        if (method !== 'session/new' && method !== 'session/fork' && this.o.meta.promptSent === promptHash(this.o.prompt)) this.x.instruct = false
         this.opened(sid, model ?? r.models?.currentModelId ?? null)
         return
       }
@@ -188,9 +195,11 @@ class Acp extends Bridge {
       if (this.x.instruct) {
         const again = !!this.o.meta.promptSent
         blocks.push({ type: 'text', text: `<instructions from="Codinger"${again ? ' replace="earlier instructions"' : ''}>\n${this.o.prompt}\n</instructions>` })
-        this.o.meta.promptSent = promptHash(this.o.prompt)
+        if (!this.o.fork) this.o.meta.promptSent = promptHash(this.o.prompt)
         this.x.instruct = false
       }
+      // A one-off call on an agent that cannot fork: the conversation so far, as text, before the request.
+      if (this.x.replay) { blocks.push({ type: 'text', text: `<conversation from="Codinger">\n${this.x.replay}\n</conversation>` }); this.x.replay = undefined }
       for (const t of text) blocks.push({ type: 'text', text: t })
     }
     if (this.x.caps?.promptCapabilities?.image) for (const i of images) blocks.push({ type: 'image', mimeType: i.mediaType, data: i.data })

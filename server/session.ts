@@ -20,7 +20,7 @@ import { cacheLeft } from '../shared/cache.ts'
 import { mediaTypeOf, splitImages, withoutImages } from '../shared/images.ts'
 import { splitPastes } from '../shared/pastes.ts'
 import type { AgentTokens, BgTask, Block, Event, Part, PermissionMode, SessionMeta, Status, Usage } from '../shared/types.ts'
-import { NO_TOKENS, addTokens, pollAgy, pollCopilot, recordTokens, setLimits } from './agentusage.ts'
+import { NO_TOKENS, addTokens, pollAgy, pollCopilot, readTurns, recordTokens, saveTurn, setLimits } from './agentusage.ts'
 import { agentCost } from './agentprices.ts'
 import { AUTH_ERROR, CLAUDE, childEnv } from './auth.ts'
 import { entryBefore } from './history.ts'
@@ -33,11 +33,11 @@ import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
 import { keepMediaIn } from './media.ts'
 import { fileOfTool, touch } from './touched.ts'
 import { addSpend, costOf } from '../shared/prices.ts'
-import { appendEvent, flushEvents, imageFile, keptPrompt, knownWindow, learnModel, learnWindow, promptFile, promptHash, readEvents, writeEvents } from './store.ts'
 import { countTokens, usageTokens } from './claudetokens.ts'
 import { baseGap, gapOf, lastCostState, see, startGap, tokOf, totalsOf, usageOf, type Gap, type Tok } from './hiddenspend.ts'
 import { spend } from './meter.ts'
 import { offTranscript } from './usage.ts'
+import { appendEvent, flushEvents, imageFile, keptPrompt, knownWindow, learnModel, learnWindow, promptFile, promptHash, readEvents, writeEvents } from './store.ts'
 
 export type Hooks = {
   meta(s: Session): void
@@ -92,7 +92,6 @@ export class Session {
   turnFrom = 0
   get lastIo() { return this.callFrom }
   private costSeen = new Map<string, number>()  // message id → dollars counted, as its lines come in
-  private seqFrom = 1  // the first number for an empty transcript
   private tokSeen = new Map<string, AgentTokens>()  // message id → tokens counted (server/claudetokens.ts)
   // The calls that send no assistant message (a compaction's), from the totals of each result
   // (server/hiddenspend.ts). gapStart: how the process's first result starts the gap: from the
@@ -102,6 +101,7 @@ export class Session {
   private useSeen = new Map<string, Tok>()  // message id → tokens seen
   private gapStart: { from?: Record<string, Tok> | null } | 'base' | null = null
   private compacted = false  // a compaction since the last result
+  private seqFrom = 1  // the first number for an empty transcript
   private hooks: Hooks
   private launch: () => Launch
   // The last server stopped mid-turn without handing the process on (a crash, a forced stop).
@@ -143,6 +143,26 @@ export class Session {
     return { meta: m, bin, prompt: fs.readFileSync(this.promptFile(prompt, true), 'utf8'), ...fromClaudeArgs(args), env: childEnv() }
   }
 
+  // A one-off call on this conversation through its agent CLI (server/agentcall.ts): forked, not kept,
+  // in plan mode. replay: the conversation as text, for a CLI that cannot fork.
+  agentCallOpts(replay: string): Parameters<typeof spawnBridge>[1] {
+    const o = this.bridgeOpts()
+    return { ...o, meta: { ...o.meta, permissionMode: 'plan' }, fork: { replay } }
+  }
+
+  // A rewind on Codex: the next start forks the thread through the turn of the message before this one
+  // (thread/fork lastTurnId, server/codex.ts), so Codex's own history keeps the old thread. The turn
+  // ids come from the bridge (agent_turn). Files Codex changed since then stay as they are.
+  private rewindCodex(ev: Event[], i: number, seq: number) {
+    const m = this.meta, turns = readTurns(m.id)
+    const before = ev.slice(0, i).findLast((x) => x.t === 'user' && !!x.uuid && !!turns[x.uuid])
+    if (!before && ev.slice(0, i).some((x) => x.t === 'user')) throw new Error('Codinger has no record of Codex\'s turns before this message, so its context cannot be cut there')
+    this.detach()
+    if (before?.t === 'user') Object.assign(m, { started: true, resumeAt: turns[before.uuid!] })
+    else Object.assign(m, { claudeSessionId: randomUUID(), started: false, resumeAt: null })
+    this.cutAt(ev, i, seq)
+  }
+
   // Claude Code runs background work (shells, agents) that starts a turn when it ends.
   get backgroundWork() { return this.background > 0 }
 
@@ -166,7 +186,7 @@ export class Session {
     return e
   }
 
-  notice(text: string, level: 'info' | 'warn' | 'error' = 'info', extra: { task?: string; cut?: boolean; accountSwitch?: boolean } = {}) {
+  notice(text: string, level: 'info' | 'warn' | 'error' = 'info', extra: { task?: string; cut?: boolean; phoneAsk?: string; accountSwitch?: boolean } = {}) {
     this.record('notice', { text, level, ...extra })
   }
 
@@ -516,7 +536,8 @@ export class Session {
     const e = ev[i]
     if (e?.t !== 'user') throw new Error('That is not one of your messages')
     const m = this.meta
-    if (!this.claude) throw new Error(`Rewind works only in Claude Code sessions for now; this one runs on ${PROVIDER_NAMES[providerOf(m)].name}`)
+    if (providerOf(m) === 'codex') return this.rewindCodex(ev, i, seq)
+    if (!this.claude) throw new Error(`Rewind works only in Claude Code and ChatGPT sessions for now; this one runs on ${PROVIDER_NAMES[providerOf(m)].name}`)
     const text = e.parts.map(partText).filter((t) => t.trim()).join('\n\n').trim()
     const nth = ev.slice(0, i).filter((x) => x.t === 'user' && x.parts.map(partText).filter((t) => t.trim()).join('\n\n').trim() === text).length
     // A message sent just before a fork or a /clear is filed under the old id; look in both.
@@ -533,6 +554,12 @@ export class Session {
     this.detach()
     if (at) Object.assign(m, { claudeSessionId: csid, started: true, resumeAt: at })
     else Object.assign(m, { claudeSessionId: randomUUID(), started: false, resumeAt: null })
+    this.cutAt(ev, i, seq)
+  }
+
+  // The transcript ends before event i (seq): what a rewind leaves.
+  private cutAt(ev: Event[], i: number, seq: number) {
+    const m = this.meta
     ev.splice(i)
     writeEvents(m.id, ev)
     m.error = null
@@ -769,8 +796,12 @@ export class Session {
           msg.is_error = false
           this.notice('Interrupted.')
         } else if (msg.is_error) {
-          m.error = String(msg.result ?? msg.subtype ?? 'error').slice(0, 500)
-          if (this.claude && AUTH_ERROR.test(m.error) && this.authRetry == null) this.authError()
+          // Claude Code can mark a finished turn as an error (for example when auto mode could not
+          // check some tool calls). Then `result` is the agent's final message, which the
+          // transcript already shows, and the error text is in `errors`.
+          const errors = Array.isArray(msg.errors) ? msg.errors.filter((e: unknown) => typeof e === 'string' && e) : []
+          m.error = String(errors.length ? errors.join('\n') : msg.result ?? msg.subtype ?? 'error').slice(0, 500)
+          if (this.claude && AUTH_ERROR.test(`${m.error}\n${msg.result ?? ''}`) && this.authRetry == null) this.authError()
         }
         if (!this.outstanding) this.interrupted = false
         if (msg.num_turns > 0 || msg.is_error) {
@@ -844,10 +875,13 @@ export class Session {
         let d: AgentTokens | null = msg.turn ?? null
         if (msg.total) {
           // Codex reports its thread's total: count what grew since the last report. Less than before: another thread (a fork).
-          const mk = t.mark, x: AgentTokens = msg.total
+          // A fork (a rewind) starts a thread whose total includes the turns it kept: there, the last call's own count.
+          const mk = t.mark, x: AgentTokens = msg.total, forked = !!mk && !!t.thread && t.thread !== m.claudeSessionId
           const grew = !!mk && !(['input', 'read', 'output'] as const).some((k) => x[k] < mk[k])
-          d = old ? null : grew ? { calls: 1, input: x.input - mk!.input, read: x.read - mk!.read, write: x.write - mk!.write, output: x.output - mk!.output, reasoning: x.reasoning - mk!.reasoning } : { ...x, calls: 1 }
+          d = old ? null : forked ? (msg.last ? { ...msg.last, calls: 1 } : null)
+            : grew ? { calls: 1, input: x.input - mk!.input, read: x.read - mk!.read, write: x.write - mk!.write, output: x.output - mk!.output, reasoning: x.reasoning - mk!.reasoning } : { ...x, calls: 1 }
           t.mark = x
+          t.thread = m.claudeSessionId
         }
         if (d && (d.input || d.read || d.output)) {
           Object.assign(t, addTokens(t, d))
@@ -860,6 +894,8 @@ export class Session {
         return
       }
       case 'agent_limits': if (msg.limits) setLimits(providerOf(m), msg.limits); return
+      // From the Codex bridge: the turn a message of yours started, for a rewind (rewindCodex).
+      case 'agent_turn': if (msg.uuid && msg.turn) saveTurn(m.id, String(msg.uuid), String(msg.turn)); return
       case 'rate_limit_event': {
         const i = msg.rate_limit_info ?? {}
         const w = i.unifiedWindows ?? {}
@@ -877,7 +913,7 @@ export class Session {
     return b?.type === 'text' ? b.text : undefined
   }
 
-  // <raise> keys in this turn that found no item: the agent hears of them when the turn ends.
+  // <raise> and <close> tags in this turn that found no item: the agent hears of them when the turn ends.
   raiseMisses: string[] = []
   // The last turn came from such a note: its misses get no second note.
   raiseNoted = false
@@ -896,7 +932,7 @@ export class Session {
       for (const it of itemsOf(m.text)) keys.push(`\`${m.msg}:${it.id}\` (${it.label.slice(0, 80)})`)
       if (keys.length >= 15) break
     }
-    return `[Codinger] In a recent message of yours, ${miss.map((k) => `\`<raise item="${k}"/>\``).join(', ')} found no item. The user sees "Codinger found no item" there. Raise the item again with a correct key, or write it again. The items of your recent messages, newest first:\n${keys.slice(0, 15).map((k) => `- ${k}`).join('\n') || '- (none)'}`
+    return `[Codinger] In a recent message of yours, ${miss.map((k) => `\`${k}\``).join(', ')} found no item. The user sees "Codinger found no item" there. Use the tag again with a correct key. For a raise, you can also write the item again. The items of your recent messages, newest first:\n${keys.slice(0, 15).map((k) => `- ${k}`).join('\n') || '- (none)'}`
   }
 
   // Claude's text blocks, newest first, each with its "<seq>.<block>".

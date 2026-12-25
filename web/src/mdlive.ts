@@ -179,10 +179,11 @@ function inline(text: string): Node[] {
     let hit: Node | null = null
     if (text[i] === '[' || (text[i] === '@' && (i === 0 || !/[\w@.]/.test(text[i - 1])))) {
       const m = mention(text, i)
-      // A gap (a zero-width space, not text) before a mention at the start of a line and after one at
-      // its end gives the caret a text node to stand in there: without it, Chrome put a caret after a
-      // pill at the end of a line before the pill, and what you typed went in front of the mention.
-      if (m) { flush(); if (i === 0) out.push(gapNode()); out.push(m[0]); i += m[1]; if (i >= text.length) out.push(gapNode()); continue }
+      // A gap (a zero-width space, not text) before a mention at the start of a line and after every
+      // mention gives the caret a place there. The mention's own text is hidden, so to Chrome the place
+      // just after the pill is the same as the place just before it: without the gap, what you typed
+      // after a pill (at the end of a line, or with text after it) went in front of the mention.
+      if (m) { flush(); if (i === 0) out.push(gapNode()); out.push(m[0], gapNode()); i += m[1]; continue }
     }
     // Markers only open at a word edge (so snake_case stays plain).
     if (i === 0 || !/\w/.test(text[i - 1]) || text[i] === '`' || text[i] === '[') {

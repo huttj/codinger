@@ -60,7 +60,9 @@ export async function connectUrl(redirectUri: string): Promise<string> {
 async function tokens(body: Record<string, string>) {
   const r = await fetch(`${ORIGIN}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
   const j = await r.json().catch(() => ({})) as any
-  if (!r.ok || !j.access_token) throw new Error(`Prolifica gave no token: ${j.error_description ?? j.error ?? r.status}`)
+  // invalid_grant or invalid_client: the token or the client is gone for good. Any other failure
+  // (no network, a 5xx) can pass, and the connection stays.
+  if (!r.ok || !j.access_token) throw Object.assign(new Error(`Prolifica gave no token: ${j.error_description ?? j.error ?? r.status}`), { gone: j.error === 'invalid_grant' || j.error === 'invalid_client' })
   Object.assign(conn!, { access: j.access_token, refresh: j.refresh_token ?? conn!.refresh, expires: Date.now() + (j.expires_in ?? 3600) * 1000 })
   save()
 }
@@ -75,6 +77,16 @@ export async function connectCallback(url: URL): Promise<void> {
   const me = await call('/api/me').catch(() => null) as { handle?: string | null } | null
   conn.handle = me?.handle ?? null
   save()
+}
+
+// One refresh at a time, which all the requests that need one wait for. Each refresh gives a new
+// refresh token, and Prolifica accepts only the newest one and the one before it. Two refreshes at
+// once with the same token (a publish sends up to AT_ONCE requests at once) each made a new token;
+// Codinger kept the one whose answer came last, which was often not the one Prolifica kept, so the
+// next refresh failed and Codinger disconnected.
+let refreshing: Promise<void> | null = null
+function refresh(): Promise<void> {
+  return refreshing ??= tokens({ grant_type: 'refresh_token', refresh_token: conn!.refresh!, client_id: conn!.clientId }).finally(() => { refreshing = null })
 }
 
 export function disconnect() {
@@ -126,10 +138,16 @@ function counted(b: Uint8Array, onSent: (sent: number) => void): ReadableStream<
 async function request(p: string, init: RequestInit = {}, onSent?: (sent: number) => void): Promise<Response> {
   if (!conn?.access) throw new Error('Codinger is not connected to Prolifica.')
   const b = onSent && init.body instanceof Uint8Array ? init.body : null
+  // The access token of the last try: when another request got a new one in the meantime, a 401
+  // needs no refresh, only a new try.
+  let used: string | undefined
   const go = async () => {
     for (let tries = 1; ; tries++) {
+      // Disconnected by another request in the meantime.
+      if (!conn?.access) throw new Error('Codinger is not connected to Prolifica.')
+      used = conn.access
       try {
-        const headers: Record<string, string> = { ...init.headers as Record<string, string>, authorization: `Bearer ${conn!.access}` }
+        const headers: Record<string, string> = { ...init.headers as Record<string, string>, authorization: `Bearer ${used}` }
         // With a length, Node sends the stream as one body, not in chunks.
         if (b) headers['content-length'] = String(b.length)
         return await fetch(`${ORIGIN}${p}`, { ...init, headers, ...(b && { body: counted(b, onSent!), duplex: 'half' }) } as RequestInit)
@@ -141,10 +159,17 @@ async function request(p: string, init: RequestInit = {}, onSent?: (sent: number
       }
     }
   }
-  if (conn.expires && conn.expires - Date.now() < 60_000 && conn.refresh) await tokens({ grant_type: 'refresh_token', refresh_token: conn.refresh, client_id: conn.clientId }).catch(() => {})
+  // A failure here shows on the 401 that follows, if there is one.
+  if (conn.expires && conn.expires - Date.now() < 60_000 && conn.refresh) await refresh().catch(() => {})
   let r = await go()
-  if (r.status === 401 && conn.refresh) {
-    try { await tokens({ grant_type: 'refresh_token', refresh_token: conn.refresh, client_id: conn.clientId }) } catch { disconnect(); throw new Error('The connection to Prolifica expired. Connect again.') }
+  if (r.status === 401 && conn?.refresh) {
+    if (conn.access === used) {
+      try { await refresh() } catch (e: any) {
+        if (!e?.gone) throw e
+        disconnect()
+        throw new Error('The connection to Prolifica expired. Connect again.')
+      }
+    }
     r = await go()
   }
   if (r.ok) return r

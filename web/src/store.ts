@@ -501,7 +501,6 @@ let persistTimer = 0
 // Changes the server makes (quietly), not you: the address changes in place for them (url.ts).
 export let quiet = 0
 export function quietly(fn: () => void) { quiet++; try { fn() } finally { quiet-- } }
-
 export const onChanged = (l: () => void) => { listeners.add(l) }
 export function changed() {
   version++
@@ -726,6 +725,14 @@ function waitForSelected() {
 
 const helloDone: ((machine: string) => void)[] = []
 export const onHello = (f: (machine: string) => void) => { helloDone.push(f) }
+// A list with a patch (server/index.ts, differ): the items that did not change keep their objects.
+function patched<T>(list: T[], p: { changed: T[]; removed: string[]; order?: string[] }, key: (x: T) => string): T[] {
+  const by = new Map(list.map((x) => [key(x), x]))
+  for (const x of p.changed) by.set(key(x), x)
+  for (const k of p.removed) by.delete(k)
+  return p.order ? p.order.flatMap((k) => by.get(k) ?? []) : [...by.values()]
+}
+
 function onServer(m: ServerMsg, machine: string) {
   const M = state.machines[machine]
   if (!M) return
@@ -747,6 +754,8 @@ function onServer(m: ServerMsg, machine: string) {
       if (state.selected && machineOf(state.selected) !== machine && !state.machines[machineOf(state.selected)]?.loaded) waitForSelected()
       else if ((state.selected || neverSelected) && !state.sessions.some((s) => s.id === state.selected && s.kind === 'worker')) state.selected = fallback()
       if (!state.selected) state.sideOpen = true  // nothing to show: on a phone, the sessions
+      // The archived sessions came without some fields: all of them again for the ones open now.
+      for (const id of Object.keys(state.events)) if (machineOf(id) === machine) void fullMeta(id)
       break
     case 'sessions': M.sessions = own(m.sessions); break
     // Only the sessions that changed: the others keep their objects, so what shows them can see
@@ -766,9 +775,11 @@ function onServer(m: ServerMsg, machine: string) {
       break
     case 'usage': M.usage = m.usage; noFiveHour(); break
     case 'tasks': M.tasks = m.tasks; break
+    case 'tasksPatch': M.tasks = patched(M.tasks, m, (t) => t.id); break
     // Artifacts run on this page's own machine (on the web, the first one).
     case 'artifacts': if (looks) { state.artifacts = m.artifacts; state.artifactsPort = m.port; state.artifactsDir = m.dir ?? ''; state.prolifica = m.prolifica }; break
     case 'board': state.boards = { ...state.boards, [g(m.sessionId)]: m.board }; break
+    case 'artifactsPatch': if (looks) { state.artifacts = patched(state.artifacts, m, (a) => a.name); state.artifactsPort = m.port; state.artifactsDir = m.dir ?? ''; state.prolifica = m.prolifica }; break
     // An agent showed a page: it opens in the Preview tab (agentShows: in the large space only when you are not in its chat).
     case 'preview': {
       const sid = g(m.sessionId)
@@ -855,7 +866,19 @@ function onRemote(r: RemoteStatus | undefined) {
 }
 
 const loading = new Set<string>()
+// An archived session came in the hello message without some fields (SessionMeta.slim): all of them.
+async function fullMeta(id: string) {
+  const M = state.machines[machineOf(id)]
+  if (!M?.sessions.some((s) => s.id === id && s.slim)) return
+  const full = await api<SessionMeta>(`/api/sessions/${id}`, 'GET').catch(() => null)
+  if (!full) return
+  // A patch may have brought all of it meanwhile; ids stay as the page has them (globalId).
+  M.sessions = M.sessions.map((s) => s.id === id && s.slim ? { ...s, ...full, id: s.id, parentId: s.parentId, slim: undefined } : s)
+  changed()
+}
+
 export async function loadEvents(id: string, force = false) {
+  void fullMeta(id)
   if ((!force && state.events[id]) || loading.has(id)) return
   loading.add(id)
   try {
@@ -1169,9 +1192,10 @@ export function queuedParts(sid: string, leftOpen: { key: string; label: string 
   return parts
 }
 
-export async function sendQueued(sid: string, leftOpen: { key: string; label: string }[] = []) {
+// mail: messages from other sessions wait to go in; the server adds them, so Send works with no parts.
+export async function sendQueued(sid: string, leftOpen: { key: string; label: string }[] = [], mail = false) {
   const parts = queuedParts(sid, leftOpen)
-  if (!parts.length) return
+  if (!parts.length && !mail) return
   // The drafts and the text go at once, and the page counts them as sent until the events have
   // the message (sentEventsOf). One you make while the send is out stays for the next send.
   const taken = draftsOf(sid), text = composerOf(sid)
@@ -1198,7 +1222,6 @@ export async function sendQueued(sid: string, leftOpen: { key: string; label: st
   window.dispatchEvent(new CustomEvent('codinger:sent', { detail: { sid, parts } }))
   changed()
 }
-
 
 // Delete one of your messages and everything after it; with parts, send them
 // in its place (an edit).

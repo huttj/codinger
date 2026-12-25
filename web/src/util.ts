@@ -107,6 +107,17 @@ function sessionLink(href: string, html: string): string | false {
   return `<a class="session-link${s ? ' has-critter' : ''}" href="${s ? escapeHtml(sessionUrl(s.id, s)) : '#'}" data-session="${id}"${tip}>${s ? critterAnd(critterUrl(s.look), said ? html : escapeHtml(s.title)) : said ? html : escapeHtml(id)}</a>`
 }
 
+// A suggested answer of an <ask> shows as plain text in a chip (a button): each markdown link
+// in it shows as its text, and a session link with no text as the session's name.
+export function linkText(s: string): string {
+  return s.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (_, text: string, href: string) => {
+    if (text.trim()) return text
+    const id = SESSION_HREF.exec(href)?.[1]
+    if (!id) return href
+    return linkedSession(id)?.title ?? id
+  })
+}
+
 // So is a web URL in a code block: in the text between the highlighter's tags, up to a
 // quote or a bracket (raw or escaped), without punctuation at its end.
 const URL_IN_CODE = /(<[^>]*>)|https?:\/\/(?:(?!&quot;|&#39;|&#x27;|&lt;|&gt;)[^\s<>"'`])+/g

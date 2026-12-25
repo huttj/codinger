@@ -213,6 +213,20 @@ export async function remoteSessions(machine: string): Promise<RemoteListed[]> {
   return j.map((x) => ({ ...x, id: `${machine}${SEP}${x.id}` }))
 }
 
+// The last turns of a session on another machine, as text (read_session). That machine lets this
+// one read a session only in a workspace it shares with this machine (server/sharing.ts checkApi).
+export async function readRemote(to: string, turns: number, maxChars: number): Promise<string> {
+  const t = splitId(to)
+  if (!/^[a-z0-9-]{1,40}$/.test(t.machine) || !/^[\w-]{1,40}$/.test(t.id)) throw new Error(`"${to}" is not a session id. A session on another machine has the id <machine>~<id> (list_sessions with machine).`)
+  if (!hubAuth()) throw new Error('This machine is not connected to the Codinger hub, so it cannot reach your other machines. The user can connect it in Settings → Remote access.')
+  const r = await hubFetch(`/m/${t.machine}/api/sessions/${encodeURIComponent(t.id)}/digest?turns=${turns}&max=${maxChars}`)
+  const j = await r.json().catch(() => ({})) as { title?: string; text?: string; error?: string }
+  if (r.ok && typeof j.text === 'string') return `"${j.title ?? t.id}" on ${t.machine}:\n${j.text || '(no turns yet)'}`
+  if (r.status === 404 && !j.error?.startsWith('No session')) throw new Error(`${t.machine} cannot send transcripts to other machines (${j.error ?? r.status}). It may run an older Codinger: update it there.`)
+  if (r.status === 404) throw new Error(`${t.machine} has no session ${t.id} that it shares with this machine. Call list_sessions with machine.`)
+  throw new Error(j.error ? `${t.machine}: ${j.error}` : `${t.machine} answered ${r.status}`)
+}
+
 // This machine's sessions, for a caller (GET /api/inbox): the ones in the workspaces it sees,
 // not archived.
 export function inboxList(who: Who, metas: SessionMeta[]): RemoteListed[] {

@@ -30,6 +30,8 @@ import { countTokens, usageTokens } from './claudetokens.ts'
 import { DATA } from './store.ts'
 import { NOTES_SECTIONS } from './prompts.ts'
 import type { Session } from './session.ts'
+import { agentCall } from './agentcall.ts'
+import { providerOf } from '../shared/providers.ts'
 
 const HOUR = 3_600_000
 const TICK = 30_000
@@ -194,6 +196,7 @@ function stop(m: SessionMeta, reason: string, at: number) {
 
 function consider(s: Session, now: number) {
   const m = s.meta
+  if (providerOf(m) !== 'claude') return considerAgent(s, now)
   if (m.kind !== 'worker' || m.archived || !m.started || m.resumeAt || !m.cache || busy.has(m.id)) return
   if (m.status === 'working' || m.status === 'permission' || m.compacting) return
   const n = (m.notes ??= {})
@@ -213,15 +216,26 @@ function consider(s: Session, now: number) {
   void call(s, notes ? 'notes' : 'ping')
 }
 
+// A session on another agent CLI: notes when it has been quiet for a while, as for Claude, but with
+// no cache to keep warm or to lose (its CLI reports none), so no keep-warm calls and no cache limits.
+function considerAgent(s: Session, now: number) {
+  const m = s.meta
+  if (m.kind !== 'worker' || m.archived || !m.started || m.resumeAt || busy.has(m.id) || ctx.settings().notes === false) return
+  if (m.status === 'working' || m.status === 'permission' || m.compacting) return
+  const n = (m.notes ??= {})
+  if (n.quiet !== m.lastActivity) { Object.assign(n, { quiet: m.lastActivity, spent: 0, calls: 0, end: undefined }); ctx.changed() }
+  if (n.end || n.off) return
+  if ((n.upTo ?? 0) < m.lastActivity && now - m.lastActivity >= NOTES_IDLE && m.context.used >= NOTES_MIN) void agentNotes(s)
+}
+
 // Notes now, from the Notes dialog. Refused when the cache is cold or about to be,
 // unless you said to go ahead.
 export function notesNow(s: Session, force = false): string | null {
   const m = s.meta
   if (!m.started) return 'This session has no conversation yet'
-  // The notes call forks the conversation, which only Claude Code can do yet.
-  if (m.provider && m.provider !== 'claude') return 'Notes from the conversation work only in Claude Code sessions for now'
   if (busy.has(m.id)) return 'A call is already running'
   if (m.status === 'working' || m.status === 'permission') return 'Wait for the turn to end'
+  if (providerOf(m) !== 'claude') { m.notes ??= {}; void agentNotes(s); return null }
   const left = m.cache ? m.cache.at + m.cache.ttl - Date.now() : -1
   if (left < 2 * 60_000 && !force) return 'cold'
   m.notes ??= {}
@@ -234,6 +248,37 @@ export function resumeKeepWarm(m: SessionMeta) {
   if (!m.notes) return
   delete m.notes.off
   delete m.notes.end
+  ctx.changed()
+}
+
+// Notes from the conversation of a session on another agent CLI: a one-off call that forks it
+// (server/agentcall.ts). Its dollars count as the session's notes spend, as for Claude.
+async function agentNotes(s: Session) {
+  const m = s.meta, n = m.notes!
+  busy.add(m.id)
+  n.running = 'notes'
+  ctx.changed()
+  const started = Date.now(), upTo = m.lastActivity
+  const prev = readNotes(m)
+  const a = await agentCall(s, notesPrompt(notesFile(m.id), prev))
+  busy.delete(m.id)
+  delete n.running
+  if (a.usd) { n.spent = (n.spent ?? 0) + a.usd; addSpend(m, a.usd, true) }
+  n.calls = (n.calls ?? 0) + 1
+  let edits: { applied: number; skipped: number } | undefined
+  if (a.error || !a.text) n.end = { reason: `The notes call failed: ${(a.error ?? 'it gave no reply').slice(0, 200)}`, at: Date.now() }
+  else {
+    delete n.end
+    const done = (text: string) => { n.at = Date.now(); n.upTo = upTo; n.size = Math.round(text.length / 4) }
+    if (prev == null) { if (a.text.length > 100) { saveNotes(m, a.text); done(a.text) } }
+    else {
+      const e = applyEdits(readNotes(m) ?? prev, a.text)
+      edits = { applied: e.applied, skipped: e.skipped }
+      if (e.applied) saveNotes(m, e.text)
+      if (e.applied || /^none\.?$/i.test(a.text)) done(e.text)
+    }
+  }
+  log({ id: m.id, kind: 'notes', agent: providerOf(m), ms: Date.now() - started, context: m.context.used, out: a.tokens.output, usd: a.usd != null ? Math.round(a.usd * 1e4) / 1e4 : null, failed: !!a.error, ...(edits ?? {}) })
   ctx.changed()
 }
 

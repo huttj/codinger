@@ -75,6 +75,9 @@ export type SessionMeta = {
   pendingPermissions?: { requestId: string; toolName: string; detail: string; description?: string; canAlways: boolean; ts: number }[]
   criticalTold?: string[]
   lastText: string        // the tail of the last thing Claude said, for overviews
+  // An archived session as the hello message sends it: without the fields that only its open view
+  // uses (server/index.ts, listMeta). The page loads the rest when it opens it (store.ts, fullMeta).
+  slim?: true
   error: string | null
   archived: boolean
   starred?: boolean       // you starred it: its critter has a yellow aura
@@ -95,8 +98,8 @@ export type SessionMeta = {
   spend?: { usd: number; since: number; keep?: number; hours?: [number, number][] }
   // A session on another agent CLI: the tokens its turns used, as the CLI reports them (Codinger has
   // no prices for those models, so no dollars). input: not from the cache; read: from the cache;
-  // reasoning: part of output. mark: the thread's total the CLI reported last (Codex counts per thread).
-  tokens?: AgentTokens & { since: number; mark?: AgentTokens }
+  // reasoning: part of output. mark: the thread's total the CLI reported last (Codex counts per thread), and thread: that thread.
+  tokens?: AgentTokens & { since: number; mark?: AgentTokens; thread?: string }
   // The first API call's prompt: Claude Code's system prompt and tools, and how much of
   // it other sessions had already cached. What a new session would start from.
   base?: { total: number; read: number }
@@ -159,9 +162,9 @@ export type MailFilter = { mode: 'any' | 'only' | 'none'; ids?: string[] }
 // message, with your answer. step: from a child to its parent, it waits for the
 // child's next tool call or the end of its turn; endTurn: the child's turn ended after it.
 // cross: held because the sender is in another workspace; your OK lets it go.
+// machine: from a session on another machine: that machine's name, and its key in the sharing settings.
 // read: not a message but the sender's request to read this session's last turns (read_session
 // from another workspace). It never goes in here: your yes sends the transcript to the sender.
-// machine: from a session on another machine: that machine's name, and its key in the sharing settings.
 // files: copies of the files that came with it (MailFile).
 // quiet: the sender asked for no note when it waits long; warned: the sender got that note already.
 // waits: Codinger's note to a sender that its message waits long (as decided, but it waits for an
@@ -379,8 +382,10 @@ export type ServerMsg =
   | { type: 'usage'; usage: Usage }
   | { type: 'settings'; settings: Settings }
   | { type: 'tasks'; tasks: Task[] }
+  | { type: 'tasksPatch'; changed: Task[]; removed: string[]; order?: string[] }
   // Every artifact (server/artifacts.ts); port: where the server that runs them listens.
   | { type: 'artifacts'; artifacts: Artifact[]; port: number; prolifica: ProlificaState; dir?: string }
+  | { type: 'artifactsPatch'; changed: Artifact[]; removed: string[]; order?: string[]; port: number; prolifica: ProlificaState; dir?: string }
   // An agent showed something in its session's preview pane (show_artifact).
   | { type: 'preview'; sessionId: string; target: PreviewTarget; at: number }
   // A session's board changed (server/board.ts).
@@ -395,7 +400,11 @@ export type Task = {
   started: number; ended?: number; code?: number | null; stopped?: 'user' | 'agent'
   notify: TaskNotify; told?: boolean
   progress?: { pct: number; label?: string }   // read from a progress bar near the end of its log, while it runs
+  action?: TaskAction   // an artifact page started it with prolifica.run (server/actions.ts)
 }
+// The action of an artifact page that a task runs. changed and summary: from the last
+// "[changed] <summary>" line in its log, set when it ends.
+export type TaskAction = { artifact: string; name: string; args: string[]; changed?: boolean; summary?: string }
 
 export type SlashCommand = { name: string; description: string; argumentHint: string }
 export type HistoryItem = {

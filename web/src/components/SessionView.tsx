@@ -18,7 +18,8 @@ import { hasPreview } from './Artifacts.tsx'
 import { SidePanel } from './SidePanel.tsx'
 import { revealItem, useItems } from '../items.ts'
 import { confirmDialog } from './ConfirmDialog.tsx'
-import { ArchiveBoxIcon, ArchiveRestoreIcon, BotIcon, BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, MailIcon, MoreVIcon, PanelIcon, SendIcon, StarIcon, StopIcon, TerminalIcon, TimerIcon, UndoIcon, XIcon } from './Icons.tsx'
+import { ArchiveBoxIcon, ArchiveRestoreIcon, BotIcon, BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, GlobeIcon, MailIcon, MoreVIcon, PanelIcon, SendIcon, StarIcon, StopIcon, TerminalIcon, TimerIcon, UndoIcon, XIcon } from './Icons.tsx'
+import { hasChrome } from '../../../shared/flags.ts'
 import { renderInline } from '../util.ts'
 import { isReaction } from '../emoji.ts'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
@@ -29,8 +30,8 @@ import { NotesDialog, notesItem } from './NotesDialog.tsx'
 import { StateMark, TasksDialog } from './TasksDialog.tsx'
 import { McpDialog } from './McpDialog.tsx'
 import { shortPath } from './DirPicker.tsx'
-import { AutopilotPanel, autopilotOn, budgetLabel } from './Autopilot.tsx'
 import { Select } from './Select.tsx'
+import { AutopilotPanel, autopilotOn, budgetLabel } from './Autopilot.tsx'
 import { PublishDialog } from './PublishDialog.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
 
@@ -190,6 +191,8 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
           {m.provider && m.provider !== 'claude' && <span className="muted head-agent" data-tip={`${PROVIDER_NAMES[m.provider].name}, through ${PROVIDER_NAMES[m.provider].cli}`}><AgentLogo id={m.provider} /></span>}
           {model && <span className="muted head-model" title={m.model?.includes('-') ? undefined : 'Model used for this choice last time'}>{model}</span>}
           <EffortChip m={m} />
+          {/* Claude in Chrome (--chrome): the agent has the browser tools and works in your Chrome. */}
+          {hasChrome(m.flags) && <span className="muted head-browser" data-pid="head-browser" data-tip="Claude in Chrome is on: the agent can use your Chrome, with your sign-ins"><GlobeIcon size={13} />Chrome</span>}
           <IdChip m={m} />
           {parent && <button className="link head-parent" title="Show the session that started this one" onClick={() => select(parent.id)}>from {parent.title}</button>}
           {/* Its transcript is public: say so, one click from its link. */}
@@ -605,6 +608,10 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
   const slash = useSlashMenu(m.id, c.text, (text) => setComposer(m.id, { text }))
   const isCommand = /^\/[\w:.-]+/.test(c.text.trim()) && !c.images.length
   const n = isCommand ? 1 : queuedParts(m.id).length
+  // Messages from other sessions that wait for the end of the turn go in with any send; with
+  // nothing of yours, Send sends only them. A slash command goes alone.
+  const mail = isCommand ? 0 : (m.mail ?? []).filter((y) => !y.read && !y.held).length
+  const total = n + mail
   // A send that would re-cache a big, expired context waits for "Send anyway" in the bar above.
   const now = useNow()
   const cache = cacheOf(m, now)
@@ -614,9 +621,9 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
   // An item marked critical still stops the send.
   const send = async (force = false, all = false) => {
     if (critical.length) { revealItem(critical[0].key); return }
-    if (!n || sending) return
+    if (!total || sending) return
     if (costly && !force) { setNudge((x) => x + 1); return }
-    if (!isCommand && open.length && !warned && !all) { setWarned(true); revealItem(open[0].key); return }
+    if (!isCommand && n && open.length && !warned && !all) { setWarned(true); revealItem(open[0].key); return }
     presses.current = []
     setSending(true)
     try {
@@ -624,7 +631,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
         // A slash command has to be the whole message; queued replies wait for the next one.
         await api(`/api/sessions/${m.id}/send`, 'POST', { parts: [{ kind: 'text', text: c.text.trim() }] })
         setComposer(m.id, { text: '' })
-      } else await sendQueued(m.id, open.map((i) => ({ key: i.key, label: i.label })))
+      } else await sendQueued(m.id, n ? open.map((i) => ({ key: i.key, label: i.label })) : [], mail > 0)
     } finally { setSending(false) }
   }
   // Cmd+Enter or a click on Send: the third press within 2.5 seconds is "Send anyway".
@@ -642,7 +649,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
   const sendBtn = useRef<HTMLButtonElement>(null)
   const fromComment = useRef(() => {})
   fromComment.current = () => {
-    if ((!n && !critical.length) || sending) return
+    if ((!total && !critical.length) || sending) return
     const t = Date.now()
     presses.current = [...presses.current.filter((x) => t - x < 3000), t]
     if (presses.current.length >= 3) { void send(true, true); return }
@@ -682,7 +689,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
         </div>
       )}
       <PromptNotice m={m} />
-      {costly && n > 0 && (
+      {costly && total > 0 && (
         <div key={nudge} className={`cache-guard${nudge ? ' nudge' : ''}`}>
           <span>
             <b>The prompt cache expired {minutes(-(cache.left ?? 0))} ago.</b> This message writes {kTokens(m.context.used)} tokens to the cache again.{' '}
@@ -711,9 +718,9 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
           attachRef={attachRef}
         />
         {busy && <button className="stop danger" aria-label="Stop" onClick={() => void api(`/api/sessions/${m.id}/interrupt`)}><StopIcon size={12} /><span className="not-phone not-narrow">Stop</span></button>}
-        <button ref={sendBtn} onAnimationEnd={(e) => e.currentTarget.classList.remove('jiggle')} className={`primary send${critical.length ? ' critical' : ''}`} disabled={(!n && !critical.length) || sending} onClick={submit} title={costly ? 'Prompt cache expired: use Send anyway above' : undefined}>
+        <button ref={sendBtn} onAnimationEnd={(e) => e.currentTarget.classList.remove('jiggle')} className={`primary send${critical.length ? ' critical' : ''}`} disabled={(!total && !critical.length) || sending} onClick={submit} title={costly ? 'Prompt cache expired: use Send anyway above' : undefined}>
           {/* In a narrow main area, plain Send is a paper airplane (styles.css, @container main). */}
-          {sending ? 'Sending…' : critical.length ? resolve(critical.length) : isCommand ? 'Run' : open.length && n ? (warned ? 'Send anyway' : resolve(open.length)) : <><SendIcon className="send-icon" size={15} /><span className="not-narrow">Send</span>{n > 1 && <span>{n}</span>}</>}
+          {sending ? 'Sending…' : critical.length ? resolve(critical.length) : isCommand ? 'Run' : open.length && n ? (warned ? 'Send anyway' : resolve(open.length)) : <><SendIcon className="send-icon" size={15} /><span className="not-narrow">Send</span>{(total > 1 || (!n && mail > 0)) && <span>{total}</span>}{!n && mail > 0 && <span className="not-narrow">{mail === 1 ? 'message' : 'messages'}</span>}</>}
         </button>
       </div>
     </div>

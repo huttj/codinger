@@ -24,7 +24,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { Task, TaskNotify } from '../shared/types.ts'
+import type { Task, TaskAction, TaskNotify } from '../shared/types.ts'
 import { DATA } from './store.ts'
 import { childEnv } from './auth.ts'
 import { readSafe, writeSafe } from './safefile.ts'
@@ -80,7 +80,7 @@ function check() {
   if (any) save()
 }
 
-export function startTask(sid: string, o: { title: string; command: string; cwd: string; notify?: TaskNotify }): Task {
+export function startTask(sid: string, o: { title: string; command: string; cwd: string; notify?: TaskNotify; action?: TaskAction }): Task {
   const id = randomUUID().slice(0, 8)
   // Not 'a': Git Bash's programs can't write to a handle opened for appending, and the log is new.
   const fd = fs.openSync(logPath(id), 'w')
@@ -98,7 +98,7 @@ export function startTask(sid: string, o: { title: string; command: string; cwd:
   if (!p.pid) throw new Error('The task did not start')
   p.unref()
   p.on('error', () => {})
-  const t: Task = { id, sid, title: o.title, command: o.command, cwd: o.cwd, pid: p.pid, started: Date.now(), notify: o.notify ?? 'next' }
+  const t: Task = { id, sid, title: o.title, command: o.command, cwd: o.cwd, pid: p.pid, started: Date.now(), notify: o.notify ?? 'next', ...(o.action ? { action: o.action } : {}) }
   tasks.push(t)
   save()
   return t
@@ -210,8 +210,19 @@ const span = (ms: number) => ms < 60_000 ? `${Math.round(ms / 1000)}s` : ms < 3_
 
 // What the agent is told when its task ends.
 export function endText(t: Task): string {
+  if (t.action) return actionText(t)
   const how = t.stopped === 'user' ? 'was stopped by the user' : t.stopped === 'agent' ? 'was stopped by you' : t.code == null ? 'ended (exit code unknown)' : `ended with exit code ${t.code}`
   return `[Codinger] Your task \`${t.id}\` ("${t.title}") ${how}, after ${span((t.ended ?? Date.now()) - t.started)}. Log: ${logPath(t.id)}. Its last lines:\n~~~\n${tailLines(t.id)}\n~~~`
+}
+
+// A run of an artifact page's action (server/actions.ts): the user started it from the page, not you.
+function actionText(t: Task): string {
+  const a = t.action!
+  const args = a.args.length ? ` with ${a.args.map((x) => `\`${x}\``).join(' ')}` : ''
+  const how = t.stopped ? `was stopped by ${t.stopped === 'user' ? 'the user' : 'you'}` : t.code === 0 ? 'ended well' : `failed (exit code ${t.code ?? 'unknown'})`
+  const what = a.changed ? ` It says the data changed${a.summary ? `: ${a.summary.replace(/[.!]?$/, '.')}` : '.'}` : ' It does not say that the data changed.'
+  return `[Codinger] The artifact page \`${a.artifact}\` ran its action \`${a.name}\`${args} as task \`${t.id}\` ("${t.title}"). The run ${how}, after ${span((t.ended ?? Date.now()) - t.started)}.${what} `
+    + `If the artifact's instructions.md says what to do after a change, do that. Log: ${logPath(t.id)}. Its last lines:\n~~~\n${tailLines(t.id, 15)}\n~~~`
 }
 
 export function statusLine(t: Task): string {

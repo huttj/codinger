@@ -30,8 +30,11 @@ import { agentActivity } from './subagent.ts'
 import { notesDir, notesNow, notesPath, readNotes, resumeKeepWarm, startNotes } from './notes.ts'
 import { notesFile } from '../shared/notes.ts'
 import { flagProblem } from '../shared/flags.ts'
+import { ActionError, actionEnded, lastRun, runAction, runOf } from './actions.ts'
 import { allTasks, endText, logPath, markTold, readLog, removeTask, searchLog, startTask, startTasks, statusLine, stopTask, taskOf } from './tasks.ts'
 import type { Task, TaskNotify } from '../shared/types.ts'
+import type { Artifact } from '../shared/artifacts.ts'
+import { WEEK } from '../shared/prices.ts'
 import { configsFor, probe, serversFor } from './mcpservers.ts'
 import { DEFAULT_CACHE_GUARD, cacheLeft, knownTtl } from '../shared/cache.ts'
 import { AGENTS_FILE, agentsPrompt, readAgentsMd, writeAgentsMd } from './agentsmd.ts'
@@ -72,7 +75,7 @@ import { MEDIA_MAX, MEDIA_PART, isDocPath, keepMedia, mediaFile } from './media.
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, touchedBy, uncommitted } from './files.ts'
 import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
-import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, reportOf, setVisibility, showArtifact, starArtifact, sealArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
+import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, isProtected, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, protectArtifact, reportOf, setVisibility, showArtifact, starArtifact, sealArtifact, startPublish, startHost, tooBigForProlifica, typeOf, watchArtifacts } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import { linkPreview } from './linkpreview.ts'
@@ -209,6 +212,17 @@ const otherCommands: Partial<Record<ProviderId, SlashCommand[]>> = {
 const commandsFor = (m: SessionMeta) => providerOf(m) === 'claude' ? lastCommands : otherCommands[providerOf(m)] ?? []
 
 const metas = () => [...sessions.values()].map((s) => s.meta)
+// An archived session in the hello message: without the fields that only its open view uses, and
+// with its spend of the last week only. Most sessions are archived, and these fields made the hello
+// message 850 KB. The page asks for the rest when it opens one (GET /api/sessions/<id>).
+const OPEN_ONLY = ['lastText', 'notes', 'mcp', 'claudeSessionId', 'titleBefore', 'titleUndone', 'autopilot', 'promptBase', 'promptSent', 'promptChanged', 'resumeAt', 'mailRun', 'mailFilter'] as const
+function listMeta(m: SessionMeta): SessionMeta {
+  if (!m.archived) return m
+  const out: Partial<SessionMeta> = { ...m, slim: true }
+  for (const k of OPEN_ONLY) delete out[k]
+  if (m.spend?.hours) out.spend = { ...m.spend, hours: m.spend.hours.filter(([t]) => t > Date.now() - WEEK - 3_600_000) }
+  return out as SessionMeta
+}
 
 // The sessions that edited a file since its last commit (or, for a file git does not have, in the
 // last 14 days), with those edits: the Changes view tells by them which session wrote which line
@@ -243,6 +257,37 @@ const e2eSockets = new Set<WebSocket>()
 function broadcastE2e() {
   const full = JSON.stringify({ type: 'e2e', e2e: e2eState() } satisfies ServerMsg)
   for (const ws of e2eSockets) if (ws.readyState === ws.OPEN) ws.send(full)
+}
+// What changed in a list since the last call: the items whose JSON changed, the keys gone, and the
+// new order if it changed. null: nothing changed.
+function differ<T>(key: (x: T) => string, start: T[]) {
+  let sent = new Map(start.map((x) => [key(x), JSON.stringify(x)]))
+  let order = start.map(key)
+  return (list: T[]) => {
+    const now = new Map(list.map((x) => [key(x), JSON.stringify(x)]))
+    const changed = list.filter((x) => sent.get(key(x)) !== now.get(key(x)))
+    const removed = [...sent.keys()].filter((k) => !now.has(k))
+    const keys = list.map(key)
+    const moved = keys.length !== order.length || keys.some((k, i) => k !== order[i])
+    sent = now
+    order = keys
+    return changed.length || removed.length || moved ? { changed, removed, ...(moved ? { order: keys } : {}) } : null
+  }
+}
+// A list's patch to each page that sees everything, and the whole list, filtered, to a caller who
+// sees only some of it (server/sharing.ts).
+function broadcastPatch(patch: ServerMsg | null, full: () => ServerMsg) {
+  if (!patch) return
+  const p = JSON.stringify(patch)
+  let f: ServerMsg | null = null
+  for (const [ws, who] of sockets) {
+    if (ws.readyState !== ws.OPEN) continue
+    // A caller with no encrypted connection may get only the name of what is "encrypted only"
+    // (server/sharing.ts), and the patch holds all of it.
+    if (!who.remote || (who.access?.all && who.encrypted)) { ws.send(p); continue }
+    const m = filterMsg(who, f ??= full())
+    if (m) ws.send(JSON.stringify(m))
+  }
 }
 function broadcast(msg: ServerMsg) {
   const s = JSON.stringify(msg)
@@ -574,7 +619,10 @@ function continueCut(s: Session, cause = 'Codinger or the Claude process stopped
   s.send([{ kind: 'text', text }], { from: 'codinger', ...hiddenFor(s, []) })
 }
 startNotes({ sessions: () => sessions.values(), settings: () => settings, usage: () => usage, changed: metaChanged })
-startTasks({ changed: (tasks) => broadcast({ type: 'tasks', tasks }), ended: taskEnded })
+// Only the tasks that changed: a running task changes at each step of its progress bar.
+let taskDiff: ((t: Task[]) => { changed: Task[]; removed: string[]; order?: string[] } | null) | null = null
+startTasks({ changed: (tasks) => { const d = taskDiff?.(tasks); if (d) broadcastPatch({ type: 'tasksPatch', ...d }, () => ({ type: 'tasks', tasks: allTasks() })) }, ended: taskEnded })
+taskDiff = differ((t: Task) => t.id, allTasks())
 startModelCheck()
 void providers()
 initBoards({ meta: (id) => sessions.get(id)?.meta, changed: (sessionId, board) => broadcast({ type: 'board', sessionId, board }), push: (n) => void notify(n) })
@@ -745,9 +793,19 @@ const busy = (s: Session) => s.meta.status === 'working' || s.meta.status === 'p
 // A task ended. The session always hears of it with its next message; "turn" and
 // "interrupt" make that happen now, unless a send would write an expired cache again.
 function taskEnded(t: Task) {
+  // A run of an artifact page's action (server/actions.ts): the session hears of it only when the
+  // data changed (a turn now), or with its next message when it failed. A run that changed nothing
+  // is a note in the session, and the agent never hears of it.
+  const how = t.action ? actionEnded(t) : null
+  if (how === 'quiet') t.told = true
+  if (how === 'turn') t.notify = 'turn'
   const s = sessions.get(t.sid)
   if (!s) return
-  s.notice(`Task "${t.title}" ${t.stopped ? `was stopped by ${t.stopped === 'user' ? 'you' : 'Claude'}` : `ended${t.code != null ? ` with exit code ${t.code}` : ''}`}.`, t.code && !t.stopped ? 'warn' : 'info', { task: t.id })
+  if (t.action) {
+    const a = t.action
+    const what = t.stopped ? `was stopped by ${t.stopped === 'user' ? 'you' : 'Claude'}` : t.code !== 0 ? `failed${t.code != null ? ` with exit code ${t.code}` : ''}` : a.changed ? `changed the data${a.summary ? `: ${a.summary}` : ''}` : 'changed nothing'
+    s.notice(`The page ${a.artifact} ran "${t.title}": it ${what}.`, t.code && !t.stopped ? 'warn' : 'info', { task: t.id })
+  } else s.notice(`Task "${t.title}" ${t.stopped ? `was stopped by ${t.stopped === 'user' ? 'you' : 'Claude'}` : `ended${t.code != null ? ` with exit code ${t.code}` : ''}`}.`, t.code && !t.stopped ? 'warn' : 'info', { task: t.id })
   if (t.notify === 'next' || t.stopped === 'agent') return
   if (holdReasons(s).length) { s.notice(`Claude hears of it with your next message: its prompt cache has expired, so a message now would write it all again.`); return }
   if (busy(s) && t.notify === 'interrupt') s.interrupt()
@@ -1049,8 +1107,21 @@ const UI_ORIGINS = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]
 // The hub's page (shared/hub.ts: hubOrigins) frames artifacts too, from its artifacts host (artifacts.codinger.app for web.codinger.app).
 const artifactsPort = await startHost(Number(process.env.ARTIFACTS_PORT ?? PORT + 1), () => [...UI_ORIGINS, ...hubOrigins(remoteStatus().hub)],
   (headers, name) => { const a = listArtifacts().find((x) => x.name === name); return artifactAllowed(headers, a?.workspaces, a?.encryptedOnly) })
-const artifactsMsg = (): ServerMsg => ({ type: 'artifacts', artifacts: listArtifacts(), port: artifactsPort, prolifica: prolificaState(), dir: ARTIFACTS })
-watchArtifacts(() => broadcast(artifactsMsg()))
+// The page needs of a publish only what it shows: not the data files, and of each earlier publish
+// only its versions.
+const pageArtifact = (a: Artifact): Artifact => {
+  if (!a.published) return a
+  const { data: _, history, ...p } = a.published
+  return { ...a, published: { ...p, data: {}, ...(history ? { history: history.map(({ version, local, at }) => ({ version, local, at })) } : {}) } }
+}
+const pageArtifacts = () => listArtifacts().map(pageArtifact)
+const artifactsMsg = (): ServerMsg => ({ type: 'artifacts', artifacts: pageArtifacts(), port: artifactsPort, prolifica: prolificaState(), dir: ARTIFACTS })
+// Only the artifacts that changed: a change to one file sent the whole list (260 KB).
+const artifactDiff = differ((a: Artifact) => a.name, pageArtifacts())
+watchArtifacts(() => {
+  const d = artifactDiff(pageArtifacts())
+  broadcastPatch(d && { type: 'artifactsPatch', ...d, port: artifactsPort, prolifica: prolificaState(), dir: ARTIFACTS }, artifactsMsg)
+})
 
 function artifactTool(id: string): Tool {
   return {
@@ -1075,7 +1146,8 @@ function artifactTool(id: string): Tool {
       const v = showArtifact(name, { sid: id, seq: ev?.seq ?? 0, ts: Date.now(), show: true, ws: wsOf(sessions.get(id)?.meta), tool: call?.type === 'tool_use' ? call.id : undefined, turn: ev ? turnOf(s.getEvents(), ev.seq) : undefined }, typeof args?.change === 'string' ? args.change : undefined)
       artifactsChanged()
       broadcast({ type: 'preview', sessionId: id, target: { artifact: name }, at: Date.now() })
-      return `Shown in the preview pane (http://127.0.0.1:${artifactsPort}/${name}/), version ${v}. To show this version in a message, write ![caption](artifact:${name}@${v}) on a line of its own. ${await reportOf(name)}`
+      const big = tooBigForProlifica(name)
+      return `Shown in the preview pane (http://127.0.0.1:${artifactsPort}/${name}/), version ${v}. To show this version in a message, write ![caption](artifact:${name}@${v}) on a line of its own. ${await reportOf(name)}${isProtected(name) ? '\n\nIt is protected: the user locked it because it holds private data, and it cannot be published to Prolifica.' : big ? `\n\nIt cannot be published to Prolifica yet: ${big}` : ''}`
     },
   }
 }
@@ -1398,6 +1470,32 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       try { archiveArtifact(id, (await json(req)).on === true) } catch (e) { throw new HttpError(400, (e as Error).message) }
       artifactsChanged()
       return send(res, 200, { ok: true })
+    }
+    // Lock it so that it cannot be published, or unlock it. Only the page unlocks: a request with
+    // no Origin (curl from an agent's shell) cannot.
+    if (id && b === 'protect' && method === 'POST') {
+      const body = await json(req)
+      const on = body.on === true
+      if (!on && !req.headers.origin && !req.headers['x-codinger-remote']) throw new HttpError(403, 'Only the user can unlock a protected artifact, in the Publish menu of its pane.')
+      try { return send(res, 200, await protectArtifact(id, on, body.purge === true)) }
+      catch (e) { throw new HttpError(400, (e as Error).message) }
+    }
+    // prolifica.run(action, args) from the page, through Codinger's page (web/src/components/PageRun.ts).
+    // Only the page allows an action: a request with no Origin (curl from an agent's shell) cannot.
+    if (id && b === 'run' && method === 'POST') {
+      const body = await json(req)
+      const fromUser = !!(req.headers.origin || req.headers['x-codinger-remote'])
+      try {
+        const r = runAction({ artifact: id, action: String(body.action ?? ''), args: body.args, sid: typeof body.sid === 'string' ? body.sid : undefined, approve: body.approve, fromUser, known: (x) => sessions.has(x) })
+        if ('approve' in r) return send(res, 200, r)
+        return send(res, 200, { run: { ...runOf(r.task, sessions.get(r.task.sid)?.meta.title), joined: r.joined } })
+      } catch (e) { throw e instanceof ActionError ? new HttpError(400, e.message) : e }
+    }
+    // The run of an action now, or its last one (?action=), or one run (?task=).
+    if (id && b === 'runs' && method === 'GET') {
+      const task = url.searchParams.get('task')
+      const t = task ? taskOf(task) : lastRun(id, url.searchParams.get('action') ?? '')
+      return send(res, 200, t?.action?.artifact === id ? runOf(t, sessions.get(t.sid)?.meta.title) : null)
     }
     // The user closed the notice of a publish that ended.
     if (id && b === 'publishing' && method === 'DELETE') { forgetPublish(id); return send(res, 200, { ok: true }) }
@@ -1749,6 +1847,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     return send(res, 200, { ok: true })
   }
   const s = get(id)
+  // All of it: the hello message has archived sessions without some fields (listMeta).
+  if (!b && method === 'GET') return send(res, 200, s.meta)
   if (!b && method === 'PATCH') {
     const body = await json(req)
     if (typeof body.title === 'string' && body.title.trim()) {
@@ -1896,6 +1996,12 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     const sees = !!levelIn(who, s.meta.workspace)
     return send(res, 200, { may: mayWrite(who, s.meta, `${caller.name}~${url.searchParams.get('from') ?? ''}`), ...(sees ? { title: s.meta.title } : {}) })
   }
+  // The last turns as text, for read_session on another of your machines (server/remotemail.ts):
+  // checkApi lets a caller in only when this machine shares the session's workspace with it.
+  if (b === 'digest' && method === 'GET') {
+    const turns = Math.max(1, Number(url.searchParams.get('turns')) || 1), max = Math.min(Number(url.searchParams.get('max')) || 3000, 20000)
+    return send(res, 200, { title: s.meta.title, text: s.digest(max, turns) })
+  }
   if (b === 'notes' && !c && method === 'GET') return send(res, 200, { path: notesPath(s.meta), text: readNotes(s.meta) })
   if (b === 'autopilot' && method === 'DELETE') { endAutopilot(s, 'you turned it off'); return send(res, 200, s.meta) }
   if (method !== 'POST') throw notFound()
@@ -1908,15 +2014,20 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       // An item marked critical needs a comment with text, or Done, before anything goes (a page with old code may not check).
       const missing = criticalUnanswered(s.getEvents(), p)
       if (missing.length) throw new HttpError(409, `Comment on the critical item first: "${missing[0].label.slice(0, 80)}"`)
-      // Messages from other sessions that waited on it go in with this one.
-      if (s.meta.pendingCritical) p = [...p, ...takeMail(s)]
+      // Messages from other sessions that wait (for the end of the turn, an item marked critical,
+      // or a child's next step) go in with this one. A slash command has to be the whole message.
+      // With no parts of your own, Send sends only them.
+      const mine = p.length > 0
+      if (!slashCommand(p)) p = [...p, ...takeMail(s, true)]
+      if (!p.length) throw new HttpError(400, 'Nothing to send')
       reopen(s)
       const h = hiddenFor(s, p)
       const via = who.remote ? { via: who.via } : {}
+      const from = mine ? {} : { from: 'mail' }
       // seq: the page counts the message as sent until its events have it (web/src/store.ts sentEventsOf).
-      const seq = s.send(p, { ...h, ...via })
+      const seq = s.send(p, { ...h, ...via, ...from })
       recordReplies(s.meta.id, p, seq)
-      userWrote(s)
+      if (mine) userWrote(s)
       return send(res, 200, { ok: true, seq })
     }
     // Allow on the notice that claude would not resume a session that another account started.
@@ -2146,7 +2257,7 @@ server.on('upgrade', (req, socket, head) => {
     ws.on('message', (d) => { try { if (JSON.parse(String(d))?.type === 'patch') patchSockets.add(ws) } catch { /* not ours */ } })
     // A caller with nothing shared gets its hello (so its page can say so), and nothing more.
     const out = (m: ServerMsg) => { const f = filterMsg(who, m); if (f) ws.send(JSON.stringify(f)) }
-    out({ type: 'hello', sessions: metas(), settings, usage, platform: process.platform, home: os.homedir(), auth: authState(), stale, staleAt, update: updateStatus(), remote: remoteStatus(), device: deviceType(), e2e: { level: e2eLevel(), encrypted: !!req.headers[TUNNEL_HEADER] }, ...(accessNote(who) ? { access: accessNote(who) } : {}) })
+    out({ type: 'hello', sessions: metas().map(listMeta), settings, usage, platform: process.platform, home: os.homedir(), auth: authState(), stale, staleAt, update: updateStatus(), remote: remoteStatus(), device: deviceType(), e2e: { level: e2eLevel(), encrypted: !!req.headers[TUNNEL_HEADER] }, ...(accessNote(who) ? { access: accessNote(who) } : {}) })
     if (who.remote && !who.access) { sockets.delete(ws); return }
     if (e2e) ws.send(JSON.stringify({ type: 'e2e', e2e: e2eState() } satisfies ServerMsg))
     out({ type: 'tasks', tasks: allTasks() })

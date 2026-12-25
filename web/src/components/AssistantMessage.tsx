@@ -13,7 +13,7 @@ import DOMPurify from 'dompurify'
 import { parseAskBody, type Ask } from '../../../shared/asks.ts'
 import { askOf, commandOf, draftOf, isCritical, isTask, reviewFilesOf, reviewTextOf, segmentsOf, type Segment } from '../../../shared/blocks.ts'
 import type { Anchor } from '../../../shared/types.ts'
-import { holdKeyboard, marked, renderInline, renderText, served } from '../util.ts'
+import { holdKeyboard, linkText, marked, renderInline, renderText, served } from '../util.ts'
 import { anchorFromRange, mediaIn, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
 import { render as renderLive } from '../mdlive.ts'
 import { addDraft, api, changed, LOCAL, localId, machineOf, dismissItem, draftsOf, hasContent, keepRuns, markDone, removeDraft, reviveItem, savedRun, setDoneText, state, uid, undismissItem, updateDraft, draftKey, useKey, useStore, type AnswerDraft, type DoneDraft, type NoteDraft } from '../store.ts'
@@ -39,6 +39,7 @@ const Done = ({ status, to }: { status: string; to?: string }) =>
   : status === 'completed' ? <span className="item-done ok" title="Done"><CheckIcon size={13} /></span>
   // A word, not an X, which would read as the Dismiss button.
   : status === 'dismissed' ? <span className="item-aside muted">Dismissed</span>
+  : status === 'closed' ? <span className="item-aside muted">Closed</span>
   : status === 'raised' ? (to && !state.share ? <button className="link item-aside item-again" onClick={() => revealItem(to)}>Raised again</button> : <span className="item-aside muted">Raised again</span>)
   : null
 
@@ -968,7 +969,7 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
         </div>
         {/* Opened, it looks as it did before you answered: your picks filled, the other options not. */}
         {can && open && ask.options.length > 0 && (
-          <div className="ask-options">{ask.options.map((o) => <span key={o} className={`chip shown${picked.has(o) ? ' on' : ''}`}>{o}</span>)}</div>
+          <div className="ask-options">{ask.options.map((o) => <span key={o} className={`chip shown${picked.has(o) ? ' on' : ''}`}>{linkText(o)}</span>)}</div>
         )}
         {/* Opened, the text you sent shows in a disabled field, where you wrote it. */}
         {can && open ? (
@@ -976,7 +977,7 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
         ) : (
           <div className="ask-answer">
             <span className="muted ask-who">{state.share ? 'Answer:' : 'You:'}</span>{' '}
-            {answer.choices?.length ? <b>{answer.choices.join('; ')}</b> : null} <WithPastes text={answer.text} render={renderText} sid={c.sid} />
+            {answer.choices?.length ? <b>{answer.choices.map(linkText).join('; ')}</b> : null} <WithPastes text={answer.text} render={renderText} sid={c.sid} />
             <Thumbs images={answer.images} />
           </div>
         )}
@@ -997,7 +998,7 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
           <div className="ask-q" {...title} dangerouslySetInnerHTML={{ __html: question }} />
           <AsideMark sid={c.sid} itemKey={askKey} status={status} to={item?.raisedTo} />
         </div>
-        {(status === 'live' || status === 'skipped' || (state.share && !fold.folded)) && ask.options.length > 0 && <div className="ask-options">{ask.options.map((o) => <span key={o} className="chip static">{o}</span>)}</div>}
+        {(status === 'live' || status === 'skipped' || (state.share && !fold.folded)) && ask.options.length > 0 && <div className="ask-options">{ask.options.map((o) => <span key={o} className="chip static">{linkText(o)}</span>)}</div>}
       </div>
     )
   }
@@ -1024,7 +1025,7 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
       </div>
       {ask.options.length > 0 && (
         <div className="ask-options">
-          {ask.options.map((o) => <button key={o} className={`chip${choices.includes(o) ? ' on' : ''}`} onClick={() => toggle(o)}>{o}</button>)}
+          {ask.options.map((o) => <button key={o} className={`chip${choices.includes(o) ? ' on' : ''}`} onClick={() => toggle(o)}>{linkText(o)}</button>)}
         </div>
       )}
       <RichInput

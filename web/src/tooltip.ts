@@ -28,6 +28,11 @@ const DELAY = 200
 const HOLD = 500
 const CLICKABLE = 'button, a[href], [role="button"], input, select, textarea, label, summary'
 
+// Places the tip that shows again, at its element's place now: an element that moves under the
+// pointer (a drag) calls it, so the tip goes with the element and stays in the window.
+let replace = () => {}
+export const moveTip = () => replace()
+
 export function initTooltips() {
   const tip = document.createElement('div')
   tip.className = 'tip'
@@ -191,8 +196,9 @@ export function initTooltips() {
     target = el
     timer = window.setTimeout(() => show(el), DELAY)
   })
+  replace = () => { if (target && tip.classList.contains('on')) show(target) }
   // Text that changes under the pointer (a countdown, a click that cycles) shows at once.
-  new MutationObserver(() => { if (target && tip.classList.contains('on')) show(target) })
+  new MutationObserver(() => replace())
     .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-tip'] })
   document.addEventListener('scroll', hide, true)
   // A press on a select opens its list, which the tip would cover.

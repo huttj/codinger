@@ -29,6 +29,10 @@ const OPEN = new RegExp(`^\\s*<(${TAGS})((?:\\s+[\\w-]+(?:\\s*=\\s*(?:"[^"]*"|'[
 const CLOSE = new RegExp(`^(.*?)</(${TAGS})>\\s*$`)
 const LEGACY = /^:::\s*(summary|more|consider)\b\s*(.*)$/
 const STOP = /^\s*<autopilot-stop((?:\s+[\w-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>/]+))?)*)\s*\/?>\s*(?:<\/autopilot-stop>\s*)?$/
+// <close item="<key>"/> on a line of its own: the agent closes an earlier item that the user answered
+// some other way (raiseItems resolves the key, web/src/items.ts shows the item as closed). The page
+// does not show the line.
+const CLOSE_ITEM = /^\s*<close\s+item\s*=\s*["']?([\w.:-]+)["']?\s*\/?>\s*(?:<\/close>\s*)?$/
 const LEGACY_KIND: Record<string, SectionKind> = { summary: 'answer', more: 'details', consider: 'consider' }
 
 function attrsOf(s: string): Record<string, string> {
@@ -63,7 +67,7 @@ export function segmentsOf(text: string): Segment[] {
     }
     if (fence) { buf.push(line); continue }
     let m: RegExpExecArray | null
-    if (STOP.test(line)) continue
+    if (STOP.test(line) || CLOSE_ITEM.test(line)) continue
     if ((m = OPEN.exec(line))) {
       open(m[1] as SectionKind, attrsOf(m[2]))
       let rest = m[3]
@@ -265,26 +269,58 @@ export function itemSource(text: string, id: string, key: string): string | null
 // <raise item="<msg>:<id>"/> on a line of its own (outside code fences) shows an item of an earlier
 // message again: the server puts the item's markup in its place (server/session.ts). The key can be
 // only the id too (the id of an <ask>, or c1): then the newest earlier item with that id.
+// <close item="…"/> takes a key in the same forms: the server writes the full key into it.
 // find gives the text of a message by its "<seq>.<block>"; recent gives the messages, newest first.
-// For a key it cannot find, the line says so, and missed gets the key (the server tells the agent).
+// For a key it cannot find, the line says so, and missed gets the tag (the server tells the agent).
 const RAISE = /^\s*<raise\s+item\s*=\s*["']?([\w.:-]+)["']?\s*\/?>\s*(?:<\/raise>\s*)?$/
-export function raiseItems(text: string, find: (msg: string) => string | undefined, recent: () => Iterable<{ msg: string; text: string }>, missed?: (ref: string) => void): string {
-  if (!text.includes('<raise')) return text
+export function raiseItems(text: string, find: (msg: string) => string | undefined, recent: () => Iterable<{ msg: string; text: string }>, missed?: (tag: string) => void): string {
+  if (!text.includes('<raise') && !text.includes('<close')) return text
+  // A text can hold the id: the id of an <ask> is in its markup; c1, r1 and q1 are numbered, not written.
+  const mayHold = (t: string, ref: string) => /^[cqr]\d+$/.test(ref) || t.includes(ref)
   const source = (ref: string): string | null => {
     const at = ref.indexOf(':')
     if (at > 0) { const src = find(ref.slice(0, at)); return src == null ? null : itemSource(src, ref.slice(at + 1), ref) }
-    for (const m of recent()) if (m.text.includes(ref)) { const out = itemSource(m.text, ref, `${m.msg}:${ref}`); if (out) return out }
+    for (const m of recent()) if (mayHold(m.text, ref)) { const out = itemSource(m.text, ref, `${m.msg}:${ref}`); if (out) return out }
+    return null
+  }
+  // The full key of the item that a close names, or null.
+  const keyOf = (ref: string): string | null => {
+    const at = ref.indexOf(':')
+    if (at > 0) { const src = find(ref.slice(0, at)); return src != null && walkItems(src).some((x) => x.item.id === ref.slice(at + 1)) ? ref : null }
+    for (const m of recent()) if (mayHold(m.text, ref) && walkItems(m.text).some((x) => x.item.id === ref)) return `${m.msg}:${ref}`
     return null
   }
   let fence = ''
   return text.split('\n').map((line) => {
     const f = /^\s*(`{3,}|~{3,})/.exec(line)?.[1]
     if (f && (!fence || (f[0] === fence[0] && f.length >= fence.length && !line.trim().slice(f.length)))) { fence = fence ? '' : f; return line }
-    const m = fence ? null : RAISE.exec(line)
+    if (fence) return line
+    const c = CLOSE_ITEM.exec(line)
+    if (c) {
+      const key = keyOf(c[1])
+      if (key) return `<close item="${key}"/>`
+      missed?.(`<close item="${c[1]}"/>`)
+      return `*(Codinger found no item \`${c[1]}\` to close, and told the agent.)*`
+    }
+    const m = RAISE.exec(line)
     if (!m) return line
     const src = source(m[1])
     if (src) return src
-    missed?.(m[1])
+    missed?.(`<raise item="${m[1]}"/>`)
     return `*(Codinger found no item \`${m[1]}\` to raise again, and told the agent.)*`
   }).join('\n')
+}
+
+// The keys of the items that a message closes (<close item="…"/>, after raiseItems).
+export function closesOf(text: string): string[] {
+  if (!text.includes('<close')) return []
+  const out: string[] = []
+  let fence = ''
+  for (const line of text.split('\n')) {
+    const f = /^\s*(`{3,}|~{3,})/.exec(line)?.[1]
+    if (f && (!fence || (f[0] === fence[0] && f.length >= fence.length && !line.trim().slice(f.length)))) { fence = fence ? '' : f; continue }
+    const c = fence ? null : CLOSE_ITEM.exec(line)
+    if (c) out.push(c[1])
+  }
+  return out
 }

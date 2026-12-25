@@ -27,7 +27,7 @@ function keepWarm(m: SessionMeta): string {
 
 // Past this size, a new session from the notes is usually the better way on.
 const big = (m: SessionMeta, max: number) => m.context.used >= max
-  ? `The context is over ${kTokens(max)} tokens: slow and costly, even with a warm cache. A new session from the notes may be better.` : null
+  ? `The context is over ${kTokens(max)} tokens: slow and costly${m.provider ? '' : ', even with a warm cache'}. A new session from the notes may be better.` : null
 
 // The Notes item of the session's menu (SessionView.tsx): its label, whether it warns, and its tooltip.
 export function notesItem(m: SessionMeta, max = KEEP_WARM.max) {
@@ -73,10 +73,11 @@ export function NotesDialog({ m, onClose }: { m: SessionMeta; onClose: () => voi
         <div className="muted notes-status">
           {notes && <div className="mono">{shortPath(notes.path)}</div>}
           <div>{n.running === 'notes' ? 'Writing the notes now.' : n.at ? `Written ${timeAgo(n.at)}.` : 'No notes yet. They are written when the session has been quiet for 20 minutes.'}</div>
-          <div>
+          {/* Another agent's CLI reports no prompt cache, so there is no keep-warm: only why the last notes call failed. */}
+          {m.provider ? n.end && <div>The last notes call failed: {n.end.reason.replace(/^The notes call failed: /, '')}.</div> : <div>
             {keepWarm(m)}
             {n.off && <> <button className="link" onClick={() => void api(`/api/sessions/${m.id}/notes/keep-warm`)}>Turn on again</button></>}
-          </div>
+          </div>}
           {m.spend && <div>
             This session has cost {usd(m.spend.usd)} at API prices since {new Date(m.spend.since).toLocaleDateString()}, each call priced when it was made. It can cover more than one 5-hour window, so it shows only in dollars.
           </div>}

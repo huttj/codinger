@@ -1,10 +1,14 @@
 // The page's address says what shows: the session (s), the Artifacts page (page) with the
-// artifact (a) and version (v) on it, Settings and its page (settings), and the artifact in the
-// session's preview pane (a, v) and whether it takes the full width (wide). A change to one of
-// these makes a history entry, so the browser's back and forward buttons go between them, and
-// a reload or a copied link comes back to the same place.
+// artifact (a) and version (v) on it, Settings and its page (settings), the artifact in the
+// session's preview pane (a, v) and whether it takes the full width (wide), and the file its Files
+// tab shows (f). A change to one of these makes a history entry, so the browser's back and forward
+// buttons go between them, and a reload or a copied link comes back to the same place.
 // The side panel's tab and place (pane, swap, pleft) and the sidebar (side, rows, tab) are in it too, but a change to them
-// changes the address in place, with no entry, and back and forward leave them as they are.
+// changes the address in place, with no entry, and back and forward leave them as they are. Except:
+// - A move of the panel (swap, pleft: its place, not its size) makes an entry, and the moves right
+//   after it change that entry, so back undoes all of them in one step and never goes through each.
+// - When back or forward changes the file or the artifact, the panel's tab and place come back with
+//   it, so a document that opened in the large space goes back to the panes as they were before it.
 // So does any change the server makes (a session that is gone, an artifact an agent shows),
 // and on a phone every change does: there the back swipe opens the sessions (main.tsx).
 
@@ -38,6 +42,8 @@ function encode(): { nav: URLSearchParams; look: URLSearchParams } {
     }
   }
   const panel = panelOf(state.selected)
+  const file = state.fileOpen[state.selected]
+  if (panel.tab === 'files' && file && state.page !== 'artifacts') nav.set('f', file.path)
   if (panel.wide) nav.set('wide', '1')
   if (state.settingsPage) nav.set('settings', state.settingsPage)
   look.set('pane', panel.tab ?? 'off')
@@ -61,27 +67,47 @@ function apply(q: URLSearchParams, look: boolean) {
     if (!t || !('artifact' in t) || t.artifact !== a || t.v !== v) state.preview = { ...state.preview, [s]: { target: { artifact: a, v }, at: 0 } }
   }
   if (s && panelOf(s).wide !== (q.get('wide') === '1')) setPanel(s, { wide: q.get('wide') === '1' })
+  // The file in the Files tab: on back or forward, none closes the one open.
+  const f = q.get('f'), open = s ? state.fileOpen[s] : undefined
+  if (s && f && open?.path !== f) state.fileOpen = { ...state.fileOpen, [s]: { path: f, changes: false, at: Date.now() } }
+  else if (s && !f && open && !look) { const { [s]: _, ...rest } = state.fileOpen; state.fileOpen = rest }
   state.settingsPage = q.get('settings')
   if (!look) return
   // A session opened in a new tab (sessionUrl) shows in its own workspace.
   const ws = q.get('ws')
   if (ws) state.workspace = ws
-  const pane = q.get('pane')
-  if (!phone.matches && pane && s) setPanel(s, { tab: pane === 'off' ? null : (['board', 'preview', 'files', 'items'] as const).find((t) => t === pane) ?? panelOf(s).tab, swap: q.get('swap') === '1', left: q.get('pleft') == null ? undefined : q.get('pleft') === '1' })
+  applyPanel(q, s)
   state.sideHiddenIn = { ...state.sideHiddenIn, [state.workspace]: q.get('side') === 'hidden' }
   state.sideAll = q.get('rows') === 'all'
 }
 
-let lastNav = ''
+// The panel's tab and place from an address.
+function applyPanel(q: URLSearchParams, s: string) {
+  const pane = q.get('pane')
+  if (!phone.matches && pane && s) setPanel(s, { tab: pane === 'off' ? null : (['board', 'preview', 'files', 'items'] as const).find((t) => t === pane) ?? panelOf(s).tab, swap: q.get('swap') === '1', left: q.get('pleft') == null ? undefined : q.get('pleft') === '1' })
+}
+
+// The panel's place in an address (its tab and its size are not a place).
+const placeOf = (q: URLSearchParams) => `${q.get('swap') ?? ''}|${q.get('pleft') ?? ''}`
+// The nav part of an address (what encode puts in nav).
+const LOOK_KEYS = ['pane', 'swap', 'pleft', 'side', 'rows']
+const navOf = (q: URLSearchParams) => { const n = new URLSearchParams(q); for (const k of LOOK_KEYS) n.delete(k); return n.toString() }
+
+let lastNav = '', lastPlace = ''
 function sync() {
   const { nav, look } = encode()
-  const key = nav.toString()
+  const key = nav.toString(), place = placeOf(look)
   const all = [key, look.toString()].filter(Boolean).join('&')
   const url = `${location.pathname}${all ? `?${all}` : ''}${location.hash}`
-  const push = key !== lastNav && !quiet && !phone.matches && state.loaded
+  const may = !quiet && !phone.matches && state.loaded
+  const push = key !== lastNav && may
+  // A move of the panel: an entry of its own (history.state.place), which the next moves change.
+  const move = !push && place !== lastPlace && may
   lastNav = key
+  lastPlace = place
   if (url === `${location.pathname}${location.search}${location.hash}`) return
   if (push) history.pushState(null, '', url)
+  else if (move && !history.state?.place) history.pushState({ place: 1 }, '', url)
   else history.replaceState(history.state, '', url)
 }
 
@@ -122,10 +148,16 @@ export function initUrl() {
   addEventListener('popstate', (e) => {
     if (phone.matches || (e.state && e.state.side)) return
     const was = state.selected
-    apply(new URLSearchParams(location.search), false)
+    const q = new URLSearchParams(location.search), before = new URLSearchParams(lastNav)
+    apply(q, false)
     if (state.selected !== was) opened(state.selected)
-    // The panes and the sidebar stay as they are: write them back into this entry.
-    lastNav = encode().nav.toString()
+    // Back or forward to another file or artifact of the same session, or over a move of the panel
+    // (the same nav): the panel as it was there.
+    if (state.selected === was && (before.get('f') !== q.get('f') || before.get('a') !== q.get('a') || navOf(q) === before.toString())) applyPanel(q, state.selected)
+    // The other panes and the sidebar stay as they are: write them back into this entry.
+    const now = encode()
+    lastNav = now.nav.toString()
+    lastPlace = placeOf(now.look)
     changed()
   })
 }

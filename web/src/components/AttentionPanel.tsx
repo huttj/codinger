@@ -6,7 +6,7 @@ import { revealItem, useItems, type TrackedItem } from '../items.ts'
 import { AskCard } from './AssistantMessage.tsx'
 import { useState } from 'react'
 import { CheckIcon, ChevronIcon, CommentIcon, DashIcon, UndoIcon, XIcon } from './Icons.tsx'
-import { renderInline } from '../util.ts'
+import { linkText, renderInline } from '../util.ts'
 import { withoutImages } from '../../../shared/images.ts'
 import { withoutPastes } from '../../../shared/pastes.ts'
 import type { Item } from '../../../shared/blocks.ts'
@@ -124,7 +124,7 @@ function PanelConsider({ sid, item }: { sid: string; item: TrackedItem }) {
 
 function Done({ item }: { item: TrackedItem }) {
   const r = item.reply
-  const reply = withoutPastes(withoutImages(r?.kind === 'answer' ? [r.choices?.join('; '), r.text].filter(Boolean).join(' · ') : r?.kind === 'note' ? r.text : ''))
+  const reply = withoutPastes(withoutImages(r?.kind === 'answer' ? [r.choices?.map(linkText).join('; '), r.text].filter(Boolean).join(' · ') : r?.kind === 'note' ? r.text : ''))
   const Icon = item.status === 'answered' || item.status === 'completed' ? CheckIcon : item.status === 'dismissed' ? XIcon : DashIcon
   return (
     <button className={`panel-done st-${item.status}`} onClick={() => revealItem(item.key)}>

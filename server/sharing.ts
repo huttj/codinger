@@ -72,6 +72,8 @@ function seal(who: Who, m: ServerMsg): ServerMsg | null {
     case 'sessionsPatch': return { ...m, changed: lockMetas(m.changed) }
     case 'tasks': return { ...m, tasks: m.tasks.filter((t) => !seals(who, t.sid)) }
     case 'artifacts': return { ...m, artifacts: m.artifacts.map(lockArtifact) }
+    // Such a caller gets the whole list (server/index.ts, broadcastPatch).
+    case 'tasksPatch': case 'artifactsPatch': return null
     case 'event': case 'delta': case 'truncate': case 'run': case 'preview': case 'board': case 'showDoc': return seals(who, m.sessionId) ? null : m
     default: return m
   }
@@ -166,6 +168,8 @@ export function filterMsg(who: Who, msg: ServerMsg): ServerMsg | null {
     case 'settings': return { ...m, settings: filterSettings(acc, m.settings) }
     case 'tasks': return { ...m, tasks: m.tasks.filter((t) => sees(t.sid)) }
     case 'artifacts': return { ...m, artifacts: filterArtifacts(acc, m.artifacts) }
+    // Their keys name what it may not see: such a caller gets the whole list, filtered (server/index.ts, broadcastPatch).
+    case 'tasksPatch': case 'artifactsPatch': return null
     case 'event': case 'delta': case 'truncate': case 'run': case 'preview': case 'board': return sees(m.sessionId) ? m : null
     case 'file': return acc.manage ? m : null
     default: return m

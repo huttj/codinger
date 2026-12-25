@@ -67,7 +67,17 @@ export function tokensSince(sid: string, since = 0): AgentTokens & { usd: number
 }
 
 export function forgetTokens(sid: string) {
-  try { fs.rmSync(path.join(DIR, `${sid}.jsonl`), { force: true }) } catch { /* none */ }
+  for (const f of [`${sid}.jsonl`, `${sid}.turns.json`]) { try { fs.rmSync(path.join(DIR, f), { force: true }) } catch { /* none */ } }
+}
+
+// Codex's turn id for each of your messages (by its uuid), so that a rewind can fork the thread
+// before one (Session.rewindCodex). In agent-usage/<session id>.turns.json.
+export function readTurns(sid: string): Record<string, string> {
+  return readSafe<Record<string, string>>(path.join(DIR, `${sid}.turns.json`)) ?? {}
+}
+export function saveTurn(sid: string, uuid: string, turn: string) {
+  fs.mkdirSync(DIR, { recursive: true })
+  writeSafeQuiet(path.join(DIR, `${sid}.turns.json`), JSON.stringify({ ...readTurns(sid), [uuid]: turn }))
 }
 
 // ---- plan limits --------------------------------------------------------------

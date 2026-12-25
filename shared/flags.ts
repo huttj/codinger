@@ -58,6 +58,9 @@ export function flagProblem(s: string): string | null {
   return null
 }
 
+// Claude in Chrome is on: the session starts with --chrome, so it has the browser tools.
+export const hasChrome = (flags: string[] | undefined) => !!flags?.some((f) => splitFlag(f)[0] === '--chrome')
+
 // The process arguments for a session's flags; home: what a leading ~ in a value stands for.
 export function flagArgs(flags: string[] | undefined, home: string): string[] {
   return (flags ?? []).filter((f) => !flagProblem(f)).flatMap((f) => {

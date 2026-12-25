@@ -25,6 +25,7 @@ import { ORIGIN, bytes as bytesThere, call, prolificaState } from './prolifica.t
 import type { Artifact, ArtifactPublished, ArtifactPublishing, ArtifactTouch, Visibility } from '../shared/artifacts.ts'
 import { onCircle } from '../shared/circle.ts'
 import { chatBridge } from '../shared/chat.ts'
+import { runBridge } from '../shared/run.ts'
 import { readSafe, writeSafeQuiet } from './safefile.ts'
 import { artifactCosts, artifactCostsChanged, startArtifactCosts } from './artifactcost.ts'
 
@@ -40,8 +41,10 @@ fs.mkdirSync(BLOBS, { recursive: true })
 // note: what changed since the version before, in a few words (the agent's show_artifact change).
 type Version = { n: number; at: number; files: Record<string, string>; turn?: string; note?: string }
 // starred: when the user starred it (the star shows on every device that connects here).
+// protected: when the user locked it, so that it cannot go to Prolifica (protectArtifact). It is
+// here and not in artifact.json: agents write artifact.json, and a version of it can go up.
 // archived: when the user archived it (archiveArtifact). A new version takes it out of the archive.
-type Rec = { created?: ArtifactTouch; edits: ArtifactTouch[]; published?: ArtifactPublished; versions?: Version[]; starred?: number; archived?: number; encryptedOnly?: boolean }
+type Rec = { created?: ArtifactTouch; edits: ArtifactTouch[]; published?: ArtifactPublished; versions?: Version[]; starred?: number; protected?: number; archived?: number; encryptedOnly?: boolean }
 let record: Record<string, Rec> = readSafe(RECORD) ?? {}
 // Publishes from before the history was kept: the version that went up is the last one kept before it.
 for (const r of Object.values(record)) {
@@ -52,6 +55,11 @@ for (const r of Object.values(record)) {
 }
 const saveRecord = () => writeSafeQuiet(RECORD, JSON.stringify(record, null, 1), { keep: true })
 const recOf = (name: string) => (record[name] ??= { edits: [] })
+// The session that last changed it (a show is not a change), for a run of its actions (server/actions.ts).
+export const lastSessionOf = (name: string): string | undefined => {
+  const r = record[name]
+  return r?.edits.filter((e) => !e.show).at(-1)?.sid ?? r?.created?.sid
+}
 
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,79}$/i
 const dirOf = (name: string) => path.join(ARTIFACTS, name)
@@ -181,7 +189,7 @@ export function listArtifacts(): Artifact[] {
   for (const e of fs.readdirSync(ARTIFACTS, { withFileTypes: true })) {
     if (!e.isDirectory() || !NAME_RE.test(e.name) || !fs.existsSync(path.join(dirOf(e.name), 'index.html'))) continue
     const r = record[e.name] ?? { edits: [] }
-    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, encryptedOnly: r.encryptedOnly, archived: r.archived, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at, note }) => ({ n, at, ...(note ? { note } : {}) })), workspaces: workspacesOf(r) }
+    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, protected: r.protected, encryptedOnly: r.encryptedOnly, archived: r.archived, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at, note }) => ({ n, at, ...(note ? { note } : {}) })), workspaces: workspacesOf(r) }
     try { const m = manifest(e.name); a.title = m.title || e.name; a.description = m.description; if (!r.published && m.isle) a.isle = m.isle } catch (err) { a.error = `artifact.json: ${(err as Error).message}` }
     if (publishing[e.name]) a.publishing = publishing[e.name]
     out.push(a)
@@ -288,7 +296,7 @@ When the user wants to see something (a chart, a table to explore, a dashboard, 
 - \`data/\`: the data, as files (csv, json, md, txt, images). Do not put data in the page. Subfolders are fine (\`data/media/a.jpg\`).
 - \`artifact.json\`: \`{"title": "...", "description": "Two to four short sentences on what it shows.", "slots": {"rows": {"kind": "csv", "description": "One row per ...: the columns the page uses"}}, "bindings": {"rows": "data/rows.csv"}}\`. When the page came from an isle on Prolifica, add \`"parent": "<isle id>"\`: the isle you started from, also when you change that isle itself, and not the parent that isle shows on Prolifica (Codinger does not send a parent equal to the isle it updates). When you pulled an isle down to change it (its page, data and instructions), add \`"isle": "<isle id>"\` too: the first Publish from Codinger then makes that isle's next version, not a new page. When you change the page of a parent isle, add \`"view": "same"\` if it is still the same kind of page (adapted to the data, fixed or improved), or \`"view": "new"\` if it now looks or works differently: without it, Prolifica can count a changed page as a new view and put it apart from its family on the map. Do not publish it yourself; the user publishes when ready.
 - Source data: copy the data you started from (a scraper's export, a download, a file the user gave you) into \`data/\` as it is, even when no slot uses it, and list it in artifact.json: \`"sources": {"data/source.json": {"url": "...", "method": "...", "collected_at": "...", "notes": "..."}}\` (where it came from; each field optional). \`method\` is one of: upload, bookmarklet, extension, userscript, agent, script, api, manual, other; say more in \`notes\`. It is published with the page, and the bound data says it was made from it, so it goes public when the page does. When a source made only some of the slots' data, add \`"slots": ["..."]\` to it. Do not copy a source as it is when it holds personal details that the page does not use or show (addresses, phone numbers, emails). Keep a copy with those fields removed, or leave the source out of \`data/\` and \`sources\`. A file that the user gave you only to take facts from (an old resume, for example) does not need to be kept at all: take the facts you need from it.
-- \`instructions.md\`: instructions for agents about this page, so the next agent does not have to learn it from the HTML. Write them for each artifact. Say which data fields drive the wording, what text is fixed in the page, the limits, and what breaks. Write about the page, not about this data. Update them when you learn something about the page. They are published with the page.
+- \`instructions.md\`: instructions for agents about this page, so the next agent does not have to learn it from the HTML. Write them for each artifact. Say which data fields drive the wording, what text is fixed in the page, the limits, and what breaks. Write about the page, not about this data. Update them when you learn something about the page. Keep them under 16 KB: Prolifica refuses more. They are published with the page.
 
 The page reads its data by slot name: \`const rows = await prolifica.data('rows')\` (csv: an array of objects, numbers parsed; json: the parsed value; text and markdown: a string; image: a URL). \`prolifica.dataUrl('rows')\` gives the raw URL. The user can publish an artifact to Prolifica (prolifica.app), where other people run the same page over their own data. So keep what is particular to this data (names, units, dates) in the data, not in the page.
 - Make the page work at any width and in light and dark (prefers-color-scheme). Size charts from their container, and draw them again on resize.
@@ -298,6 +306,7 @@ The page reads its data by slot name: \`const rows = await prolifica.data('rows'
 - Codinger keeps one version of an artifact for each of your turns: all your changes in one turn update that version. A change to the data alone (the files in \`data/\` and the files artifact.json binds) does not make a new version: it updates the last one. So the versions are the steps of the page. Keep the data in \`data/\`, not in the page, and do not keep a log or a cache that changes at each run elsewhere in the artifact folder.
 - To show an artifact in a message too, write \`![caption](artifact:<name>@<n>)\` on a line of its own, with the version n that show_artifact returned. The message shows a card with the caption: a click opens that version in the preview pane, and a button opens it in a new window. Put the card where the artifact comes up in your message. Do not put its index.html in a message as a markdown image: that copy has no data and no \`prolifica\`.
 - To change an artifact, edit it in place, even one another session made: Codinger records which session changed what.
+- A page can run a command itself, with no agent turn: for example a Refresh button that runs the script that makes its data. Declare each command in artifact.json: \`"actions": {"refresh": {"title": "Refresh the data", "command": "tools/refresh.sh", "cwd": "~/Projects/x", "args": ["all", "ado"]}}\`. \`args\` lists the only arguments the page can give; \`cwd\` is the artifact's folder when you leave it out. The page calls \`if (prolifica.canRun) { const run = await prolifica.run('refresh', ['ado'], { onUpdate: (r) => ... }) }\`. The promise ends when the command ends: \`{ state: 'done' | 'failed' | 'stopped', changed, summary, code, started, ended }\`; \`onUpdate\` gets \`state: 'running'\` with \`progress\` while it runs. Then load the data again. \`await prolifica.runState('refresh')\` gives the run now, or the last one, or null; a second \`run\` during a run follows that run (\`joined: true\`). The page never sends a command, only the name of an action and arguments from its list. The user allows each action in Codinger before its first run, and again after you change its command, cwd or args. Only Codinger has \`prolifica.run\`: a page on Prolifica or in a tab of its own does not, so keep it working without it. Codinger runs the command as a task of the session beside the page (else the session that last changed the artifact). That session hears of the run only when the command prints a line \`[changed] <one-line summary>\`: then it gets a turn with the summary and the end of the log. A run that fails without that line goes with the session's next message; a run that changes nothing starts no turn. So make the command print \`[changed] ...\` only when the data really changed, and say in instructions.md what an agent must do after a change.
 - show_artifact also takes \`url\`, to show a page that a dev server on this machine serves.
 `
 
@@ -312,6 +321,22 @@ export function checkArtifact(name: string): string | null {
     const missing = Object.entries(m.bindings ?? {}).filter(([, f]) => !f.startsWith('prolifica:') && !fs.existsSync(path.join(dirOf(name), f)))
     if (missing.length) return `artifact.json binds ${missing.map(([s, f]) => `${s} to ${f}`).join(', ')}, but there is no such file.`
   } catch (e) { return `artifact.json could not be read: ${(e as Error).message}` }
+  return null
+}
+
+// The files Prolifica refuses when they are too big (worker/store.ts there: MAX_INSTRUCTIONS,
+// MAX_HTML_BYTES), with what to do. A publish checks them before it sends any data, so that it
+// does not fail at its last step, after the upload.
+const PROLIFICA_MAX: [file: string, max: number, fix: string][] = [
+  ['instructions.md', 16 * 1024, 'Make it shorter: say what an agent cannot see quickly in the page.'],
+  ['index.html', 1024 * 1024, 'Keep the data in data/, not in the page.'],
+]
+export function tooBigForProlifica(name: string, v?: number): string | null {
+  const src = sourceOf(name, v)
+  for (const [file, max, fix] of PROLIFICA_MAX) {
+    const n = src?.read(file)?.length ?? 0
+    if (n > max) return `${file} is ${Math.ceil(n / 1024)} KB, and Prolifica takes ${max / 1024} KB at most. ${fix}`
+  }
   return null
 }
 
@@ -436,7 +461,9 @@ function page(src: Source, app: string, base: string): string {
   const notes = app ? notesScript(app) : ''
   // prolifica.chat(text), after the bridge has made window.prolifica (shared/chat.ts).
   const chat = app ? `<script>(${chatBridge.toString().replace(/<\/script/gi, '<\\/script')})(${esc(app)})</script>` : ''
-  return inject(src.read('index.html')?.toString('utf8') ?? '', `${src.v == null ? reporter(src.name, base) : ''}${circle}${notes}<script>window.__PROLIFICA__=${esc(config)}</script><script src="${base}/bridge.js"></script>${chat}`)
+  // prolifica.run(action, args) (shared/run.ts): only the page as it is now runs the actions of its artifact.json.
+  const run = app && src.v == null ? `<script>(${runBridge.toString().replace(/<\/script/gi, '<\\/script')})(${esc(app)})</script>` : ''
+  return inject(src.read('index.html')?.toString('utf8') ?? '', `${src.v == null ? reporter(src.name, base) : ''}${circle}${notes}<script>window.__PROLIFICA__=${esc(config)}</script><script src="${base}/bridge.js"></script>${chat}${run}`)
 }
 
 // allow: whether a request may see the artifact of that name (a caller through web.codinger.app
@@ -590,6 +617,7 @@ const publishing: Record<string, ArtifactPublishing> = {}
 // Start a publish and return at once: the page follows it in the artifact's publishing.
 export function startPublish(name: string, opts: Parameters<typeof publish>[1]) {
   if (publishing[name] && !publishing[name].done && !publishing[name].error) throw new Error(`${name} is publishing already.`)
+  refuseProtected(name)
   const p: ArtifactPublishing = publishing[name] = { at: Date.now(), step: 'Starting', n: 0, of: 1 }
   const step = (text: string, n = p.n, of = p.of) => { Object.assign(p, { step: text, n, of }); artifactsChanged() }
   publish(name, opts, step)
@@ -614,11 +642,14 @@ export function forgetPublish(name: string) {
 // step: what it does now, as n of the steps it has.
 export async function publish(name: string, opts: { visibility?: Visibility; note?: string; v?: number; replace?: boolean }, step: (text: string, n?: number, of?: number) => void = () => {}): Promise<{ published: ArtifactPublished; madePublic: string[] }> {
   if (checkArtifact(name)) throw new Error(checkArtifact(name)!)
+  refuseProtected(name)
   step('Saving a version here')
   const local = opts.v ?? snapshot(name)
   saveRecord()
   const src = sourceOf(name, local)
   if (!src) throw new Error(`There is no version ${local} of ${name}.`)
+  const big = tooBigForProlifica(name, local)
+  if (big) throw new Error(big)
   const m = src.manifest()
   const r = recOf(name)
   // Pulled down from an isle and not published from here yet: carry on from the isle as it is there.
@@ -731,6 +762,8 @@ export async function publish(name: string, opts: { visibility?: Visibility; not
     // an isle is never its own parent: when this updates the isle it came from, there is none to send
     parent: [m.parent, m.isle].find((x) => x && x !== id), instructions: src.read('instructions.md')?.toString('utf8'),
   })
+  // Locked while its data went up: the page does not go.
+  refuseProtected(name)
   step('Sending the page', n, of); n += TRIP + pageBytes
   const post = (id?: string) => call('/api/isles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: body(id) })
   // Deleted on Prolifica since: publish it as a new page.
@@ -783,9 +816,46 @@ async function adopt(id: string): Promise<ArtifactPublished | null> {
 export async function setVisibility(name: string, visibility: Visibility): Promise<{ published: ArtifactPublished; madePublic: string[] }> {
   const p = recOf(name).published
   if (!p) throw new Error(`${name} is not on Prolifica.`)
+  if (visibility !== 'private') refuseProtected(name)
   await call(`/api/isles/${encodeURIComponent(p.id)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ visibility }) })
   const madePublic = p.visibility === 'private' && visibility !== 'private' ? Object.values(p.data).map((d) => d.path ?? d.id) : []
   p.visibility = visibility
   saveRecord()
   return { published: p, madePublic }
+}
+
+// ---- protecting -------------------------------------------------------------------
+
+export const isProtected = (name: string) => !!record[name]?.protected
+function refuseProtected(name: string) {
+  if (record[name]?.protected) throw new Error(`${name} is protected: it holds private data, and it cannot be published to Prolifica. Only the user can unlock it, in the Publish menu of its pane.`)
+}
+
+// Lock an artifact so that nothing publishes it to Prolifica, or unlock it. It locks at once.
+// purge: then delete what went up before: the page there with all its versions, and each data
+// file it showed. Prolifica keeps a data file that another page shows (kept); deleting the page
+// makes such a file private again, unless that other page is public.
+export async function protectArtifact(name: string, on: boolean, purge = false): Promise<{ removed?: { page: boolean; data: number; kept: string[] } }> {
+  if (!NAME_RE.test(name) || !fs.existsSync(dirOf(name))) throw new Error(`There is no artifact "${name}".`)
+  const r = recOf(name)
+  if (!on) delete r.protected
+  else r.protected ??= Date.now()
+  saveRecord(); artifactsChanged()
+  const p = r.published
+  if (!on || !purge || !p) return {}
+  let page = true
+  try { await call(`/api/isles/${encodeURIComponent(p.id)}`, { method: 'DELETE' }) }
+  catch (e) { if ((e as { status?: number }).status === 404) page = false; else throw e }
+  const files = new Map<string, string>()
+  for (const d of Object.values(p.data)) files.set(d.id, d.path ?? d.id)
+  for (const h of p.history ?? []) for (const id of h.data ?? []) if (!files.has(id)) files.set(id, id)
+  const kept: string[] = []
+  let data = 0
+  await pool([...files], AT_ONCE, async ([id, label]) => {
+    try { await call(`/api/data/${encodeURIComponent(id)}`, { method: 'DELETE' }); data++ }
+    catch (e) { if ((e as { status?: number }).status !== 404) kept.push(label) }
+  })
+  delete r.published
+  saveRecord(); artifactsChanged()
+  return { removed: { page, data, kept } }
 }

@@ -2,8 +2,10 @@
 // before it loads. ArtifactChat.tsx loads on its first use (Artifacts.tsx).
 
 import { useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import { changed, state } from '../store.ts'
+import { moveTip } from '../tooltip.ts'
 
 const Svg = ({ size = 14, children }: { size?: number; children: React.ReactNode }) => (
   <svg className="icon" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{children}</svg>
@@ -44,7 +46,8 @@ const readPos = (): Pos | null => {
   try { const p = JSON.parse(localStorage.getItem(posKey) ?? 'null'); return p && typeof p.right === 'number' && typeof p.bottom === 'number' ? p : null } catch { return null }
 }
 
-// The button at the bottom right of the page that opens the chat. A drag moves it; a click opens the chat.
+// The button at the bottom right of the page that opens the chat. A drag moves it, and its tip
+// with it (tooltip.ts flips the tip above or below it to keep it in the window); a click opens the chat.
 export function ChatButton({ onClick, className = '' }: { onClick(): void; className?: string }) {
   const [pos, setPos] = useState<Pos | null>(readPos)
   const [moving, setMoving] = useState(false)
@@ -52,7 +55,7 @@ export function ChatButton({ onClick, className = '' }: { onClick(): void; class
     <button
       className={`artifact-chat-btn${moving ? ' moving' : ''} ${className}`}
       style={pos ? ({ '--chat-btn-right': `${pos.right}px`, '--chat-btn-bottom': `${pos.bottom}px` } as React.CSSProperties) : undefined}
-      data-tip={moving ? undefined : 'Chat about this artifact · drag to move'}
+      data-tip="Chat about this artifact · drag to move"
       aria-label="Chat about this artifact"
       onPointerDown={(e) => {
         if (e.button !== 0) return
@@ -72,7 +75,9 @@ export function ChatButton({ onClick, className = '' }: { onClick(): void; class
             right: Math.round(Math.max(m, Math.min(box.width - r.width - m, right0 - dx))),
             bottom: Math.round(Math.max(m, Math.min(box.height - r.height - m, bottom0 - dy))),
           }
-          setPos(last)
+          // The tip goes with the button: it renders now, then the tip takes its new place.
+          flushSync(() => setPos(last))
+          moveTip()
         }
         const up = () => {
           el.removeEventListener('pointermove', move)

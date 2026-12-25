@@ -7,16 +7,17 @@ import { LockedNote } from './Encryption.tsx'
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
-import { api, appSession, appSrc, artifactIn, artifactSrc, lockOf, machineOf, changed, here, hubLabel, LOCAL, machineList, setPanelKeep, showArchive, state, useStore, workspaces } from '../store.ts'
+import { LOCAL, api, appSession, appSrc, artifactIn, artifactSrc, artifactsBase, changed, currentWorkspace, here, hubLabel, lockOf, machineList, machineOf, select, setPanelKeep, showArchive, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
 import { LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
+import { usePageRun } from './PageRun.ts'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { money, usd } from '../cache.ts'
-import { sessionsOf, useArtifactMove } from './ArtifactMove.tsx'
 import { Select } from './Select.tsx'
+import { sessionsOf, useArtifactMove } from './ArtifactMove.tsx'
 import { archiveMatch, type Archived, type MenuItem } from './Sidebar.tsx'
 import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
 // The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
@@ -29,6 +30,8 @@ export const ArtifactIcon = ({ size }: { size?: number }) => <Svg size={size}><r
 // What Publish shows of the copy on Prolifica: who can see it, or that there is none.
 const LockIcon = ({ size }: { size?: number }) => <Svg size={size}><rect x="3.5" y="7" width="9" height="6.5" rx="1.2" /><path d="M5.5 7V5a2.5 2.5 0 015 0v2" /></Svg>
 const LinkIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M7 9a2.5 2.5 0 003.5 0l2-2a2.5 2.5 0 00-3.5-3.5l-.7.7" /><path d="M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7" /></Svg>
+// Protected: it holds private data and cannot be published (not the lock of a private page).
+const ShieldIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M8 1.75l5 1.9v3.9c0 3.1-2.1 5.4-5 6.7-2.9-1.3-5-3.6-5-6.7v-3.9z" /></Svg>
 const UnpublishedIcon = ({ size }: { size?: number }) => <Svg size={size}><circle cx="8" cy="8" r="5.5" strokeDasharray="2.2 2" /></Svg>
 const VIS_ICON: Record<Visibility, (p: { size?: number }) => React.ReactNode> = { public: GlobeIcon, unlisted: LinkIcon, private: LockIcon }
 export const WideIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9" /></Svg>
@@ -188,8 +191,10 @@ export function ArtifactLine({ sid, b, result }: { sid: string; b: Extract<Block
 }
 
 // Publish an artifact to Prolifica: its data files, then its page. Later publishes make new
-// versions there. The first press connects Codinger to Prolifica (one approval in the browser).
-// v: the version on view (none: the artifact as it is now), which is what goes up.
+// versions there. Before the first publish, Connect connects Codinger to Prolifica (one approval
+// in the browser). v: the version on view (none: the artifact as it is now), which is what goes up.
+// Protect locks it (a.protected), so that it cannot be published: then Publish shows grayed, and
+// its menu says why and has Unlock. Locking a published artifact asks whether to delete it from Prolifica.
 export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   const st = useStore()
   const [open, setOpen] = useState(false)
@@ -199,6 +204,11 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   const [replace, setReplace] = useState(false)
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<string[] | null>(null)
+  // A question in the menu before it locks (purge: delete it from Prolifica too?), unlocks, or
+  // deletes the page of a locked artifact from Prolifica (remove). said: what that did, or its error.
+  const [ask, setAsk] = useState<'purge' | 'unlock' | 'remove' | null>(null)
+  const [said, setSaid] = useState<{ text: string; err?: boolean } | null>(null)
+  const locked = !!a.protected
   // Back from approving: go on to publishing.
   useEffect(() => { if (waiting && st.prolifica) { setWaiting(false); setOpen(true) } }, [waiting, !!st.prolifica])
   const p = a.published
@@ -207,8 +217,12 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   const upAs = p && (v != null ? p.history?.find((h) => h.local === v)?.version : p.mtime >= a.mtime ? p.version : undefined)
   // Only who can see it changes: the version on view is there already.
   const onlyVis = upAs != null
-  const press = async () => {
-    if (st.prolifica) { if (!open) setVis(p?.visibility ?? 'public'); return setOpen(!open) }
+  const press = () => {
+    if (!open) { setVis(p?.visibility ?? 'public'); setAsk(null); setSaid(null) }
+    setOpen(!open)
+  }
+  const connect = async () => {
+    setOpen(false)
     const { url } = await api<{ url: string }>('/api/prolifica/connect')
     setWaiting(true)
     window.open(url, '_blank')
@@ -222,21 +236,84 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
       setNote(''); setOpen(false)
     } finally { setBusy(false) }
   }
+  // Lock or unlock it. purge: delete what went up before from Prolifica first.
+  const protect = async (on: boolean, purge = false) => {
+    setBusy(true); setSaid(null)
+    try {
+      const r = await api<{ removed?: { page: boolean; data: number; kept: string[] } }>(`/api/artifacts/${encodeURIComponent(a.name)}/protect`, 'POST', { on, purge })
+      setAsk(null)
+      const d = r.removed
+      if (d) setSaid({ text: `Deleted from Prolifica: ${d.page ? 'the page with all its versions' : 'no page (it was gone already)'}, and ${d.data} data ${d.data === 1 ? 'file' : 'files'}.${d.kept.length ? ` ${d.kept.length} ${d.kept.length === 1 ? 'file stays there because another page shows it' : 'files stay there because other pages show them'}: ${d.kept.join(', ')}.` : ''}` })
+    } catch (e) { setSaid({ text: (e as Error).message, err: true }) }
+    finally { setBusy(false) }
+  }
   const running = !!a.publishing && !a.publishing.done && !a.publishing.error
   const VisIcon = VIS_ICON[p?.visibility ?? 'public']
+  const where = p && <div className="publish-there small">
+    <a href={p.url} target="_blank" rel="noreferrer">Prolifica v{p.version} <OpenIcon size={11} /></a>
+    <span className="muted"> · {p.visibility} · published {timeAgo(p.at)}{p.mtime < a.mtime ? ' · changed since' : ''}</span>
+  </div>
+  const saidLine = said && <div className={`small${said.err ? ' publish-err' : ''}`}>{said.text}</div>
   return (
     <span className="publish">
-      {/* Its icon: who can see the copy on Prolifica, or a dashed circle when there is none. The link to it is in the menu. */}
-      <button className={`publish-btn${p ? ` ${p.visibility}` : ' none'}`} disabled={running} onClick={() => void press()}
-        data-tip={p ? `On Prolifica as v${p.version} (${p.visibility}). Publish or open it` : st.prolifica ? 'Not published. Publish to Prolifica' : 'Not published. Publish to Prolifica (connects Codinger to it first)'}>
-        {p ? VisIcon({ size: 13 }) : <UnpublishedIcon size={13} />}{waiting ? 'Approve in the browser…' : running ? 'Publishing…' : 'Publish'}
+      {/* Its icon: who can see the copy on Prolifica, a dashed circle when there is none, or a shield when it is protected. The link to it is in the menu. */}
+      <button className={`publish-btn${locked ? ' locked' : p ? ` ${p.visibility}` : ' none'}`} aria-disabled={locked || undefined} disabled={running} onClick={press}
+        data-tip={locked ? undefined : p ? `On Prolifica as v${p.version} (${p.visibility}). Publish or open it` : 'Not published. Publish to Prolifica'}>
+        {locked ? <ShieldIcon size={13} /> : p ? VisIcon({ size: 13 }) : <UnpublishedIcon size={13} />}{waiting ? 'Approve in the browser…' : running ? 'Publishing…' : 'Publish'}
       </button>
-      {open && (
+      {open && locked && (
         <div className="publish-pop">
-          {p && <div className="publish-there small">
-            <a href={p.url} target="_blank" rel="noreferrer">Prolifica v{p.version} <OpenIcon size={11} /></a>
-            <span className="muted"> · {p.visibility} · published {timeAgo(p.at)}{p.mtime < a.mtime ? ' · changed since' : ''}</span>
-          </div>}
+          <div className="publish-locked"><ShieldIcon size={14} /><span>This artifact is protected. It cannot be published. Unlock to publish.</span></div>
+          {p && <>
+            {where}
+            <div className="small">It went to Prolifica before it was locked, and it is still there.</div>
+          </>}
+          {saidLine}
+          {ask === 'unlock' && <div className="small">Unlock it? Then it can go to Prolifica again, with its data.</div>}
+          {ask === 'remove' && <div className="small">Delete the page from Prolifica, with all its versions and its data files?</div>}
+          <div className="publish-foot">
+            <span />
+            {ask ? <>
+                <button className="link" onClick={() => setAsk(null)}>Cancel</button>
+                {ask === 'unlock'
+                  ? <button className="primary" disabled={busy} onClick={() => void protect(false)}>{busy ? 'Unlocking…' : 'Unlock'}</button>
+                  : <button className="danger" disabled={busy} onClick={() => void protect(true, true)}>{busy ? 'Deleting…' : 'Delete from Prolifica'}</button>}
+              </>
+              : <>
+                {p && <button className="link" onClick={() => { setSaid(null); setAsk('remove') }}>Delete from Prolifica</button>}
+                <button className="link" onClick={() => setOpen(false)}>Close</button>
+                <button onClick={() => { setSaid(null); setAsk('unlock') }}>Unlock</button>
+              </>}
+          </div>
+        </div>
+      )}
+      {open && !locked && ask === 'purge' && (
+        <div className="publish-pop">
+          <div className="small">This artifact went to Prolifica before. Delete it from there too?</div>
+          {where}
+          <div className="muted small">This deletes the page with all its versions, and the data files it showed. The artifact here stays as it is.</div>
+          {saidLine}
+          <div className="publish-foot">
+            <button className="link" onClick={() => setAsk(null)}>Cancel</button>
+            <button disabled={busy} onClick={() => void protect(true)}>Keep it there</button>
+            <button className="danger" disabled={busy} onClick={() => void protect(true, true)}>{busy ? 'Deleting…' : 'Delete it'}</button>
+          </div>
+        </div>
+      )}
+      {open && !locked && !ask && !st.prolifica && (
+        <div className="publish-pop">
+          <div className="small">Connect Codinger to Prolifica first: one approval in the browser.</div>
+          {saidLine}
+          <div className="publish-foot">
+            <button className="link publish-protect" disabled={busy} onClick={() => void protect(true)} data-tip="Lock it, so that it cannot be published"><ShieldIcon size={12} />Protect</button>
+            <button className="link" onClick={() => setOpen(false)}>Cancel</button>
+            <button className="primary" onClick={() => void connect()}>Connect</button>
+          </div>
+        </div>
+      )}
+      {open && !locked && !ask && st.prolifica && (
+        <div className="publish-pop">
+          {where}
           <div className="small">{upAs != null
             ? `v${local} is on Prolifica already, as v${upAs}.${vis !== p!.visibility ? ' This changes only who can see the page.' : ''}`
             : p && replace ? `This replaces v${p.version} of the page on Prolifica with v${local} here. Earlier versions there stay as they are.`
@@ -251,7 +328,9 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
           {vis !== 'private' && <div className="muted small">Its data goes up with it and is {vis === 'public' ? 'public' : 'visible to anyone with the link'} too.</div>}
           {(p || a.isle) && upAs == null && <label className="check"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> {p ? `Replace v${p.version}` : 'Replace its latest version'}</label>}
           {(p || a.isle) && !onlyVis && <label>What changed<input value={note} placeholder="For the version history" onChange={(e) => setNote(e.target.value)} /></label>}
+          {saidLine}
           <div className="publish-foot">
+            <button className="link publish-protect" disabled={busy} onClick={() => p ? setAsk('purge') : void protect(true)} data-tip="Lock it, so that it cannot be published"><ShieldIcon size={12} />Protect</button>
             <span className="muted small">{st.prolifica?.handle ? `As @${st.prolifica.handle}` : ''}</span>
             <button className="link" onClick={() => setOpen(false)}>Cancel</button>
             <button className="primary" disabled={busy || (onlyVis && vis === p!.visibility)} onClick={() => void go()}>{busy ? 'Publishing…' : onlyVis ? `Make it ${vis}` : p && replace ? `Replace v${p.version}` : p ? `Publish v${p.version + 1}` : a.isle && replace ? 'Replace latest' : a.isle ? 'Publish next version' : 'Publish'}</button>
@@ -261,6 +340,26 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
       {made && made.length > 0 && <span className="muted small" title={made.join('\n')}>{made.length} data {made.length === 1 ? 'file is' : 'files are'} public now</span>}
     </span>
   )
+}
+
+// Ask on a failed publish: the error goes to the newest session that made a version of the
+// artifact, else the newest one that showed it or ran in its folder, else a new session where the
+// artifact was made (ArtifactChat.tsx: madeIn), else in its folder. That session then shows, and
+// the notice closes.
+async function askAbout(a: Artifact, error: string) {
+  // ArtifactChat.tsx imports SessionView.tsx, which imports this file: a static import makes a cycle.
+  const { relatedSessions, madeIn } = await import('./ArtifactChat.tsx')
+  const dir = folderOf(a)
+  const related = relatedSessions(a, state.sessions)
+  let id = (related.find((x) => x.why.startsWith('made')) ?? related[0])?.s.id
+  if (!id) {
+    const cwd = madeIn(a, state.sessions) || dir
+    if (!cwd) return
+    id = here((await api<SessionMeta>('/api/sessions', 'POST', { cwd, title: a.title, workspace: currentWorkspace().id })).id)
+  }
+  await api(`/api/sessions/${id}/send`, 'POST', { parts: [{ kind: 'text', text: `Codinger could not publish the artifact “${a.title}” (\`${dir}\`) to Prolifica:\n\n> ${error.replace(/\n/g, '\n> ')}\n\nFind the cause and fix it if you can. I will publish it again after that.`, images: [] }] })
+  void api(`/api/artifacts/${encodeURIComponent(a.name)}/publishing`, 'DELETE')
+  select(id)
 }
 
 // A notice for each publish that runs, or ended and was not closed: the step it does now and a
@@ -276,7 +375,10 @@ export function PublishToasts() {
           <b>{p.error ? `Could not publish ${a.title}` : p.done ? `Published ${a.title}` : `Publishing ${a.title}`}</b>
           {ended && <button className="icon-btn" aria-label="Close" onClick={() => void api(`/api/artifacts/${encodeURIComponent(a.name)}/publishing`, 'DELETE')}><XIcon size={12} /></button>}
         </div>
-        {p.error ? <div className="small">{p.error}</div>
+        {p.error ? <>
+              <div className="small">{p.error}</div>
+              <div className="publish-toast-foot"><button className="primary" onClick={() => void askAbout(a, p.error!)}>Ask</button></div>
+            </>
           : p.done ? <div className="small">It is v{p.done.version} on Prolifica. <a href={p.done.url} target="_blank" rel="noreferrer">Open it <OpenIcon size={10} /></a>
               {p.done.madePublic.length > 0 && <div className="muted">{p.done.madePublic.length} data {p.done.madePublic.length === 1 ? 'file is' : 'files are'} public now.</div>}</div>
           : <>
@@ -455,6 +557,7 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
   // Comment mode: a click in the page starts a comment (ArtifactNotes.tsx).
   const [commenting, setCommenting] = useState(false)
   usePageChat(a ? sid : null, frame, openChat)
+  usePageRun(a && v == null ? a.name : null, sid, frame)
   // The picker: only the artifacts this session made or showed (and the one on view), starred first.
   // The Artifacts page lists the others.
   const choices = byStar([...new Set([...(a ? [a] : []), ...mine])])
@@ -589,7 +692,7 @@ export function ArtifactsView() {
           return (
             <div key={x.name} className={`artifact-row${x === a ? ' active' : ''}${x.starred ? ' starred' : ''}`} {...mover.rowProps(x)}>
               <button className="artifact-row-main" onClick={() => choose(x.name)}>
-                <span className="artifact-title">{x.title}{x.latest != null && <span className="artifact-vpill">v{x.latest}</span>}</span>
+                <span className="artifact-title">{x.title}{x.latest != null && <span className="artifact-vpill">v{x.latest}</span>}{x.protected && <span className="artifact-protected" aria-label="Protected"><ShieldIcon size={12} /></span>}</span>
                 {/* Not published is the usual case, so it says nothing; published: who can see it, and its version on Prolifica. */}
                 <span className="muted small artifact-row-sub">
                   {timeAgo(x.mtime)}{sids.size > 0 && ` · ${sids.size} ${sids.size === 1 ? 'session' : 'sessions'}`}
@@ -684,6 +787,7 @@ function ChatBody({ a, name, v, comment, onV, versions, onOpen }: { a?: Artifact
   const frame = useRef<HTMLIFrameElement>(null)
   const chatSid = m ? m.id : newChatKey(name)
   usePageChat(a && !st.share ? chatSid : null, frame, () => { if (!chatOpen()) setChatOpen(true) })
+  usePageRun(a && !st.share && v == null ? name : null, m?.id ?? null, frame)
   const own = useState(false)
   const [commenting, setCommenting] = comment ?? own
   const notesSid = chat ? chatSid : undefined

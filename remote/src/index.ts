@@ -68,6 +68,8 @@ export default {
     // The page's own files. Every request comes here first (wrangler.jsonc: run_worker_first), as a
     // local app has any path on a host of its own.
     const web = !url.hostname.startsWith('artifacts.') && !appOfHost(url.hostname)
+    // The route for apps brings every other name below the domain here too: nothing is there.
+    if (web && !/^web\.|\.workers\.dev$|^localhost$|^127\./.test(url.hostname)) return new Response('Not found', { status: 404 })
     if (web && !url.pathname.startsWith('/_remote/') && !url.pathname.startsWith('/m/')) return env.ASSETS.fetch(req)
     // One owner, so one hub.
     return env.HUB.get(env.HUB.idFromName('owner')).fetch(req)
