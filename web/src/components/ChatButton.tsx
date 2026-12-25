@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { Artifact } from '../../../shared/artifacts.ts'
-import { changed, state } from '../store.ts'
+import { changed, globalId, localId, machineOf, state } from '../store.ts'
 import { moveTip } from '../tooltip.ts'
 
 const Svg = ({ size = 14, children }: { size?: number; children: React.ReactNode }) => (
@@ -13,8 +13,8 @@ const Svg = ({ size = 14, children }: { size?: number; children: React.ReactNode
 // Two speech bubbles: a chat, not a comment (CommentIcon is one bubble).
 export const ChatIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M2 3h8v5.5H6L3.5 10.5V8.5H2z" /><path d="M10 5.5h4V11h-1.5v2L10 11H7v-2.5" /></Svg>
 
-// The folder of an artifact on the server's machine.
-export const folderOf = (a: Artifact) => state.artifactsDir ? `${state.artifactsDir}/${a.name}` : ''
+// The folder of an artifact, on its machine.
+export const folderOf = (a: Artifact) => { const dir = state.machines[machineOf(a.name)]?.artifactsDir; return dir ? `${dir}/${localId(a.name)}` : '' }
 
 // The session the chat of each artifact showed last (none: the start of a new one).
 export const chatKey = (name: string) => `codinger.artifactChat.${name}`
@@ -22,8 +22,8 @@ export const chatKey = (name: string) => `codinger.artifactChat.${name}`
 export const chatOpen = () => localStorage.getItem('codinger.artifactChat') === 'on'
 export const setChatOpen = (on: boolean) => { localStorage.setItem('codinger.artifactChat', on ? 'on' : 'off'); changed() }
 // Where the comments on the page wait while the chat has no session yet: they go with the
-// first message, which starts the session (ArtifactChat.tsx).
-export const newChatKey = (name: string) => `new-chat:${name}`
+// first message, which starts the session on the artifact's machine (ArtifactChat.tsx).
+export const newChatKey = (name: string) => globalId(machineOf(name), `new-chat:${localId(name)}`)
 // Whether the chat shows at the left of the page, not at its right: one choice for every artifact.
 export const chatLeft = () => localStorage.getItem('codinger.artifactChatSide') === 'left'
 export const setChatLeft = (on: boolean) => { localStorage.setItem('codinger.artifactChatSide', on ? 'left' : 'right'); changed() }

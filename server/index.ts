@@ -63,7 +63,7 @@ import { deviceType, findDevice } from './device.ts'
 import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote, APP_HEADER, appsChanged, farFetch, KEY_HEADER, onApps, TUNNEL_HEADER } from './remote.ts'
 import { e2eLevel, e2ePeers, e2eState, e2eSync, goPlain, grant, guestAnswer, guestCancel, guestStart, hostAnswer, hostOpen, keepSub, removeDevice, setLevel } from './e2e.ts'
 import { answerApp, AppError, appOf, appRequest, appTool, closeAll, doorTo, openApps, startApps } from './apps.ts'
-import { APP_ID, APP_PATH } from '../shared/apps.ts'
+import { APP_ID, APP_PATH, ARTIFACTS_DOOR } from '../shared/apps.ts'
 import { answerE2e, e2eNote, e2eTool, startE2eTool } from './e2etool.ts'
 import { accessNote, artifactAllowed, artifactsFor, checkApi, Denied, filterMsg, filterTasks, levelIn, mustSeal, seals, sharingDeps, whoIs, type Who } from './sharing.ts'
 import { startUpdates, updateModeChanged, updateNow, updatePrompt, updateStatus } from './update.ts'
@@ -79,7 +79,7 @@ import { MEDIA_MAX, MEDIA_PART, isDocPath, keepMedia, mediaFile } from './media.
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, touchedBy, uncommitted } from './files.ts'
 import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
-import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, isProtected, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, protectArtifact, reportOf, setVisibility, showArtifact, starArtifact, sealArtifact, startPublish, startHost, tooBigForProlifica, typeOf, watchArtifacts } from './artifacts.ts'
+import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, isProtected, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, protectArtifact, reportOf, setVisibility, showArtifact, starArtifact, sealArtifact, startPublish, startHost, tooBigForProlifica, typeOf, watchArtifacts, DOOR_HEADER } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import { linkPreview } from './linkpreview.ts'
@@ -1134,6 +1134,19 @@ watchArtifacts(() => {
   broadcastPatch(d && { type: 'artifactsPatch', ...d, port: artifactsPort, prolifica: prolificaState(), dir: ARTIFACTS }, artifactsMsg)
 })
 
+// A request from another machine for a page of the artifacts server here. That server decides what the
+// caller may see, by the same headers (artifactAllowed).
+function artifactDoor(req: http.IncomingMessage, res: http.ServerResponse, to: string) {
+  const { 'x-codinger-base': _, ...headers } = req.headers
+  const r = http.request({ host: '127.0.0.1', port: artifactsPort, method: req.method, path: to || '/', headers: { ...headers, host: `127.0.0.1:${artifactsPort}`, [DOOR_HEADER]: '1' } }, (x) => {
+    res.writeHead(x.statusCode ?? 502, x.headers)
+    x.on('error', () => res.destroy()).pipe(res)
+  })
+  r.on('error', () => { if (res.headersSent) res.destroy(); else res.writeHead(502).end('The artifacts server does not answer') })
+  res.on('close', () => r.destroy())
+  req.pipe(r)
+}
+
 function artifactTool(id: string): Tool {
   return {
     name: 'show_artifact',
@@ -1349,6 +1362,11 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   const who = whoIs(req.headers)
   checkApi(who, method, parts, (what) => new HttpError(404, what))
 
+  // This machine's artifacts, for another machine's own page (server/apps.ts, doorTo).
+  if (a === 'app' && id === ARTIFACTS_DOOR) {
+    if (!req.headers[APP_HEADER] || !who.remote || !who.machine) throw notFound()
+    return artifactDoor(req, res, url.pathname.slice(APP_PATH.length + id.length) + url.search)
+  }
   // A local app, for its own address on the hub, or for another machine's server (server/apps.ts).
   if (a === 'app' && id) {
     const x = req.headers[APP_HEADER] ? appOf(id) : null
@@ -1361,7 +1379,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'app-door' && id && method === 'GET') {
     if (who.remote) throw notFound()
     const far = url.searchParams.get('machine') ?? ''
-    if (!APP_ID.test(id) || (far && !/^[a-z0-9-]{1,40}$/.test(far)) || (!far && !appOf(id))) throw notFound()
+    if (!(APP_ID.test(id) || (id === ARTIFACTS_DOOR && far)) || (far && !/^[a-z0-9-]{1,40}$/.test(far)) || (!far && !appOf(id))) throw notFound()
     return send(res, 200, { port: await doorTo(`${far}~${id}`, id, far ? (p, init) => farFetch(`/m/${far}${APP_PATH}${id}${p}`, init) : undefined) })
   }
 
@@ -2220,6 +2238,9 @@ const server = http.createServer(async (req, res) => {
     if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), boardTool(look), e2eTool(look), appTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
     // The web UI asks this first; here it is a machine's own page.
     if (url.pathname === '/_remote/whoami') return send(res, 200, { web: false })
+    // A page of another machine's app or artifact shows only at an address of its own (server/apps.ts, doorTo):
+    // here its scripts would run as Codinger's page.
+    if (/^\/api\/remote\/m\/[^/]+\/+api\/+app(\/|$)/.test(url.pathname)) throw new HttpError(404, 'Not found')
     if (url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || /^\/api\/remote\/push\/(key|subscribe|unsubscribe)$/.test(url.pathname)) return await remoteProxy(req, res, url)
     if (url.pathname.startsWith('/api/')) return await api(req, res, url)
     if (vite) return vite.middlewares(req, res)

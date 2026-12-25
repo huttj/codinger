@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { AgentActivity, Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
-import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, select, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here } from '../store.ts'
+import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, select, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here, idFrom, machineOf } from '../store.ts'
 import { HoldCard, HoldDone, ReadDone, RemoteHold, StartCard, AppAsk, EncryptionAsk, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
@@ -787,7 +787,7 @@ function UserTurn({ sid, e }: { sid: string; e: Extract<Event, { t: 'user' }> })
         <div
           key={i}
           className={`user-part ${p.kind}`}
-          {...(p.kind === 'artifact' && sid ? { onClick: () => { showArtifactIn(sid, p.anchor.artifact, p.anchor.v); revealArtifactNote(sid, `s${e.seq}.${e.parts.indexOf(p)}`) } } : {})}
+          {...(p.kind === 'artifact' && sid ? { onClick: () => { showArtifactIn(sid, idFrom(machineOf(sid), p.anchor.artifact), p.anchor.v); revealArtifactNote(sid, `s${e.seq}.${e.parts.indexOf(p)}`) } } : {})}
           {...(p.kind === 'note' ? {
             onMouseEnter: () => focusPassage(sid, p),
             onMouseLeave: () => focusPassage(sid, null),

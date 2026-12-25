@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { Part, SessionMeta } from '../../../shared/types.ts'
-import { api, changed, composerKey, composerOf, currentWorkspace, draftsOf, hasContent, here, loadEvents, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
+import { anchorOn, api, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, loadEvents, machineOf, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { fatigue, kTokens, timeAgo } from '../util.ts'
@@ -28,16 +28,16 @@ import { dragToSide } from '../sideDrag.ts'
 // The sessions that changed the artifact or ran in its folder (or a folder in it), newest first.
 // why: what each one did to it.
 export function relatedSessions(a: Artifact, sessions: SessionMeta[]): { s: SessionMeta; why: string }[] {
-  const dir = folderOf(a)
+  const dir = folderOf(a), machine = machineOf(a.name)
   const versions = new Map<string, number[]>()
   for (const e of a.edits) {
-    const id = here(e.sid)
+    const id = e.sid
     const vs = versions.get(id) ?? []
     if (e.v != null && !e.show && !vs.includes(e.v)) vs.push(e.v)
     versions.set(id, vs)
   }
   return sessions
-    .filter((s) => s.kind === 'worker' && (versions.has(s.id) || (!!dir && (s.cwd === dir || s.cwd.startsWith(dir + '/')))))
+    .filter((s) => s.kind === 'worker' && (versions.has(s.id) || (!!dir && machineOf(s.id) === machine && (s.cwd === dir || s.cwd.startsWith(dir + '/')))))
     .sort((x, y) => y.lastActivity - x.lastActivity)
     .map((s) => {
       const vs = versions.get(s.id)
@@ -53,7 +53,7 @@ export function relatedSessions(a: Artifact, sessions: SessionMeta[]): { s: Sess
 // that changed it, if any.
 export function madeIn(a: Artifact, sessions: SessionMeta[]): string | undefined {
   for (const t of [...(a.created ? [a.created] : []), ...a.edits]) {
-    const s = sessions.find((x) => x.id === here(t.sid))
+    const s = sessions.find((x) => x.id === t.sid)
     if (s?.cwd) return s.cwd
   }
 }
@@ -110,10 +110,10 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
     if ((!text.trim() && !images.length && !early.length) || busy || !dir || !home) return
     setBusy(true); setErr(null)
     try {
-      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd: home, title: a.title, workspace: currentWorkspace().id })
-      const id = here(meta.id)
+      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd: home, title: a.title, workspace: currentWorkspace().id }, machineOf(a.name))
+      const id = globalId(machineOf(a.name), meta.id)
       const ver = v != null && v !== a.latest ? `, version ${v}` : ''
-      const notes: Part[] = early.map((d) => ({ kind: 'artifact', text: d.text, quote: d.quote, anchor: d.anchor, images: d.images }))
+      const notes: Part[] = early.map((d) => ({ kind: 'artifact', text: d.text, quote: d.quote, anchor: anchorOn(id, d.anchor), images: d.images }))
       await api(`/api/sessions/${id}/send`, 'POST', { parts: [...notes, { kind: 'text', text: `About the artifact “${a.title}” (\`${dir}\`${ver})${text.trim() ? `:\n\n${text}` : '.'}`, images }] })
       state.drafts[newChatKey(a.name)] = []
       changed()
@@ -173,7 +173,7 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
           <div className="composer-row">
             <RichInput value={text} onChange={setText} images={images} onImages={(imgs) => setComposer(newChatKey(a.name), { images: imgs })}
               placeholder="Message a new session" autoFocus={!matchMedia('(pointer: coarse)').matches}
-              onSubmit={() => void start()} minRows={1} uploadDir={home} />
+              onSubmit={() => void start()} minRows={1} uploadDir={home} machine={machineOf(a.name)} />
             <button className="primary send" disabled={busy || (!text.trim() && !images.length && !early.length) || !dir || !home} onClick={() => void start()} aria-label="Send">
               {busy ? 'Starting…' : <><SendIcon className="send-icon" size={15} /><span className="not-narrow">Send</span></>}
             </button>

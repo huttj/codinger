@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect } from 'react'
-import { api, artifactIn, changed, globalId, idFrom, opened, select, start, state, useStore, currentMachine, currentWorkspace, labelOf, localId, machineOf, setSideHidden, sideHidden, workspaces, wsOf } from './store.ts'
+import { api, artifactNamed, artifactsShown, changed, globalId, idFrom, opened, select, start, state, useStore, currentMachine, currentWorkspace, labelOf, localId, machineOf, setSideHidden, sideHidden, workspaces, wsOf } from './store.ts'
 import type { SessionMeta } from '../../shared/types.ts'
 import { useState } from 'react'
 import { Sidebar } from './components/Sidebar.tsx'
@@ -40,8 +40,8 @@ function App() {
   useFavicon(st.sessions.filter((s) => wsOf(s) === ws.id), sel, st.settings.appearance)
   // The tab names what is on view: the artifact on the Artifacts page (as ArtifactsView picks
   // it), else the open session; with nothing open, the workspace.
-  const inWs = st.page === 'artifacts' ? st.artifacts.filter((x) => artifactIn(x)) : []
-  const onView = st.page === 'artifacts' ? (inWs.find((x) => x.name === st.artifact) ?? inWs[0])?.title ?? 'Artifacts'
+  const inWs = st.page === 'artifacts' ? artifactsShown() : []
+  const onView = st.page === 'artifacts' ? (artifactNamed(st.artifact) ?? inWs[0])?.title ?? 'Artifacts'
     : sel?.title
   const tabTitle = onView ? `${onView} · Codinger` : workspaces().length > 1 ? `${ws.name} · Codinger` : 'Codinger'
   // The tab with only an artifact has the artifact's title (ArtifactWindow).

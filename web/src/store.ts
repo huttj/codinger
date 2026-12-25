@@ -11,7 +11,8 @@ import type { Sock } from '../../shared/tunnel.ts'
 import { browserLock, hears, levelSays, mfetch, msocket, mustPair, namesNow, needsWorker, setMustPair, startE2e, workerOn } from './e2e.ts'
 import { applyAppearance, holdingAppearance } from './appearance.ts'
 import { isReaction } from './emoji.ts'
-import type { Artifact, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
+import type { Artifact, ArtifactTouch, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
+import { ARTIFACTS_DOOR } from '../../shared/apps.ts'
 import type { LineComment, Verdict } from '../../shared/review.ts'
 import type { Board, BoardReplyPart, Tick } from '../../shared/board.ts'
 import { DEFAULT_HUB, hubName } from '../../shared/hub.ts'
@@ -52,6 +53,10 @@ export type Machine = {
   settings: Settings
   usage: Usage
   tasks: Task[]
+  artifacts: Artifact[]    // names made global, as session ids are (globalId)
+  artifactsPort: number    // where the server that runs its artifacts listens, there
+  artifactsDir: string     // the folder of its artifacts, there
+  prolifica: ProlificaState
   platform: string
   home: string
   auth: AuthState
@@ -113,10 +118,7 @@ type State = {
   settingsPage: string | null        // Settings is open, on this page
   panels: Record<string, Panel>      // by session: the panel beside it (SidePanel.tsx)
   fileOpen: Record<string, { path: string; line?: number; changes?: boolean; group?: string; seq?: number; alone?: boolean; at: number }>   // by session: the file or folder its Files tab shows, the group for review it was opened from, and whether the list hides for it (a document that an agent shows, or a link in the chat)
-  artifacts: Artifact[]
-  artifactsPort: number              // where the server that runs artifacts listens
-  artifactsDir: string               // the folder of the artifacts on the server's machine
-  prolifica: ProlificaState
+  artifacts: Artifact[]              // of all the machines
   preview: Record<string, { target: PreviewTarget; at: number }>   // what each session's preview pane shows
   machines: Record<string, Machine>
   web: boolean                       // this page is web.codinger.app
@@ -203,10 +205,6 @@ export const state = {
   settingsPage: null,
   panels,
   fileOpen: {},
-  artifacts: [],
-  artifactsPort: 0,
-  artifactsDir: '',
-  prolifica: null,
   preview: saved('codinger.preview', {}),
   machines: {},
   web: false,
@@ -271,7 +269,7 @@ export const sideHidden = () => !!state.sideHiddenIn[wsKey()]
 export function setSideHidden(on: boolean) { state.sideHiddenIn = { ...state.sideHiddenIn, [wsKey()]: on }; changed() }
 export const machineShown = (name: string, ws?: string) => name === LOCAL || state.web || !state.machines[LOCAL] || remoteOn(ws)
 
-const blank = (name: string): Machine => ({ name, connected: false, loaded: false, sessions: [], settings: {}, usage: {}, tasks: [], platform: '', home: '', auth: { state: 'ok' }, stale: false })
+const blank = (name: string): Machine => ({ name, connected: false, loaded: false, sessions: [], settings: {}, usage: {}, tasks: [], artifacts: [], artifactsPort: 0, artifactsDir: '', prolifica: null, platform: '', home: '', auth: { state: 'ok' }, stale: false })
 
 // The machines in sidebar order: this page's own first, then the others where you
 // dragged them, then any new ones by name.
@@ -322,7 +320,31 @@ function sessionsNow() {
   if (from.length !== allSessions.from.length || from.some((l, i) => l !== allSessions.from[i])) allSessions = { from, list: from.flat() }
   return allSessions.list
 }
+let allArtifacts: { from: Artifact[][]; list: Artifact[] } = { from: [], list: [] }
+function artifactsNow() {
+  const from = machineList().map((m) => m.artifacts)
+  // As one machine sends them, the newest change first.
+  if (from.length !== allArtifacts.from.length || from.some((l, i) => l !== allArtifacts.from[i])) allArtifacts = { from, list: from.length === 1 ? from[0] : from.flat().sort((a, b) => b.mtime - a.mtime) }
+  return allArtifacts.list
+}
+// An artifact as its machine sent it, with its name and its sessions as this page names them.
+function ownArtifact(machine: string, a: Artifact): Artifact {
+  const touch = (t: ArtifactTouch) => ({ ...t, sid: idFrom(machine, t.sid) })
+  return machine ? { ...a, name: globalId(machine, a.name), edits: a.edits.map(touch), ...(a.created ? { created: touch(a.created) } : {}) } : a
+}
+// The artifact of that name. On the web, a name with no machine (an address or a choice from before
+// December 2026) is one of `machine`'s, else the first that has it.
+export function artifactNamed(name: string | null | undefined, machine = ''): Artifact | undefined {
+  if (!name) return undefined
+  const list = state.artifacts
+  return list.find((a) => a.name === name) ?? (state.web && !name.includes(SEP)
+    ? list.find((a) => a.name === globalId(machine, name)) ?? list.find((a) => localId(a.name) === name) : undefined)
+}
 Object.defineProperties(state, {
+  artifacts: {
+    get: artifactsNow,
+    set: (list: Artifact[]) => { for (const m of Object.values(state.machines)) m.artifacts = list.filter((a) => machineOf(a.name) === m.name) },
+  },
   sessions: {
     get: sessionsNow,
     set: (list: SessionMeta[]) => { for (const m of Object.values(state.machines)) m.sessions = list.filter((s) => machineOf(s.id) === m.name) },
@@ -342,26 +364,43 @@ Object.defineProperties(state, {
 
 // The machine whose appearance this page wears: its own, or on the web the first one.
 const looksFrom = () => state.web ? machineList()[0]?.name : LOCAL
-// Where the artifacts server is, from this page: on the web, artifacts.codinger.app for the
-// machine they come from (remote/src/index.ts); null on the hub's other address, which has none.
-export function artifactsBase(port: number): string | null {
-  if (!state.web) return `http://127.0.0.1:${port}`
-  const m = looksFrom()
-  return m && location.hostname.startsWith('web.') ? `${location.origin.replace('//web.', '//artifacts.')}/m/${m}` : null
+// Where a machine's artifacts server is, from this page: on the web, artifacts.codinger.app
+// (remote/src/index.ts), or null on the hub's other address, which has none. On a machine's own page,
+// another machine's is at a port that this one's server opens for it (doorOf), null until it is open.
+export function artifactsBase(machine: string): string | null {
+  if (state.web) return machine && location.hostname.startsWith('web.') ? `${location.origin.replace('//web.', '//artifacts.')}/m/${machine}` : null
+  if (machine) return doorOf(ARTIFACTS_DOOR, machine)
+  const port = state.machines[LOCAL]?.artifactsPort
+  return port ? `http://127.0.0.1:${port}` : null
 }
+// Whether a message came from an artifact's page.
+export const fromArtifacts = (origin: string) => state.web
+  ? origin === location.origin.replace('//web.', '//artifacts.') && location.hostname.startsWith('web.')
+  : origin === artifactsBase(LOCAL) || [...doors].some(([k, d]) => d === origin && k.endsWith(`${SEP}${ARTIFACTS_DOOR}`))
 // The address of an artifact's page there. With an encrypted connection the frame first gets a key
 // of its own (sw/frame.ts), then goes to that page.
-export function artifactSrc(path: string, port: number): string | null {
-  const base = artifactsBase(port), m = looksFrom()
+export function artifactSrc(path: string, machine: string): string | null {
+  const base = artifactsBase(machine)
   if (!base) return null
-  return state.web && m && needsWorker(`/m/${m}/`) ? `${base}/_codinger/start#${path}` : base + path
+  return state.web && needsWorker(`/m/${machine}/`) ? `${base}/_codinger/start#${path}` : base + path
 }
 
 // A local app (shared/apps.ts): its session, and where this page shows it. On the hub: at the app's own
 // host, by way of the frame's key when the connection is encrypted. On a machine: at a port that its
-// server opens for it (server/apps.ts, doorTo), asked for once.
+// server opens for it (server/apps.ts, doorTo).
 export const appSession = (id: string) => state.sessions.find((s) => s.apps?.some((a) => a.id === id))
 const doors = new Map<string, string | null>()
+// The address of that port, for an app or a machine's artifacts; null until the server says it.
+function doorOf(id: string, machine: string): string | null {
+  const key = `${machine}${SEP}${id}`
+  if (!doors.has(key)) { doors.set(key, null); askDoor(key) }
+  return doors.get(key) ?? null
+}
+function askDoor(key: string) {
+  const machine = machineOf(key), id = localId(key)
+  void api<{ port: number }>(`/api/app-door/${id}${machine ? `?machine=${encodeURIComponent(machine)}` : ''}`, 'GET', undefined, LOCAL)
+    .then((r) => { const at = `http://localhost:${r.port}`; if (doors.get(key) !== at) { doors.set(key, at); changed() } }).catch(() => { setTimeout(() => doors.delete(key), 5000) })
+}
 export function appSrc(id: string): string | null {
   const s = appSession(id)
   if (!s) return null
@@ -371,13 +410,8 @@ export function appSrc(id: string): string | null {
     const base = location.origin.replace('//web.', `//app-${id}.`)
     return needsWorker(`/m/${machine}/`) ? `${base}/_codinger/start#/` : `${base}/`
   }
-  const key = `${machine}~${id}`
-  if (!doors.has(key)) {
-    doors.set(key, null)
-    void api<{ port: number }>(`/api/app-door/${id}${machine ? `?machine=${encodeURIComponent(machine)}` : ''}`, 'GET', undefined, LOCAL)
-      .then((r) => { doors.set(key, `http://localhost:${r.port}/`); changed() }).catch(() => { setTimeout(() => doors.delete(key), 5000) })
-  }
-  return doors.get(key) ?? null
+  const door = doorOf(id, machine)
+  return door && `${door}/`
 }
 
 // The hub's name in text ("web.codinger.app"): on the hub, this page's own; on a machine, the hub it
@@ -576,6 +610,12 @@ export async function api<T = any>(path: string, method = 'POST', body?: unknown
     else if (machine == null && !state.web) machine = LOCAL
     else if (machine == null && import.meta.env.DEV) console.warn(`${method} ${path}: a session id with no machine`)
   }
+  // An artifact's name says its machine in the same way (ownArtifact).
+  const art = /^\/api\/artifacts\/([^/?]+)/.exec(path)?.[1]
+  if (art) {
+    if (art.includes(SEP)) { machine = machineOf(art); path = path.replace(art, localId(art)) }
+    else if (!state.web) machine = LOCAL
+  }
   machine ??= currentMachine()
   // On web.codinger.app every server is a machine's: until the list of machines comes there is
   // none to ask, and the hub would answer with its page.
@@ -753,6 +793,8 @@ function onServer(m: ServerMsg, machine: string) {
       noFiveHour()
       if (looks) applyAppearance(m.settings.appearance)
       if (state.restarting === machine) state.restarting = null
+      // A server that started again has other ports.
+      if (!machine) for (const key of doors.keys()) askDoor(key)
       if (!machine) onRemote(m.remote)
       // A selected session that is gone, or an old lead: the latest one instead. No session (after a close) stays so.
       // A session of another machine whose list has not come yet stays selected (waitForSelected).
@@ -781,14 +823,17 @@ function onServer(m: ServerMsg, machine: string) {
     case 'usage': M.usage = m.usage; noFiveHour(); break
     case 'tasks': M.tasks = m.tasks; break
     case 'tasksPatch': M.tasks = patched(M.tasks, m, (t) => t.id); break
-    // Artifacts run on this page's own machine (on the web, the first one).
-    case 'artifacts': if (looks) { state.artifacts = m.artifacts; state.artifactsPort = m.port; state.artifactsDir = m.dir ?? ''; state.prolifica = m.prolifica }; break
+    case 'artifacts': Object.assign(M, { artifacts: m.artifacts.map((a) => ownArtifact(machine, a)), artifactsPort: m.port, artifactsDir: m.dir ?? '', prolifica: m.prolifica }); break
     case 'board': state.boards = { ...state.boards, [g(m.sessionId)]: m.board }; break
-    case 'artifactsPatch': if (looks) { state.artifacts = patched(state.artifacts, m, (a) => a.name); state.artifactsPort = m.port; state.artifactsDir = m.dir ?? ''; state.prolifica = m.prolifica }; break
+    case 'artifactsPatch': {
+      const p = { ...m, changed: m.changed.map((a) => ownArtifact(machine, a)), removed: m.removed.map(g), ...(m.order ? { order: m.order.map(g) } : {}) }
+      Object.assign(M, { artifacts: patched(M.artifacts, p, (a) => a.name), artifactsPort: m.port, artifactsDir: m.dir ?? '', prolifica: m.prolifica })
+      break
+    }
     // An agent showed a page: it opens in the Preview tab (agentShows: in the large space only when you are not in its chat).
     case 'preview': {
       const sid = g(m.sessionId)
-      state.preview = { ...state.preview, [sid]: { target: m.target, at: m.at } }
+      state.preview = { ...state.preview, [sid]: { target: 'artifact' in m.target ? { ...m.target, artifact: g(m.target.artifact) } : m.target, at: m.at } }
       agentShows(sid, 'preview')
       break
     }
@@ -1174,7 +1219,7 @@ export function queuedParts(sid: string, leftOpen: { key: string; label: string 
   keyed.sort((a, b) => cmp(a.k, b.k) || a.t - b.t)
   const parts: Part[] = keyed.map((x) => x.p)
   // Comments on artifacts, in the order you wrote them.
-  for (const d of mine) if (d.kind === 'artifact' && hasContent(d)) parts.push({ kind: 'artifact', text: d.text, quote: d.quote, anchor: d.anchor, images: d.images, ...at(d) })
+  for (const d of mine) if (d.kind === 'artifact' && hasContent(d)) parts.push({ kind: 'artifact', text: d.text, quote: d.quote, anchor: anchorOn(sid, d.anchor), images: d.images, ...at(d) })
   const files = mine.flatMap((d) => d.kind === 'verdict' ? [{ group: d.group, path: d.path, rel: d.rel, verdict: d.verdict, ...(d.text?.trim() ? { text: d.text.trim() } : {}), ...at(d) }] : [])
   const comments = mine.flatMap((d): LineComment[] => {
     if (d.kind !== 'line' || !d.text.trim()) return []
@@ -1284,6 +1329,13 @@ export const currentWorkspace = (): Workspace => workspaces().find((w) => w.id =
 // The workspaces an artifact shows in.
 export const artifactIn = (a: { workspaces?: string[] }, ws = currentWorkspace().id) =>
   (a.workspaces?.length ? a.workspaces : [MAIN]).some((w) => workspaceIn(w, workspaces()) === ws)
+
+// The artifacts of the workspace on view, of the machines whose sessions the sidebar shows; and how many
+// more there are on the machines that it hides (remoteOn).
+export const artifactsShown = () => state.artifacts.filter((a) => artifactIn(a) && machineShown(machineOf(a.name)))
+export const artifactsHidden = () => state.artifacts.filter((a) => artifactIn(a) && !a.archived && !machineShown(machineOf(a.name))).length
+// A comment's place, with the artifact's name as the session that gets it knows it.
+export const anchorOn = (sid: string, a: ArtifactAnchor): ArtifactAnchor => ({ ...a, artifact: idOn(machineOf(sid), a.artifact) })
 
 const same = (a: Workspace[] | undefined, b: Workspace[]) => JSON.stringify(a) === JSON.stringify(b)
 // Each machine that lacks a change gets it.

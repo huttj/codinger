@@ -475,6 +475,10 @@ function page(src: Source, app: string, base: string): string {
   return inject(src.read('index.html')?.toString('utf8') ?? '', `${src.v == null ? reporter(src.name, base) : ''}${circle}${notes}<script>window.__PROLIFICA__=${esc(config)}</script><script src="${base}/bridge.js"></script>${chat}${run}`)
 }
 
+// The request is from another machine's own page (server/index.ts, artifactDoor): that page is at a
+// local address there, with a port that this machine does not know.
+export const DOOR_HEADER = 'x-codinger-door'
+
 // allow: whether a request may see the artifact of that name (a caller through web.codinger.app
 // sees only the artifacts of the workspaces shared with it: server/sharing.ts).
 export function startHost(port: number, uiOrigins: () => string[], allow: (headers: http.IncomingHttpHeaders, name: string) => boolean = () => true): Promise<number> {
@@ -510,7 +514,7 @@ export function startHost(port: number, uiOrigins: () => string[], allow: (heade
       if (rest.length === 1 && rest[0] === '') {
         // The pane says which window holds it, so the bridge's messages go there and nowhere else.
         const app = url.searchParams.get('app') ?? ''
-        res.writeHead(200, { ...base, 'content-type': 'text/html; charset=utf-8' }).end(page(src, uiOrigins().includes(app) ? app : uiOrigins()[0], prefix))
+        res.writeHead(200, { ...base, 'content-type': 'text/html; charset=utf-8' }).end(page(src, uiOrigins().includes(app) || (req.headers[DOOR_HEADER] && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(app)) ? app : uiOrigins()[0], prefix))
         return
       }
       const cors = { 'access-control-allow-origin': '*' }

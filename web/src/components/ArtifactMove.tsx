@@ -6,7 +6,7 @@ import { useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { SessionMeta } from '../../../shared/types.ts'
 import type { Workspace } from '../../../shared/workspaces.ts'
-import { here, machineOf, moveToWorkspace, useStore, workspaces, wsOf } from '../store.ts'
+import { machineOf, moveToWorkspace, useStore, workspaces, wsOf } from '../store.ts'
 import { useEscape } from '../escape.ts'
 import { shortPath } from './DirPicker.tsx'
 import { iconOf } from './Workspaces.tsx'
@@ -18,7 +18,7 @@ import { CtxMenu, type MenuAt, type MenuItem } from './Sidebar.tsx'
 export function sessionsOf(a: Artifact, list: SessionMeta[]): SessionMeta[] {
   const all = [...(a.created ? [a.created] : []), ...a.edits]
   const changed = all.filter((t) => !t.show)
-  const ids = [...new Set((changed.length ? changed : all).map((t) => here(t.sid)))]
+  const ids = [...new Set((changed.length ? changed : all).map((t) => t.sid))]
   return ids.map((id) => list.find((s) => s.id === id)).filter((s): s is SessionMeta => !!s)
 }
 

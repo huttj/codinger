@@ -34,13 +34,14 @@ export function usePageRun(name: string | null, sid: string | null, frame: React
       // The receipt: the page knows that Codinger has it, and waits as long as it takes.
       reply({ ok: true, final: false })
       const s = sidRef.current
-      const machine = s && localId(s) !== s ? machineOf(s) : undefined
+      // The run is on the artifact's machine, which knows only its own sessions.
+      const own = s && machineOf(s) === machineOf(name) ? localId(s) : undefined
       const base = `/api/artifacts/${encodeURIComponent(name)}`
       const action = typeof m.action === 'string' ? m.action : ''
       try {
-        if (m.op === 'state') return reply({ ok: true, final: true, run: await api<RunState | null>(`${base}/runs?action=${encodeURIComponent(action)}`, 'GET', undefined, machine) })
-        const body = { action, args: Array.isArray(m.args) ? m.args.map(String) : [], sid: s ? localId(s) : undefined }
-        let r = await api<{ run?: RunState; approve?: Approval }>(`${base}/run`, 'POST', body, machine)
+        if (m.op === 'state') return reply({ ok: true, final: true, run: await api<RunState | null>(`${base}/runs?action=${encodeURIComponent(action)}`, 'GET') })
+        const body = { action, args: Array.isArray(m.args) ? m.args.map(String) : [], sid: own }
+        let r = await api<{ run?: RunState; approve?: Approval }>(`${base}/run`, 'POST', body)
         if (r.approve) {
           const a = r.approve
           const yes = await confirmDialog({
@@ -50,7 +51,7 @@ export function usePageRun(name: string | null, sid: string | null, frame: React
             action: 'Allow and run',
           })
           if (!yes) return reply({ ok: false, final: true, error: 'The user did not allow the action' })
-          r = await api(`${base}/run`, 'POST', { ...body, approve: a.hash }, machine)
+          r = await api(`${base}/run`, 'POST', { ...body, approve: a.hash })
           if (r.approve) return reply({ ok: false, final: true, error: 'The action changed while the user looked at it: run it again' })
         }
         let run = r.run!
@@ -59,7 +60,7 @@ export function usePageRun(name: string | null, sid: string | null, frame: React
         while (!gone && run.state === 'running') {
           await sleep(1000)
           // A restart of Codinger or a short loss of the connection: try again for a minute.
-          try { run = (await api<RunState | null>(`${base}/runs?task=${encodeURIComponent(run.task)}`, 'GET', undefined, machine)) ?? { ...run, state: 'failed' }; misses = 0 }
+          try { run = (await api<RunState | null>(`${base}/runs?task=${encodeURIComponent(run.task)}`, 'GET')) ?? { ...run, state: 'failed' }; misses = 0 }
           catch (err) { if (++misses > 60) throw err; continue }
           const now = JSON.stringify(run)
           if (now !== last || run.state !== 'running') reply({ ok: true, final: run.state !== 'running', run })

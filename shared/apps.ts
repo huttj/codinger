@@ -14,5 +14,8 @@ export type LocalApp = {
 export const APP_ID = /^[a-z0-9]{12}$/
 // The path of an app on its machine's own server, which only server/remote.ts may use.
 export const APP_PATH = '/api/app/'
+// In place of an app's id there: the machine's artifacts, for another machine's own page (server/apps.ts,
+// doorTo). It is no APP_ID, so no app's host on the hub can name it.
+export const ARTIFACTS_DOOR = '_artifacts'
 // The id in a host name, "app-<id>.…".
 export const appOfHost = (host: string) => /^app-([a-z0-9]{12})\./.exec(host)?.[1]

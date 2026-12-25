@@ -9,7 +9,7 @@
 // makes a click in the page start a comment instead of doing what the page does with it.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { addDraft, composerOf, draftsOf, removeDraft, sentEventsOf, setComposer, state, uid, useStore, type ArtDraft } from '../store.ts'
+import { addDraft, composerOf, draftsOf, idFrom, machineOf, removeDraft, sentEventsOf, setComposer, state, uid, useStore, type ArtDraft } from '../store.ts'
 import { CHAT_MAX, type ChatReply, type ChatRequest } from '../../../shared/chat.ts'
 import type { ArtifactAnchor, ImageRef } from '../../../shared/types.ts'
 import { isReaction } from '../emoji.ts'
@@ -95,9 +95,10 @@ export function ArtifactNotes({ sid, artifact, v, mtime, latest, frame, mode, se
   const all = draftsOf(sid).filter((d): d is ArtDraft => d.kind === 'artifact' && here(d.anchor))
   const cards = all.filter((d) => !d.reaction)
   // Sent comments on the page as it is now: on this version, or made since the artifact last changed.
+  // They have the artifact's name as their session knows it (anchorOn).
   const sent: Sent[] = []
   for (const e of sentEventsOf(sid)) if (e.t === 'user') e.parts.forEach((p, i) => {
-    if (p.kind === 'artifact' && here(p.anchor) && (v != null || p.anchor.at === mtime)) sent.push({ id: `s${e.seq}.${i}`, anchor: p.anchor, text: p.text, images: p.images })
+    if (p.kind === 'artifact' && here({ ...p.anchor, artifact: idFrom(machineOf(sid), p.anchor.artifact) }) && (v != null || p.anchor.at === mtime)) sent.push({ id: `s${e.seq}.${i}`, anchor: p.anchor, text: p.text, images: p.images })
   })
   const sentCards = sent.filter((n) => !isReaction(n.text) || n.images?.length)
   const layer = useRef<HTMLDivElement>(null)

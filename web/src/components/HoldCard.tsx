@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { LocalApp } from '../../../shared/apps.ts'
 import type { E2eAsk, Mail, OutMail, SessionMeta, StartAsk } from '../../../shared/types.ts'
-import { api, select, workspaces, wsOf, here, useStore, idFrom, machineOf, labelOf } from '../store.ts'
+import { api, globalId, select, workspaces, wsOf, here, useStore, idFrom, machineOf, labelOf } from '../store.ts'
 import { shortPath } from './DirPicker.tsx'
 import { kTokens, renderMd } from '../util.ts'
 import { cacheOf, moneyLong } from '../cache.ts'
@@ -190,7 +190,7 @@ export function EncryptionAsk({ sid, a }: { sid: string; a: E2eAsk }) {
   const [busy, setBusy] = useState(false)
   const machine = machineOf(sid), e = machines[machine]?.e2e
   const answer = async (yes: boolean) => { setBusy(true); try { await api(`/api/sessions/${sid}/encryption/${a.id}`, 'POST', { yes, note }) } catch { /* shown */ } finally { setBusy(false) } }
-  const title = a.artifact && (artifacts.find((x) => x.name === a.artifact)?.title ?? a.artifact)
+  const title = a.artifact && (artifacts.find((x) => x.name === globalId(machine, a.artifact!))?.title ?? a.artifact)
   const what = a.what === 'enable' ? 'Turn on end-to-end encryption' : `Mark ${a.what === 'session' ? 'this session' : `“${title}”`} “encrypted only”`
   return (
     <div className={`ask-card hold-card${a.answer ? ` answered ${a.answer === 'yes' ? 'sent' : 'dropped'}` : ''}`} data-pid="encryption-ask">

@@ -20,7 +20,7 @@ import { useEscape } from '../escape.ts'
 import type { Event, HistoryItem, SessionMeta, Task } from '../../../shared/types.ts'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import { machineList } from '../store.ts'
-import { api, artifactsBase, changed, currentMachine, currentWorkspace, globalId, hasRemotes, workspaces, wsOf, here, labelOf, LOCAL, localId, machineOf, machineShown, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
+import { api, fromArtifacts, changed, currentMachine, currentWorkspace, globalId, hasRemotes, workspaces, wsOf, here, labelOf, LOCAL, localId, machineOf, machineShown, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
 import { newTab, sessionUrl } from '../url.ts'
 import { SessionPreview, centerIn, markHits } from './SessionPreview.tsx'
 import { RemoteToggle } from './Sidebar.tsx'
@@ -144,8 +144,7 @@ export function Palette() {
     const stop = onCircle(show)
     // The same circle in an artifact's frame, which the artifact server's script tells of.
     const fromFrame = (e: MessageEvent) => {
-      const base = artifactsBase(state.artifactsPort)
-      if (e.data?.codinger === 'palette' && base && e.origin === new URL(base).origin) setOpen(true)
+      if (e.data?.codinger === 'palette' && fromArtifacts(e.origin)) setOpen(true)
     }
     window.addEventListener('message', fromFrame)
     return () => { document.removeEventListener('keydown', key); window.removeEventListener('codinger:palette', show); window.removeEventListener('message', fromFrame); stop() }
@@ -250,10 +249,10 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       sessions.push(...workers.filter((s) => (!hideArchived || !s.archived) && !shown.has(s.id) && tx.has(s.id)).sort((a, b) => b.lastActivity - a.lastActivity)
         .map((s) => ({ x: s, why: `${tx.get(s.id)!.count > 1 ? `In ${tx.get(s.id)!.count} messages` : 'In a message'}: ${tx.get(s.id)!.snippet}` })))
     }
-    const artifacts = ranked([...st.artifacts].sort((a, b) => b.mtime - a.mtime), query, best, (a) => {
-      const made = new Set([...(a.created ? [a.created] : []), ...a.edits].map((e) => here(e.sid)))
+    const artifacts = ranked(st.artifacts.filter((a) => machineShown(machineOf(a.name))).sort((a, b) => b.mtime - a.mtime), query, best, (a) => {
+      const made = new Set([...(a.created ? [a.created] : []), ...a.edits].map((e) => e.sid))
       return [
-        ['', a.title], ['', a.description], ['Folder', a.name], ['Made in', titles(made)],
+        ['', a.title], ['', a.description], ['Folder', localId(a.name)], ['Made in', titles(made)], ['Machine', machineOf(a.name) ? labelOf(machineOf(a.name)) : undefined],
         ['Made in', [...made].map((id) => byId.get(id)?.cwd).filter(Boolean).join(', ')], ['Published', a.published?.url],
       ]
     })
@@ -639,7 +638,7 @@ const PalRow = memo(function PalRow({ r, i, on, marked, query, home: homeDir, se
       <a {...props} href={windowUrl(r.a.name)} draggable={false}>
         <span className="pal-icon"><ArtifactIcon size={15} /></span>
         <span className="pal-main"><span className="pal-title">{r.a.title || r.a.name}</span>{sub(r, r.a.description)}</span>
-        <span className="pal-meta">{timeAgo(r.a.mtime)}</span>
+        <span className="pal-meta">{machineOf(r.a.name) && <span className="pal-tag">{labelOf(machineOf(r.a.name))}</span>}{timeAgo(r.a.mtime)}</span>
       </a>
     )
     case 'tasks': return (

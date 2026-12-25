@@ -7,7 +7,7 @@ import { LockedNote } from './Encryption.tsx'
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
-import { LOCAL, api, appSession, appSrc, artifactIn, artifactSrc, artifactsBase, changed, currentWorkspace, here, hubLabel, lockOf, machineList, machineOf, select, setPanelKeep, showArchive, state, useStore, workspaces } from '../store.ts'
+import { LOCAL, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, globalId, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
 import { LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
@@ -41,11 +41,12 @@ export const NarrowIcon = ({ size }: { size?: number }) => <Svg size={size}><pat
 export const SHOW_ARTIFACT = 'mcp__codinger__show_artifact'
 const SANDBOX = 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads allow-modals'
 
-function srcOf(target: Exclude<PreviewTarget, { app: string }>, a: Artifact | undefined, port: number, at: number): string | null {
+function srcOf(target: Exclude<PreviewTarget, { app: string }>, a: Artifact | undefined, at: number): string | null {
   if ('url' in target) return target.url
   const v = target.v != null && target.v !== a?.latest ? `@${target.v}` : ''
   // The page tells the bridge which window holds it; t: a change to its files (or a show) loads it again.
-  return artifactSrc(`/${encodeURIComponent(target.artifact)}${v}/?app=${encodeURIComponent(location.origin)}&t=${v ? 0 : a?.mtime ?? 0}-${at}`, port)
+  const name = a?.name ?? target.artifact
+  return artifactSrc(`/${encodeURIComponent(localId(name))}${v}/?app=${encodeURIComponent(location.origin)}&t=${v ? 0 : a?.mtime ?? 0}-${at}`, machineOf(name))
 }
 
 // A Codinger page with only the artifact, and its chat (ArtifactWindow): what "Open in a new tab" opens.
@@ -95,11 +96,16 @@ export const showApp = (sid: string, id: string) => { showIn(sid, { app: id }); 
 export function ArtifactFrame({ target, at = 0, hidden, inline, frameRef }: { target: PreviewTarget; at?: number; hidden?: boolean; inline?: boolean; frameRef?: React.Ref<HTMLIFrameElement> }) {
   const st = useStore()
   if ('app' in target) return hidden ? null : <AppFrame id={target.app} at={at} />
-  const a = 'artifact' in target ? st.artifacts.find((x) => x.name === target.artifact) : undefined
-  if ('artifact' in target && !st.artifactsPort) return null
-  if ('artifact' in target && !a) return <div className="artifact-missing muted">There is no artifact “{target.artifact}” now.</div>
-  if (a?.locked) return hidden ? null : <LockedNote what="artifact" title={a.title} machine={machineList()[0]?.name ?? LOCAL} />
-  const src = srcOf(target, a, st.artifactsPort, at)
+  const a = 'artifact' in target ? artifactNamed(target.artifact) : undefined
+  if ('artifact' in target && !a) {
+    const m = machineOf(target.artifact), from = m ? st.machines[m] : machineList()[0]
+    if (m && !from?.connected) return hidden ? null : <div className="artifact-missing muted">{labelOf(m)} is not connected.</div>
+    if (!from?.artifactsPort) return null
+    return <div className="artifact-missing muted">There is no artifact “{localId(target.artifact)}” now.</div>
+  }
+  if (a?.locked) return hidden ? null : <LockedNote what="artifact" title={a.title} machine={machineOf(a.name)} />
+  const src = srcOf(target, a, at)
+  if (!src && !st.web) return hidden ? null : <div className="artifact-missing muted">Loading…</div>
   if (!src) return hidden ? null : <div className="artifact-missing muted">{hubLabel().startsWith('web.') ? `Artifacts show through ${hubLabel()} only. Open this page there.` : 'Artifacts show only at the address of the hub that starts with “web.”. Open this page there.'}</div>
   return <iframe ref={frameRef} className={hidden ? 'artifact-check' : inline ? 'media-frame' : 'artifact-frame'} aria-label={a?.title ?? 'Preview'} sandbox={SANDBOX} src={src} aria-hidden={hidden} tabIndex={hidden ? -1 : undefined} />
 }
@@ -107,11 +113,13 @@ export function ArtifactFrame({ target, at = 0, hidden, inline, frameRef }: { ta
 // ![caption](artifact:<name>@<n>) in a message: a card, not the page itself (a page in a
 // message was too narrow to use). A click opens that version in the preview pane; its other
 // button opens it in a new window.
-export function ArtifactCard({ sid, name, v, caption }: { sid: string; name: string; v?: number; caption: string }) {
+// said: the artifact's name as the session's agent wrote it.
+export function ArtifactCard({ sid, name: said, v, caption }: { sid: string; name: string; v?: number; caption: string }) {
   const st = useStore()
+  const name = idFrom(machineOf(sid), said)
   const a = st.artifacts.find((x) => x.name === name)
   const tab = a && !st.share && windowUrl(name, v)
-  const title = caption.trim() || a?.title || name
+  const title = caption.trim() || a?.title || said
   // A published transcript has no preview pane.
   const pane = !st.share && !!a
   const host = hosts.has(sid)
@@ -122,7 +130,7 @@ export function ArtifactCard({ sid, name, v, caption }: { sid: string; name: str
         <span className="artifact-card-text">
           <span className="artifact-card-title">{title}</span>
           <span className="artifact-card-sub">
-            {!a ? `There is no artifact “${name}” now.` : <>{caption.trim() && a.title !== title ? `${a.title} · ` : ''}{v != null ? `version ${v}${v === a.latest ? ' (latest)' : ''}` : 'latest version'}</>}
+            {!a ? `There is no artifact “${said}” now.` : <>{caption.trim() && a.title !== title ? `${a.title} · ` : ''}{v != null ? `version ${v}${v === a.latest ? ' (latest)' : ''}` : 'latest version'}</>}
           </span>
         </span>
         {pane && <span className="artifact-card-act">{host ? 'Show it' : 'Open in the pane'}</span>}
@@ -168,7 +176,7 @@ export function ArtifactCheck() {
 export function ArtifactLine({ sid, b, result }: { sid: string; b: Extract<Block, { type: 'tool_use' }>; result?: Extract<Event, { t: 'tool_result' }> }) {
   const st = useStore()
   const url = typeof b.input?.url === 'string' ? b.input.url : null
-  const name = String(b.input?.name ?? '')
+  const said = String(b.input?.name ?? ''), name = idFrom(machineOf(sid), said)
   const a = st.artifacts.find((x) => x.name === name)
   const t = a?.edits.find((e) => e.tool === b.id)
   const first = a?.edits.find((e) => e.show) === t && !!t
@@ -181,7 +189,7 @@ export function ArtifactLine({ sid, b, result }: { sid: string; b: Extract<Block
         <span className="tool-icon"><ArtifactIcon size={13} /></span>
         <span className="tool-name">{url ? 'Preview' : first ? 'New artifact' : 'Artifact'}</span>
         <span className="tool-sum">
-          {url ?? a?.title ?? name}
+          {url ?? a?.title ?? said}
           {t?.v != null && <span className="muted"> · version {t.v}{t.v === a?.latest ? ' (latest)' : ''}</span>}
           {failed && <span> · {result!.text.split('\n')[0]}</span>}
         </span>
@@ -197,6 +205,9 @@ export function ArtifactLine({ sid, b, result }: { sid: string; b: Extract<Block
 // its menu says why and has Unlock. Locking a published artifact asks whether to delete it from Prolifica.
 export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   const st = useStore()
+  const machine = machineOf(a.name), prolifica = st.machines[machine]?.prolifica
+  // The approval comes back to an address on the artifact's own machine, which only a browser there reaches.
+  const here = st.web || !machine
   const [open, setOpen] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [vis, setVis] = useState<Visibility>(a.published?.visibility ?? 'public')
@@ -210,7 +221,7 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   const [said, setSaid] = useState<{ text: string; err?: boolean } | null>(null)
   const locked = !!a.protected
   // Back from approving: go on to publishing.
-  useEffect(() => { if (waiting && st.prolifica) { setWaiting(false); setOpen(true) } }, [waiting, !!st.prolifica])
+  useEffect(() => { if (waiting && prolifica) { setWaiting(false); setOpen(true) } }, [waiting, !!prolifica])
   const p = a.published
   const local = v ?? a.latest
   // Already there: an old version that went up before, or the artifact unchanged since the last publish.
@@ -223,7 +234,7 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   }
   const connect = async () => {
     setOpen(false)
-    const { url } = await api<{ url: string }>('/api/prolifica/connect')
+    const { url } = await api<{ url: string }>('/api/prolifica/connect', 'POST', undefined, machine)
     setWaiting(true)
     window.open(url, '_blank')
   }
@@ -300,18 +311,18 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
           </div>
         </div>
       )}
-      {open && !locked && !ask && !st.prolifica && (
+      {open && !locked && !ask && !prolifica && (
         <div className="publish-pop">
-          <div className="small">Connect Codinger to Prolifica first: one approval in the browser.</div>
+          <div className="small">{here ? 'Connect Codinger to Prolifica first: one approval in the browser.' : `Connect Codinger on ${labelOf(machine)} to Prolifica first, in a browser on that machine.`}</div>
           {saidLine}
           <div className="publish-foot">
             <button className="link publish-protect" disabled={busy} onClick={() => void protect(true)} data-tip="Lock it, so that it cannot be published"><ShieldIcon size={12} />Protect</button>
             <button className="link" onClick={() => setOpen(false)}>Cancel</button>
-            <button className="primary" onClick={() => void connect()}>Connect</button>
+            {here && <button className="primary" onClick={() => void connect()}>Connect</button>}
           </div>
         </div>
       )}
-      {open && !locked && !ask && st.prolifica && (
+      {open && !locked && !ask && prolifica && (
         <div className="publish-pop">
           {where}
           <div className="small">{upAs != null
@@ -331,7 +342,7 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
           {saidLine}
           <div className="publish-foot">
             <button className="link publish-protect" disabled={busy} onClick={() => p ? setAsk('purge') : void protect(true)} data-tip="Lock it, so that it cannot be published"><ShieldIcon size={12} />Protect</button>
-            <span className="muted small">{st.prolifica?.handle ? `As @${st.prolifica.handle}` : ''}</span>
+            <span className="muted small">{prolifica.handle ? `As @${prolifica.handle}` : ''}</span>
             <button className="link" onClick={() => setOpen(false)}>Cancel</button>
             <button className="primary" disabled={busy || (onlyVis && vis === p!.visibility)} onClick={() => void go()}>{busy ? 'Publishing…' : onlyVis ? `Make it ${vis}` : p && replace ? `Replace v${p.version}` : p ? `Publish v${p.version + 1}` : a.isle && replace ? 'Replace latest' : a.isle ? 'Publish next version' : 'Publish'}</button>
           </div>
@@ -355,7 +366,7 @@ async function askAbout(a: Artifact, error: string) {
   if (!id) {
     const cwd = madeIn(a, state.sessions) || dir
     if (!cwd) return
-    id = here((await api<SessionMeta>('/api/sessions', 'POST', { cwd, title: a.title, workspace: currentWorkspace().id })).id)
+    id = globalId(machineOf(a.name), (await api<SessionMeta>('/api/sessions', 'POST', { cwd, title: a.title, workspace: currentWorkspace().id }, machineOf(a.name))).id)
   }
   await api(`/api/sessions/${id}/send`, 'POST', { parts: [{ kind: 'text', text: `Codinger could not publish the artifact “${a.title}” (\`${dir}\`) to Prolifica:\n\n> ${error.replace(/\n/g, '\n> ')}\n\nFind the cause and fix it if you can. I will publish it again after that.`, images: [] }] })
   void api(`/api/artifacts/${encodeURIComponent(a.name)}/publishing`, 'DELETE')
@@ -530,7 +541,7 @@ function ArtifactTitle({ a, editing, setEditing }: { a: Artifact; editing: boole
 
 // "Encrypted only" (server/e2etool.ts), for a page that may see the encryption settings.
 function ArtifactLock({ a }: { a: Artifact }) {
-  const st = useStore(), e = (st.machines[LOCAL] ?? machineList()[0])?.e2e
+  const st = useStore(), e = st.machines[machineOf(a.name)]?.e2e
   if (!e || (e.level === 'off' && !a.encryptedOnly)) return null
   const label = a.encryptedOnly ? 'Encrypted only: through the hub, only paired browsers see it. Click to remove this mark' : 'Mark it “encrypted only”: through the hub, only paired browsers then see it'
   return <button className={`icon-btn${a.encryptedOnly ? ' only-mark' : ''}`} data-pid="artifact-lock" aria-pressed={!!a.encryptedOnly} aria-label="Encrypted only" data-tip={label} onClick={(x) => { x.stopPropagation(); void api(`/api/artifacts/${encodeURIComponent(a.name)}/encrypted`, 'POST', { on: !a.encryptedOnly }) }}>{a.encryptedOnly ? <LockedIcon size={14} /> : <UnlockedIcon size={14} />}</button>
@@ -546,13 +557,13 @@ export function ArtifactStar({ a, tip = true }: { a: Artifact; tip?: boolean }) 
 // an artifact it worked on. openChat: shows the conversation, when the panel takes its place.
 export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void }) {
   const st = useStore()
-  const mine = st.artifacts.filter((a) => a.edits.some((e) => here(e.sid) === sid))
+  const mine = st.artifacts.filter((a) => a.edits.some((e) => e.sid === sid))
   const shown = st.preview[sid]
   const target: PreviewTarget | null = shown?.target ?? (mine[0] ? { artifact: mine[0].name } : null)
-  const a = target && 'artifact' in target ? st.artifacts.find((x) => x.name === target.artifact) : undefined
+  const a = target && 'artifact' in target ? artifactNamed(target.artifact, machineOf(sid)) : undefined
   const v = target && 'artifact' in target ? target.v : undefined
   const key = target ? ('url' in target ? target.url : 'app' in target ? `app:${target.app}` : `${target.artifact}@${v ?? ''}`) : ''
-  const tab = target && ('url' in target ? target.url : 'app' in target ? appUrl(target.app) : windowUrl(target.artifact, target.v))
+  const tab = target && ('url' in target ? target.url : 'app' in target ? appUrl(target.app) : windowUrl(a?.name ?? target.artifact, target.v))
   const frame = useRef<HTMLIFrameElement>(null)
   // Comment mode: a click in the page starts a comment (ArtifactNotes.tsx).
   const [commenting, setCommenting] = useState(false)
@@ -587,7 +598,7 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
       {target
         ? <div className="artifact-body">
           <div className="artifact-stage">
-            <ArtifactFrame key={key} target={target} at={shown?.at ?? 0} frameRef={frame} />
+            <ArtifactFrame key={key} target={a ? { artifact: a.name, v } : target} at={shown?.at ?? 0} frameRef={frame} />
             {/* Comments on what the page shows (ArtifactNotes.tsx). */}
             {a && <ArtifactNotes key={`notes:${key}`} sid={sid} artifact={a.name} v={v != null && v !== a.latest ? v : undefined} mtime={a.mtime} latest={a.latest} frame={frame} mode={commenting} setMode={setCommenting} />}
           </div>
@@ -598,7 +609,7 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
 }
 
 // Whether a session has anything for its preview pane.
-export const hasPreview = (sid: string) => !!state.preview[sid] || state.artifacts.some((a) => a.edits.some((e) => here(e.sid) === sid))
+export const hasPreview = (sid: string) => !!state.preview[sid] || state.artifacts.some((a) => a.edits.some((e) => e.sid === sid))
 
 // Show an artifact on the Artifacts page from elsewhere (the command palette): on a phone, the
 // artifact itself, not the list.
@@ -619,7 +630,9 @@ export function ArtifactsView() {
   const v = st.artifactV
   const setV = (n?: number) => { state.artifactV = n; changed() }
   // Only the artifacts of the workspace on view.
-  const inWs = st.artifacts.filter((x) => artifactIn(x))
+  const inWs = artifactsShown(), more = artifactsHidden()
+  // Each row names its machine when there are artifacts of two or more (this page's own needs no name).
+  const many = new Set(inWs.map((x) => machineOf(x.name))).size > 1
   // In archive mode (the sidebar's archive button), only the archived ones, and only those that match
   // the sidebar's filter: by their title, or by the folders of the sessions that made them (an
   // artifact's own folder is in the artifacts folder, which no session has).
@@ -637,22 +650,25 @@ export function ArtifactsView() {
   const starOnly = onlyStars && !st.showArchived
   const list = starOnly ? shown.filter((x) => x.starred) : byStar(shown)
   // An archived artifact still shows when you open it (a link, a card); with none picked, the list's first.
-  const a = inWs.find((x) => x.name === st.artifact) ?? list[0]
+  const picks = artifactNamed(st.artifact)
+  const a = (picks && artifactIn(picks) ? picks : undefined) ?? list[0]
   // On a phone the list and the artifact take turns: a tap shows the artifact, Back the list.
   // There the version and Publish wait behind a menu button.
   const [picked, setPicked] = useState(false)
   useEffect(() => { if (pickNext) { pickNext = false; setPicked(true) } })
-  const [more, setMore] = useState(false)
+  const [tools, setTools] = useState(false)
   // Comment mode, from the Comment button in the head: it opens the chat, whose session gets the comments.
   const [commenting, setCommenting] = useState(false)
   const comment = () => { if (!commenting) setChatOpen(true); setCommenting(!commenting) }
-  const choose = (name: string) => { state.artifact = name; state.artifactV = undefined; setPicked(true); setMore(false); changed() }
+  const choose = (name: string) => { state.artifact = name; state.artifactV = undefined; setPicked(true); setTools(false); changed() }
   // As the preview pane has: a new tab, and the full width (no list). Not kept: each time you
   // come to the Artifacts page, the list shows.
   const [full, setFull] = useState(false)
   // The description and the folder: under the head, after a click on the info button.
   const [info, setInfo] = useState(false)
   const tab = a && windowUrl(a.name, v)
+  // The machine whose Prolifica account the list names: this page's own, or on the web the first one.
+  const own = machineList()[0]
   // The list's width: drag its border.
   const [listW, setListW] = useWidth('artifactsList', 300)
   // The title in the head is a field (a click on it, or Rename in the menu of a row).
@@ -670,10 +686,10 @@ export function ArtifactsView() {
           {/* Hides the list (the strip in its place shows it again). On a phone the list is the whole page: back to the session. */}
           <button className="icon-btn" aria-label="Hide the list" onClick={() => { if (matchMedia('(max-width: 720px)').matches) { state.page = null; changed() } else setFull(true) }}><HideLeftIcon size={15} /></button>
         </div>
-        {st.prolifica && (
+        {own?.prolifica && (
           <div className="artifacts-conn muted small">
-            Prolifica: {st.prolifica.handle ? `@${st.prolifica.handle}` : 'connected'}
-            <button className="link" onClick={() => void api('/api/prolifica', 'DELETE')}>Disconnect</button>
+            Prolifica: {own.prolifica.handle ? `@${own.prolifica.handle}` : 'connected'}
+            <button className="link" onClick={() => void api('/api/prolifica', 'DELETE', undefined, own!.name)}>Disconnect</button>
           </div>
         )}
         {/* Archived is archive mode, the same state as the sidebar's archive button: a click on one changes both. */}
@@ -686,6 +702,9 @@ export function ArtifactsView() {
           ? q && pool.length ? `No archived artifact matches “${st.archiveQuery.trim()}”.` : 'No archived artifacts in this workspace.'
           : starOnly && shown.length ? 'No starred artifacts in this workspace. A click on the star of an artifact puts it here.'
           : <>{st.artifacts.length ? 'No artifacts in this workspace yet.' : 'No artifacts yet.'} Ask an agent to make one, for example a chart of some data.</>}</div>}
+        {more > 0 && !st.showArchived && (
+          <div className="artifacts-conn muted small">{more} more on your other machines <button className="link" onClick={() => setRemoteOn(true)}>Show</button></div>
+        )}
         {list.map((x) => {
           const sids = new Set(x.edits.map((e) => e.sid))
           const Vis = x.published && VIS_ICON[x.published.visibility]
@@ -695,7 +714,7 @@ export function ArtifactsView() {
                 <span className="artifact-title">{x.title}{x.latest != null && <span className="artifact-vpill">v{x.latest}</span>}{x.protected && <span className="artifact-protected" aria-label="Protected"><ShieldIcon size={12} /></span>}</span>
                 {/* Not published is the usual case, so it says nothing; published: who can see it, and its version on Prolifica. */}
                 <span className="muted small artifact-row-sub">
-                  {timeAgo(x.mtime)}{sids.size > 0 && ` · ${sids.size} ${sids.size === 1 ? 'session' : 'sessions'}`}
+                  {many && machineOf(x.name) && `${labelOf(machineOf(x.name))} · `}{timeAgo(x.mtime)}{sids.size > 0 && ` · ${sids.size} ${sids.size === 1 ? 'session' : 'sessions'}`}
                   {Vis && <> · <span className="artifact-row-pub" aria-label={`Published, ${x.published!.visibility}, version ${x.published!.version}`}><Vis size={11} />v{x.published!.version}</span></>}
                   {x.cost && ` · ${costLabel(x.cost)}`}
                 </span>
@@ -714,7 +733,7 @@ export function ArtifactsView() {
       {full ? <Reveal side="left" label="Show the list" pid="artifacts-list-reveal" onClick={() => setFull(false)} />
         : <Splitter width={listW} setWidth={setListW} min={200} max={640} initial={300} tip="Drag to resize · click to hide" onClick={() => setFull(true)} />}
       {a && (
-        <div className={`artifact-detail${more ? ' more-open' : ''}`}>
+        <div className={`artifact-detail${tools ? ' more-open' : ''}`}>
           <div className="artifact-detail-head">
             <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
             <div className="grow">
@@ -724,7 +743,7 @@ export function ArtifactsView() {
               </h2>
             </div>
             {!st.share && <button className={`icon-btn artifact-comment${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={comment}><CommentIcon size={16} /></button>}
-            <button className="icon-btn artifact-more" aria-label="Version and publishing" aria-expanded={more} onClick={() => setMore(!more)}><MoreIcon size={18} /></button>
+            <button className="icon-btn artifact-more" aria-label="Version and publishing" aria-expanded={tools} onClick={() => setTools(!tools)}><MoreIcon size={18} /></button>
             <h2 className="artifact-more-title">{a.title}</h2>
             {a.description && <p className="muted artifact-more-desc">{a.description}</p>}
             <span className="artifact-detail-actions">
@@ -754,16 +773,16 @@ export function ArtifactsView() {
 // The version menu is in the head of its chat; the address keeps the version that shows.
 export function ArtifactWindow({ name, v: first }: { name: string; v?: number }) {
   const st = useStore()
-  const a = st.artifacts.find((x) => x.name === name)
+  const a = artifactNamed(name)
   const [v, setVersion] = useState(first)
-  const setV = (n?: number) => { setVersion(n); history.replaceState(history.state, '', windowUrl(name, n)) }
+  const setV = (n?: number) => { setVersion(n); history.replaceState(history.state, '', windowUrl(a?.name ?? name, n)) }
   // Opened on the latest version, the window follows the latest: a new version shows when it comes.
   useEffect(() => { if (a && v != null && v === a.latest) setV(undefined) }, [!!a])
-  useEffect(() => { document.title = a ? (v != null && v !== a.latest ? `${a.title} · v${v}` : a.title) : name }, [a?.title, v])
+  useEffect(() => { document.title = a ? (v != null && v !== a.latest ? `${a.title} · v${v}` : a.title) : localId(name) }, [a?.title, v])
   return (
     <div className="artifact-window">
       {a && v != null && <VersionBar a={a} v={v} onLatest={() => setV(undefined)} />}
-      <ChatBody a={a} name={name} v={v} onV={setV} versions={a && <VersionPicker a={a} v={v} onPick={setV} />}
+      <ChatBody a={a} name={a?.name ?? name} v={v} onV={setV} versions={a && <VersionPicker a={a} v={v} onPick={setV} />}
         onOpen={(n, ver) => location.assign(windowUrl(n, ver))} />
     </div>
   )
@@ -810,7 +829,7 @@ function ChatBody({ a, name, v, comment, onV, versions, onOpen }: { a?: Artifact
     last.current = a?.latest
     if (!a || !onV || !m || v == null || was == null || a.latest == null || a.latest <= was) return
     const by = [...a.edits].reverse().find((e) => e.v === a.latest)
-    if (by && here(by.sid) === m.id) onV(undefined)
+    if (by && by.sid === m.id) onV(undefined)
   }, [a?.latest])
   return (
     // Where the chat covers the page (a phone), comment mode hides the chat, and the chat button
