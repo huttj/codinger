@@ -271,8 +271,26 @@ function ChildrenButton({ m }: { m: SessionMeta }) {
     document.addEventListener('mousedown', down)
     return () => document.removeEventListener('mousedown', down)
   }, [pinned])
-  if (!kids.length) return null
   const open = hover || pinned
+  // The list ends at the button's right edge. In the narrow head the button is near the left edge of
+  // the window: the list then moves right until all of it is in the window.
+  const list = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = list.current
+    if (!el) return
+    const place = () => {
+      el.style.right = ''
+      const left = Math.max(0, el.closest('.session-main')?.getBoundingClientRect().left ?? 0) + 8
+      const over = left - el.getBoundingClientRect().left
+      if (over > 0) el.style.right = `${-over}px`
+    }
+    place()
+    const ro = new ResizeObserver(place)
+    ro.observe(el)
+    addEventListener('resize', place)
+    return () => { ro.disconnect(); removeEventListener('resize', place) }
+  }, [open])
+  if (!kids.length) return null
   const go = (id: string) => { setPinned(false); setHover(false); select(id) }
   return (
     <div className="menu-wrap" ref={box} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
@@ -280,7 +298,7 @@ function ChildrenButton({ m }: { m: SessionMeta }) {
         <ChildrenIcon size={15} />{kids.length}
       </button>
       {open && (
-        <div className="menu children-pop">
+        <div className="menu children-pop" ref={list}>
           {kids.map((k) => (
             <a key={k.id} className={`child-row${k.archived ? ' archived' : ''}`} href={sessionUrl(k.id, k)} draggable={false}
               onClick={(e) => { if (newTab(e)) return; e.preventDefault(); go(k.id) }}>

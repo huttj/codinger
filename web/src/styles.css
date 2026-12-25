@@ -1579,14 +1579,17 @@ label > input[type="checkbox"] { flex: none; margin: 0; }
 .ns-pair .agent-via { width: 0; min-width: 100%; }
 @media (max-width: 720px) { .ns-pair { grid-template-columns: minmax(0, 1fr); } }
 /* Cancel and Create stay at the bottom of the window while the dialog scrolls; the shadow shows
-   that more of the dialog is below. The negative top margin keeps the gap above them as it was. */
-.ns-actions { position: sticky; bottom: 0; z-index: 2; background: var(--bg); margin: -10px -20px -18px; padding: 10px 20px 18px; border-radius: 0 0 12px 12px; }
+   that more of the dialog is below. The negative top margin keeps the gap above them as it was, less 2px for the focus line of the field.
+   A sticky element stops at the padding of its scroller, so bottom takes that padding off: else the
+   dialog shows in a strip under the buttons. */
+.modal-back.ns-back { --pad-end: 4vh; padding-bottom: var(--pad-end); }
+.ns-actions { position: sticky; bottom: calc(-1 * var(--pad-end)); z-index: 2; background: var(--bg); margin: -8px -20px -18px; padding: 8px 20px 18px; border-radius: 0 0 12px 12px; }
 .ns-actions[data-stuck] { border-radius: 0; box-shadow: 0 -10px 14px -10px rgba(0, 0, 0, .3); }
 /* On a phone the backdrop scrolls the New session dialog, as on a computer: the dialog has no height
    limit and no scroll of its own. NewSession.tsx sets the backdrop to the part of the screen above
-   the keyboard. */
+   the keyboard. Its shadow dims the rest of the page, which shows through the keyboard's edges. */
 @media (max-width: 720px) {
-  .modal-back.ns-back { padding: calc(12px + env(safe-area-inset-top)) 0 12px; }
+  .modal-back.ns-back { --pad-end: 12px; padding: calc(12px + env(safe-area-inset-top)) 0 var(--pad-end); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .35); }
   .modal.ns-modal { max-height: none; overflow: visible; flex: none; }
 }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -2018,7 +2021,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .head-actions button.autopilot-on { border-color: var(--accent); color: var(--accent); }
 /* The children list (SessionView.tsx): its ::before fills the gap under the button, so the
    pointer can go down to it and the hover holds. */
-.children-pop { min-width: 220px; max-width: 360px; }
+.children-pop { min-width: 220px; width: max-content; max-width: min(360px, calc(100vw - 16px)); }
 .head-actions button.pinned { background: rgba(127, 127, 127, .14); }
 .children-pop::before { content: ''; position: absolute; left: 0; right: 0; top: -6px; height: 6px; }
 .children-pop a.child-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 5px; color: inherit; text-decoration: none; font-size: calc(13px * var(--fs, 1)); }

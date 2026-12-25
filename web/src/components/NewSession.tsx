@@ -169,10 +169,27 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
     const back = form.current?.parentElement, vv = window.visualViewport
     if (!back || !vv || !matchMedia('(pointer: coarse)').matches) return
     const place = () => { back.style.top = `${vv.offsetTop}px`; back.style.height = `${vv.height}px`; back.style.bottom = 'auto' }
+    // The browser does not know that Cancel and Create cover the end of the backdrop, so it can leave
+    // the first message under them. It is the last field: scroll to the end to show all of it.
+    let frame = 0
+    const show = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => { if (first.current?.contains(document.activeElement)) back.scrollTop = back.scrollHeight })
+    }
+    const resize = () => { place(); show() }
     place()
-    vv.addEventListener('resize', place)
+    show()
+    vv.addEventListener('resize', resize)
     vv.addEventListener('scroll', place)
-    return () => { vv.removeEventListener('resize', place); vv.removeEventListener('scroll', place) }
+    back.addEventListener('focusin', show)
+    // The agents can load after the field has focus, and the dialog grows. Not after a press outside
+    // the field: Advanced settings must not scroll its own fields away.
+    let away = false
+    const press = (e: PointerEvent) => { away = !first.current?.contains(e.target as Node) }
+    back.addEventListener('pointerdown', press)
+    const ro = new ResizeObserver(() => { if (!away) show() })
+    ro.observe(form.current!)
+    return () => { ro.disconnect(); back.removeEventListener('pointerdown', press); cancelAnimationFrame(frame); vv.removeEventListener('resize', resize); vv.removeEventListener('scroll', place); back.removeEventListener('focusin', show) }
   }, [])
 
 
