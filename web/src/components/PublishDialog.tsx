@@ -22,7 +22,8 @@ export function PublishDialog({ m, onClose }: { m: SessionMeta; onClose(): void 
   const q = new URLSearchParams({ tools: opts.tools, thinking: opts.thinking ? '1' : '0', redact: opts.redact ? '1' : '0' })
   useEffect(() => {
     setInfo(null)
-    void api<SharePreview>(`/api/sessions/${m.id}/share?${q}`, 'GET').then(setInfo).catch(() => {})
+    void api<SharePreview>(`/api/sessions/${m.id}/share?${q}`, 'GET', undefined, undefined,
+      { what: 'The preview of what you publish', then: 'This dialog shows no preview.' }).then(setInfo).catch(() => {})
   }, [q.toString()])
   const machine = machineOf(m.id)
   // On the hub every machine is connected; on a machine, it must be.

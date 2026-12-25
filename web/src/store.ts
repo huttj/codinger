@@ -559,7 +559,8 @@ export function useStore(): State {
 
 // A call to a Codinger server: a session's own machine for /api/sessions/<id>/…,
 // else `machine`, else the current one.
-export async function api<T = any>(path: string, method = 'POST', body?: unknown, machine?: string): Promise<T> {
+// about: for a read that a click starts, what it loads and what a failure leaves.
+export async function api<T = any>(path: string, method = 'POST', body?: unknown, machine?: string, about?: { what: string; then?: string }): Promise<T> {
   // Until /_remote/whoami answers, this page does not know if it is web.codinger.app, where a
   // call to its own server goes to the hub; the panels that load at once ask before that.
   if (whoami) await whoami
@@ -587,10 +588,14 @@ export async function api<T = any>(path: string, method = 'POST', body?: unknown
   // A page, not an answer: the request went to a server that does not have this route.
   if (r.ok && r.headers.get('content-type')?.startsWith('text/html')) showError(`${method} ${path}: the server sent a page, not an answer`)
   const j = await r.json().catch(() => ({}))
+  if (r.ok) return j
+  const msg = j.error ?? `${r.status} ${r.statusText}`
+  // A read that a click starts names what did not load, and what that leaves.
+  if (about) showError(`${about.what} did not load: ${msg}${about.then ? ` ${about.then}` : ''}`)
   // A machine that does not share something with this one refuses a read (403). The page reads in
-  // the background (costs, providers, panels), so that is no news to show: the caller gets the error.
-  if (r.status === 403 && (method === 'GET' || method === 'HEAD')) throw new Error(j.error ?? `${r.status} ${r.statusText}`)
-  if (!r.ok) showError(j.error ?? `${r.status} ${r.statusText}`)
+  // the background (costs, prices, attention), so that is no news to show: the caller gets the error.
+  if (r.status === 403 && (method === 'GET' || method === 'HEAD')) throw new Error(msg)
+  if (!about) showError(msg)
   return j
 }
 
@@ -882,7 +887,8 @@ export async function loadEvents(id: string, force = false) {
   if ((!force && state.events[id]) || loading.has(id)) return
   loading.add(id)
   try {
-    const ev = await api<Event[]>(`/api/sessions/${id}/events`, 'GET')
+    const ev = await api<Event[]>(`/api/sessions/${id}/events`, 'GET', undefined, undefined,
+      { what: 'The messages of this session', then: 'It shows none until you open it again.' })
     // Merge with anything the socket delivered while we were fetching.
     const live = (state.events[id] ?? []).filter((e) => e.seq > (ev.at(-1)?.seq ?? 0))
     state.events[id] = [...ev, ...live]
