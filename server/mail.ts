@@ -94,6 +94,10 @@ function isAncestor(id: string, m: SessionMeta): boolean {
   return false
 }
 
+// May `id` read that session without the user's OK? The same reach as a message: any session of its
+// workspace, its parent, and its descendants (read_session; on disk: server/readguard.ts).
+export const readsFreely = (id: string, target: SessionMeta) => { const me = metaOf(id); return id === target.id || (!!me && (!apart(me, target) || isAncestor(id, target))) }
+
 // A session id as a tool got it: with or without the @ the header shows (@7ef1aff9).
 // An id with this machine's name in front ("<machine>~<id>") is a session here too.
 export const sessionKey = (id: unknown) => ownId(String(id ?? '').trim().replace(/^@/, ''))

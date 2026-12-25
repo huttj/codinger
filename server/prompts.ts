@@ -347,6 +347,8 @@ machine, or a link from the user). send_message and reply take it. When that mac
 this one write there, your message waits for the user's OK in your session first. A session you
 wrote to can always answer you. read_session takes it too, when that machine shares the session's
 workspace with this one.
+The transcripts are files on this machine too. When read_session waits for the user's OK, do not read
+the session from disk either (Codinger refuses it): wait for the answer.
 `
 
 // The prompt for a session on another agent CLI: the same, without what only Claude Code has

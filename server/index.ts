@@ -21,6 +21,7 @@ import { findHistory, importTranscript, lastCache, listDirs, listHistory } from 
 import { boardOf, boardTool, initBoards, recordReplies, syncAuto, unhandledNote } from './board.ts'
 import { BOARD_GUIDE, LOOK_NOTE, SESSIONS_GUIDE, WORKER_PROMPT, boardPrompt, forAgent, lookPrompt, sessionsPrompt, workerNotesPrompt } from './prompts.ts'
 import { guide } from './guides.ts'
+import { deny, GUARDED_TOOLS, guardCommand, readRefusal } from './readguard.ts'
 import { artifactsGuide } from './artifacts.ts'
 import { claudeMdImportsAgents } from './agentsmd.ts'
 import { LOOK_OPTIONS, LOOK_SLOTS, cleanLook, describeLook } from '../shared/looks.ts'
@@ -51,7 +52,7 @@ import { backfillCompactSpend } from './hiddenspend.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { forgetIcon, setIcon } from './icons.ts'
 import { previewOf, searchTranscripts } from './search.ts'
-import { MAIL_TOOLS, decideStart, flushMail, mailTools, noteFrom, noteTo, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey, userEdit, userNow } from './mail.ts'
+import { MAIL_TOOLS, decideStart, flushMail, mailTools, noteFrom, noteTo, readsFreely, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey, userEdit, userNow } from './mail.ts'
 import { decideRemote, inboxList, mayWrite, startRemoteMail } from './remotemail.ts'
 import { fromBody } from './mailfiles.ts'
 import { AUTOPILOT_MODES, amount, nudge, startAutopilot, usedOf, verdict } from './autopilot.ts'
@@ -434,6 +435,8 @@ function launchFor(meta: SessionMeta): () => Launch {
     if (notes) notesDir(meta)
     return {
       args: [
+        // A read of session files on disk asks Codinger first (server/readguard.ts).
+        '--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: GUARDED_TOOLS, hooks: [{ type: 'command', command: guardCommand(`http://127.0.0.1:${PORT}/mcp/${MCP_TOKEN}/guard/${meta.id}`), timeout: 10 }] }] } }),
         '--mcp-config', JSON.stringify({ mcpServers: { codinger: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp/${MCP_TOKEN}/look/${meta.id}` } } }),
         // Started with your MCP servers off: only Codinger's, until one is turned on (server/mcpservers.ts).
         ...(meta.mcp ? ['--strict-mcp-config'] : []),
@@ -2207,6 +2210,12 @@ const server = http.createServer(async (req, res) => {
     // Through web.codinger.app: never the agents' MCP tools, and never on to your other machines with
     // this machine's token (a caller would then act as this machine there).
     if (req.headers['x-codinger-remote'] && (url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/'))) throw new HttpError(403, 'Not through web.codinger.app')
+    const guarded = req.method === 'POST' && url.pathname.startsWith(`/mcp/${MCP_TOKEN}/guard/`) && url.pathname.split('/').pop()
+    if (guarded) {
+      const closed = [...sessions.values()].filter((s) => s.meta.kind === 'worker' && !readsFreely(guarded, s.meta)).map((s) => ({ id: s.meta.id, csid: s.meta.claudeSessionId, title: s.meta.title }))
+      const why = readRefusal(await json(req), closed, DATA)
+      return send(res, 200, why ? deny(why) : {})
+    }
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
     if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), boardTool(look), e2eTool(look), appTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
     // The web UI asks this first; here it is a machine's own page.
