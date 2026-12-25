@@ -7,7 +7,7 @@ Two features for remote access:
 2. **Local apps.** A session can open one local port of its machine to you, for example
    `localhost:4620`. You approve it first.
 
-Nothing is built yet. Section 9 lists the decisions.
+Section 8 has the order of the work and the results. Section 9 lists the decisions.
 
 ## 1. What happens today
 
@@ -51,6 +51,10 @@ There are published test vectors for it. It needs no new package.
 
 - The browser makes its private key as "not extractable" and keeps it in IndexedDB. Page code can use
   the key but cannot read it.
+- Safari 26.6 loses an X25519 key that it saves in IndexedDB: the save gives no error, and the read gives
+  nothing. So there the browser saves the key encrypted, with an AES key that is not extractable. This is
+  a little weaker: page code that somebody changed could copy the private key. In Chrome it could only
+  use the key while the page is open. If you remove the browser from the list, a copied key stops.
 - The machine keeps its key in `~/.codinger/`, in a file that only your user can read.
 
 **One tunnel.** The browser opens one WebSocket to each machine through the hub. All requests, answers
@@ -285,6 +289,32 @@ encryption is on. I will not open the production data. If you open it, mark the 
 - **A push to `main` deploys your hub, and your machines then update themselves.** So all work stays on
   the branch `hub-e2e` until you say yes. After that update, the setting is off on each machine.
 
+### Results
+
+**Step 1 (2026-12-24): the design works in Chrome 159 and Safari 26.6 on a Mac.** Through a service worker with an
+encrypted connection, these work in both: images, video (also when you move to another time), a PDF frame, live
+data, a 30 MB file, the page of an agent, and an app in a frame with its own web address.
+
+- A sandboxed frame without `allow-same-origin` does not reach the service worker, as expected. The page must load it first.
+- After a hard reload, the page gets its service worker back without a second reload (Chrome only; not tested in Safari).
+- Not tested yet: an iPhone, Firefox, a download through the service worker, and a service worker that Safari stopped.
+
+**Step 2 (2026-12-24): the protocol code is in `shared/noise.ts` and `shared/pairing.ts`.** It gives the published
+values for both handshakes, in Node, Chrome and Safari. `npm test` runs the tests.
+
+**Step 3 (2026-12-24): the encrypted connection, pairing and the setting work.** The test used the real hub code on this
+Mac, two test servers and Chrome. The hub recorded all that it passed on.
+
+- With encryption off, the hub's record holds a marker text from the settings. With encryption, it does not.
+- When the hub changes, repeats or drops a message, the connection closes and comes back encrypted.
+- An unpaired page cannot read or change the encryption settings, also when it claims to be encrypted.
+- One browser pairing reaches the second machine. A removal reaches it too.
+- An older Codinger works at "Enabled" with an open lock, and is refused at "Required for everything".
+- Not covered until step 4: images, videos, PDFs and other files that the browser loads itself, and artifacts. At
+  "Enabled" they still go in plain form, also in a paired browser. At "Required for everything" they do not show.
+- On a machine's own page, **Continue without encryption** lasts until its server stops or you click **Try again**.
+- Not tested: Safari with the whole page, because Safari refuses the hub's sign-in cookie on plain `http://localhost`.
+
 ## 9. Decisions
 
 Decided on 2026-12-24:
@@ -292,7 +322,6 @@ Decided on 2026-12-24:
 - The setting has two levels, "Enabled" and "Required for everything", so that you do not lose access to
   Codinger. Single pages can require encryption.
 - Local apps follow the setting. They do not always need a paired browser.
-
 - The design is good. Step 1 can start.
 
 ## Sources

@@ -37,6 +37,7 @@ import { iconOf } from './Workspaces.tsx'
 import { FileTypeIcon, openFile } from './FileBrowser.tsx'
 import { filesIn } from '../../../shared/files.ts'
 import { baseName, dirName, ltr } from './FileView.tsx'
+import { mfetch } from '../e2e.ts'
 
 type Tab = 'all' | 'sessions' | 'artifacts' | 'tasks' | 'files' | 'folders'
 const TABS: { id: Tab; label: string }[] = [
@@ -202,7 +203,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
   useEffect(() => {
     if (!sel || !query) { setFound(null); return }
     let gone = false
-    const t = setTimeout(() => void fetch(media(`/api/sessions/${localId(sel.id)}/find?q=${encodeURIComponent(query)}`, machineOf(sel.id)))
+    const t = setTimeout(() => void mfetch(media(`/api/sessions/${localId(sel.id)}/find?q=${encodeURIComponent(query)}`, machineOf(sel.id)))
       .then((r) => r.ok ? r.json() : []).then((r: string[]) => { if (!gone) setFound(r) }).catch(() => { if (!gone) setFound([]) }), 120)
     return () => { gone = true; clearTimeout(t) }
   }, [query, sel?.id])
@@ -213,7 +214,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
     if (query.length < 3 || !contents) { setTx(null); return }
     let gone = false
     const ms = Object.values(state.machines).filter((m) => m.connected && machineShown(m.name)).map((m) => m.name)
-    const t = setTimeout(() => void Promise.all(ms.map((m) => fetch(urlOf(`/api/search?q=${encodeURIComponent(query)}`, m))
+    const t = setTimeout(() => void Promise.all(ms.map((m) => mfetch(urlOf(`/api/search?q=${encodeURIComponent(query)}`, m))
       .then((r) => r.ok ? r.json() : []).then((l: Found[]) => l.map((f) => [globalId(m, f.id), f] as const)).catch(() => [])))
       .then((all) => { if (!gone) setTx(new Map(all.flat())) }), 200)
     return () => { gone = true; clearTimeout(t) }
@@ -225,7 +226,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
   useEffect(() => {
     const machine = currentMachine()
     let gone = false
-    void fetch(urlOf('/api/history', machine)).then((r) => r.ok ? r.json() : []).then((items: HistoryItem[]) => { if (!gone) setHistory({ items: items.filter((h) => !h.codingerId), machine }) }).catch(() => {})
+    void mfetch(urlOf('/api/history', machine)).then((r) => r.ok ? r.json() : []).then((items: HistoryItem[]) => { if (!gone) setHistory({ items: items.filter((h) => !h.codingerId), machine }) }).catch(() => {})
     return () => { gone = true }
   }, [])
 
@@ -780,7 +781,7 @@ function FilePreview({ sid, path, q }: { sid: string; path: string; q: string })
     let gone = false
     setGot(null)
     const MAX = 64 * 1024
-    void fetch(url, { headers: { range: `bytes=0-${MAX - 1}` } }).then(async (r) => {
+    void mfetch(url, { headers: { range: `bytes=0-${MAX - 1}` } }).then(async (r) => {
       if (!r.ok && r.status !== 206) return { kind: 'none' as const, why: r.status === 404 ? 'The file is not there now.' : 'No preview.' }
       const type = r.headers.get('content-type') ?? ''
       if (type.startsWith('image/')) return { kind: 'image' as const }

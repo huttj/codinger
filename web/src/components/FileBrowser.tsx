@@ -13,6 +13,7 @@ import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { baseName, dirName, FileView, ltr, sepOf, type Edit, type ReviewOf } from './FileView.tsx'
 import { groupOfFile, ReviewSection, useReview } from './Review.tsx'
 import { setFileVerdict, uncommittedOf } from '../review.ts'
+import { mfetch } from '../e2e.ts'
 
 type Entry = { name: string; kind: 'dir' | 'file'; size: number; mtime: number; dim?: boolean; secret?: boolean }
 type Node = { path: string; kind: 'dir'; entries: Entry[] } | { path: string; kind: 'file'; size: number; mtime: number }
@@ -103,7 +104,7 @@ export function FolderTree({ paths, rel, row, pad = 4 }: { paths: string[]; rel(
 }
 
 async function getJson<T>(url: string): Promise<T> {
-  const r = await fetch(url)
+  const r = await mfetch(url)
   const j = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(j.error ?? `${r.status} ${r.statusText}`)
   return j

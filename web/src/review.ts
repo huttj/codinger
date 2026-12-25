@@ -8,6 +8,7 @@ import type { Verdict } from '../../shared/review.ts'
 import { reviewsOf } from '../../shared/blocks.ts'
 import { splitPastes } from '../../shared/pastes.ts'
 import { addDraft, changed, draftsChanged, draftsOf, localId, machineOf, media, removeDraft, sentEventsOf, state, uid, type LineDraft, type VerdictDraft } from './store.ts'
+import { mfetch } from './e2e.ts'
 
 // key: for a turn, the seq of the message that started it ('0' before the first one); for a <review>
 // tag, "<seq>.<block>:r<n>" (its message and its place in it). asked: the agent asked with a tag.
@@ -143,7 +144,7 @@ export function uncommittedOf(sid: string): Set<string> | null {
   const had = pending.get(sid) ?? { n: -1, at: 0, files: null }
   if (had.timer || (had.n === n && Date.now() - had.at < 15000)) return had.files
   had.timer = window.setTimeout(() => {
-    void fetch(media(`/api/sessions/${localId(sid)}/uncommitted`, machineOf(sid)))
+    void mfetch(media(`/api/sessions/${localId(sid)}/uncommitted`, machineOf(sid)))
       .then((r) => r.ok ? r.json() : { files: null })
       .then((j: { files: string[] | null }) => { pending.set(sid, { n, at: Date.now(), files: j.files ? new Set(j.files) : null }); changed() })
       .catch(() => { pending.set(sid, { n, at: Date.now(), files: null }) })

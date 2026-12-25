@@ -2643,3 +2643,21 @@ a.blocker-age { color: var(--muted); text-decoration: none; }
 .agent-say > :first-child { margin-top: 0; }
 .agent-say > :last-child { margin-bottom: 0; }
 button.running-task.bg-task { cursor: pointer; }
+
+/* End-to-end encryption through the hub (web/src/components/Encryption.tsx). */
+.lock-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 3px; border: none; background: none; color: var(--muted); line-height: 0; }
+.lock-mark:hover { color: var(--text); }
+.lock-mark.locked { color: var(--ok); }
+.lock-mark.failed { color: var(--bad); }
+.encryption { margin-bottom: 16px; }
+.encryption .seg { margin: 8px 0; }
+.paired { list-style: none; margin: 0 0 12px; padding: 0; }
+.paired li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; padding: 7px 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.paired li > svg { align-self: center; flex: none; color: var(--ok); }
+.paired li > .link { margin-left: auto; }
+.paired-name { font-weight: 600; }
+.remote-panel .pair-open { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pair-open > button { flex: none; }
+.pair-dialog p, .pair-dialog ol { margin: 0; }
+.pair-dialog ol { padding-left: 20px; }
+.pair-dialog .pair-code { font: 600 calc(34px * var(--fs, 1)) var(--mono, monospace); letter-spacing: .08em; text-align: center; padding: 10px 0; }

@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { DEFAULT_SHARING, WEB, type Grant, type Level, type Sharing } from '../../../shared/sharing.ts'
 import { DEFAULT_HUB, DEFAULT_HUB_ALT, hubHost, isDefaultHub } from '../../../shared/hub.ts'
 import { api, hubLabel, knownMachines, LOCAL, refreshMachines, useStore, workspaces } from '../store.ts'
+import { BrowserEncryption, Encryption } from './Encryption.tsx'
 import { confirmDialog } from './ConfirmDialog.tsx'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
@@ -21,6 +22,7 @@ export function RemotePanel() {
       {knownMachines().map((m) => (
         <div key={m.name} className="remote-machine">
           <Names name={m.name} label={m.label} connected={m.connected} removable />
+          <BrowserEncryption machine={m.name} />
         </div>
       ))}
       {!knownMachines().length && <p>No machines yet.</p>}
@@ -92,6 +94,7 @@ function MachinePanel() {
           </div>
         ))}
       </>}
+      <Encryption machine={LOCAL} />
       <SharingPanel self={r.label ?? r.name} name={r.name} />
       {/* server/remotemail.ts: "Allow for all sessions" on a held message turns this on. */}
       <label className="toggle" data-pid="remote-mail-all"><input type="checkbox" checked={st.machines[LOCAL]?.settings.remoteMailAll === true} onChange={(e) => void api('/api/settings', 'PUT', { remoteMailAll: e.target.checked }, LOCAL)} /> Agents here send messages to your other machines without asking</label>

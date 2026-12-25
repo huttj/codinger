@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { SessionMeta } from '../../shared/types.ts'
 import { Mascot } from './components/Mascot.tsx'
 import { localId, machineOf, state, urlOf } from './store.ts'
+import { mfetch } from './e2e.ts'
 
 const MAX = 2600  // characters of the data URL, so the push stays under the 4 KB that push services take
 
@@ -52,7 +53,7 @@ export function useCritterIcons(sessions: SessionMeta[]) {
         if (url.length > MAX) return
         // No toast when it fails: a server older than this page has no icon route, and a push
         // without the icon still works.
-        const r = await fetch(urlOf(`/api/sessions/${localId(s.id)}/icon`, machine), {
+        const r = await mfetch(urlOf(`/api/sessions/${localId(s.id)}/icon`, machine), {
           method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ png: url }),
         })
         if (!r.ok) sent.delete(s.id)

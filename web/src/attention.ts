@@ -6,6 +6,7 @@
 
 import { LOCAL, localId, machineOf, onChanged, state, urlOf } from './store.ts'
 import type { AttentionEl, Part } from '../../shared/types.ts'
+import { mfetch } from './e2e.ts'
 
 const FLUSH_MS = 30_000
 const TICK_MS = 1000
@@ -235,7 +236,7 @@ function flush(leaving = false) {
     if (!b.recs.length && !Object.keys(el).length) continue
     const recs = [...b.recs, { k: 'perf', sid: null, t0: b.t0, t1: now, dev, via: via(), tab, el }]
     // No error shows for this: the data is not worth a message to you.
-    fetch(urlOf('/api/attention', m), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ recs }), keepalive: leaving }).catch(() => {})
+    mfetch(urlOf('/api/attention', m), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ recs }), keepalive: leaving }).catch(() => {})
   }
 }
 

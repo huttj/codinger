@@ -6,6 +6,9 @@ import type { Anchor, ArtifactAnchor, AuthState, Event, ImageRef, Part, RemoteAc
 import type { RemoteMachine } from '../../shared/remote.ts'
 import type { UpdateStatus } from '../../shared/update.ts'
 import { itemsOf } from '../../shared/blocks.ts'
+import type { E2eNote, E2eState, LinkState } from '../../shared/e2e.ts'
+import type { Sock } from '../../shared/tunnel.ts'
+import { browserLock, hears, levelSays, mfetch, msocket, mustPair, setMustPair, startE2e } from './e2e.ts'
 import { applyAppearance, holdingAppearance } from './appearance.ts'
 import { isReaction } from './emoji.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
@@ -58,6 +61,8 @@ export type Machine = {
   remote?: RemoteStatus    // its own remote access
   access?: RemoteAccess    // what it shares with this page, when that is not everything (shared/sharing.ts)
   device?: 'laptop' | 'desktop'
+  e2e?: E2eState           // its encryption settings, when this page may see them (shared/e2e.ts)
+  e2eNote?: E2eNote        // its level, and if this page's connection to it is encrypted
 }
 
 // The tabs of the panel beside a session: what its agent showed, its files, its questions and items.
@@ -539,7 +544,7 @@ export async function api<T = any>(path: string, method = 'POST', body?: unknown
   // On web.codinger.app every server is a machine's: until the list of machines comes there is
   // none to ask, and the hub would answer with its page.
   if (state.web && !machine) throw new Error(`${method} ${path}: no machine yet`)
-  const r = await fetch(urlOf(path, machine), {
+  const r = await mfetch(urlOf(path, machine), {
     method,
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -565,7 +570,7 @@ export function showError(msg: string): never {
 // A file you attach to a message goes into dir, the session's directory, under its own
 // name (or "name (2)"); returns the name it got.
 export async function uploadFile(file: File, dir: string, machine?: string): Promise<string> {
-  const r = await fetch(urlOf(`/api/fs/upload?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}`, machine ?? currentMachine()), { method: 'POST', body: file })
+  const r = await mfetch(urlOf(`/api/fs/upload?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}`, machine ?? currentMachine()), { method: 'POST', body: file })
   const j = await r.json().catch(() => ({}))
   if (!r.ok) showError(j.error ?? `${file.name} did not upload: ${r.status} ${r.statusText}`)
   return j.name
@@ -587,20 +592,46 @@ export async function start() {
   if (who.web) {
     if (!who.email) { location.href = signIn(); return }
     state.email = who.email
+    await startE2e({ machines: () => known, changed, reconnect })
   } else {
     state.machines[LOCAL] = blank(LOCAL)
-    connect(LOCAL)
+    void connect(LOCAL)
   }
   void refreshMachines()
   setInterval(() => void refreshMachines(), 30_000)
 }
 
-const sockets = new Map<string, WebSocket>()
-function connect(machine: string) {
+// The lock of a machine: how this page reaches it through the hub. Undefined: nothing to show.
+export function lockOf(machine: string): (LinkState & { why?: string }) | undefined {
+  return state.web ? browserLock(machine) : machine ? state.machines[LOCAL]?.e2e?.links[machine] : undefined
+}
+// Close a machine's connection, so that it comes back by the rule that holds now.
+function reconnect(machine: string) {
+  const ws = sockets.get(machine)
+  if (ws) ws.close()
+  else if (state.machines[machine]) void connect(machine)
+}
+
+const sockets = new Map<string, { close(): void }>()
+async function connect(machine: string) {
   if (sockets.has(machine)) return
   const base = baseOf(machine)
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${base}/ws`)
-  sockets.set(machine, ws)
+  let gone = false
+  const slot = { close() { gone = true; if (sockets.get(machine) === slot) again() } }
+  // The connection ended, or never came: try again while the machine is in the list.
+  const again = () => {
+    if (sockets.get(machine) !== slot) return
+    sockets.delete(machine)
+    const m = state.machines[machine]
+    if (m) m.connected = false
+    changed()
+    if (m) setTimeout(() => { if (state.machines[machine]) void connect(machine) }, gone ? 0 : mustPair(machine) ? 15_000 : machine ? 3000 : 1000)
+  }
+  sockets.set(machine, slot)
+  let ws: Sock
+  try { ws = await msocket(base, '/ws') } catch { return again() }
+  if (gone) return ws.close()
+  slot.close = () => { gone = true; ws.close(); again() }
   ws.onmessage = (m) => quietly(() => onServer(JSON.parse(m.data), machine))
   ws.onopen = () => {
     // Ask for patches of the session list, not the whole list at each change (server/index.ts,
@@ -612,14 +643,7 @@ function connect(machine: string) {
     for (const id of Object.keys(state.events)) if (machineOf(id) === machine) void loadEvents(id, true)
     changed()
   }
-  ws.onclose = () => {
-    sockets.delete(machine)
-    const m = state.machines[machine]
-    if (m) m.connected = false
-    changed()
-    // A machine that is gone from the list stays gone (refreshMachines).
-    if (m) setTimeout(() => { if (state.machines[machine]) connect(machine) }, machine ? 3000 : 1000)
-  }
+  ws.onclose = again
 }
 
 // The other machines on web.codinger.app: connect to the new ones, let go of the gone ones.
@@ -638,7 +662,7 @@ export async function refreshMachines() {
     delete state.machines[name]
     sockets.get(name)?.close()
   }
-  for (const name of live) { state.machines[name] ??= blank(name); connect(name) }
+  for (const name of live) { state.machines[name] ??= blank(name); void connect(name) }
   changed()
 }
 // Machines you connected that are not on line now.
@@ -672,7 +696,8 @@ function onServer(m: ServerMsg, machine: string) {
   switch (m.type) {
     case 'hello':
       queueMicrotask(syncWorkspaces)
-      Object.assign(M, { sessions: own(m.sessions), settings: m.settings, usage: m.usage, loaded: true, platform: m.platform, home: m.home, auth: m.auth ?? { state: 'ok' }, stale: !!m.stale, staleAt: m.staleAt, update: m.update, remote: m.remote, device: m.device, access: m.access })
+      Object.assign(M, { sessions: own(m.sessions), settings: m.settings, usage: m.usage, loaded: true, platform: m.platform, home: m.home, auth: m.auth ?? { state: 'ok' }, stale: !!m.stale, staleAt: m.staleAt, update: m.update, remote: m.remote, device: m.device, access: m.access, e2eNote: m.e2e })
+      if (state.web) { hears(machine, m.e2e?.level); if (m.e2e) levelSays(machine, m.e2e.level) }
       noFiveHour()
       if (looks) applyAppearance(m.settings.appearance)
       if (state.restarting === machine) state.restarting = null
@@ -722,6 +747,8 @@ function onServer(m: ServerMsg, machine: string) {
     case 'stale': M.stale = m.stale; M.staleAt = m.staleAt; break
     case 'update': M.update = m.update; break
     case 'device': M.device = m.device; break
+    case 'e2e': M.e2e = m.e2e; break
+    case 'e2eRequired': if (state.web) setMustPair(machine); break
     case 'remote': M.remote = m.remote; if (!machine) onRemote(m.remote); break
     case 'file': state.fileTick = { ...state.fileTick, [m.path]: (state.fileTick[m.path] ?? 0) + 1 }; break
     case 'run': {

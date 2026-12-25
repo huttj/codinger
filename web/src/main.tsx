@@ -15,6 +15,7 @@ import { initPeek } from './peek.ts'
 import { startAttention } from './attention.ts'
 import { artifactWindow, closeLinkedNew, initUrl, linkedNew, newTab, openSession } from './url.ts'
 import { NewSession } from './components/NewSession.tsx'
+import { EncryptionBanner, PairDialogs } from './components/Encryption.tsx'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
 import { Lightbox, SHOT_SELECTOR, shotsAround } from './components/Lightbox.tsx'
 import { Palette } from './components/Palette.tsx'
@@ -56,8 +57,10 @@ function App() {
     <div className="app artifact-window-app">
       <main>
         <SignIn />
+        <EncryptionBanner />
         <ArtifactWindow name={artifactWindow.name} v={artifactWindow.v} />
       </main>
+      <PairDialogs />
       <ConfirmDialog />
       <div className="toasts">
         <Offline />
@@ -77,6 +80,7 @@ function App() {
         {/* On a phone the sidebar covers the page; this shows it again. */}
         <button className="icon-btn side-show" aria-label="Sessions" onClick={() => { state.sideOpen = true; changed() }}><MenuIcon size={18} /></button>
         <SignIn />
+        <EncryptionBanner />
         <Update />
         <Restart />
         <Reload />
@@ -91,6 +95,7 @@ function App() {
       {linkedNew && st.loaded && <NewSession cwd={linkedNew.cwd} title={linkedNew.title} prompt={linkedNew.prompt} onClose={closeLinkedNew} />}
       <Palette />
       {st.lightbox && <Lightbox items={st.lightbox.items} start={st.lightbox.start} onClose={() => { state.lightbox = null; changed() }} />}
+      <PairDialogs />
       <ConfirmDialog />
       {/* Notices stack in the bottom left corner. */}
       <div className="toasts">

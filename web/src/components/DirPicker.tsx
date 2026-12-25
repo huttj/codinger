@@ -8,6 +8,7 @@ import { api, currentMachine, LOCAL, state, urlOf } from '../store.ts'
 import { timeAgo } from '../util.ts'
 import { FolderIcon, UpIcon } from './Icons.tsx'
 import { Select } from './Select.tsx'
+import { mfetch } from '../e2e.ts'
 
 // Your home directory as ~, on the machine the path is on (the current one by default).
 // Windows paths do not care about case.
@@ -87,7 +88,7 @@ function DirBrowser({ start, onChoose, machine }: { start: string; onChoose(p: s
   const [err, setErr] = useState<string | null>(null)
   const go = async (p: string, h = hidden) => {
     try {
-      const r = await fetch(urlOf(`/api/fs/dirs?path=${encodeURIComponent(p)}${h ? '&hidden=1' : ''}`, machine))
+      const r = await mfetch(urlOf(`/api/fs/dirs?path=${encodeURIComponent(p)}${h ? '&hidden=1' : ''}`, machine))
       const j = await r.json()
       if (!r.ok) throw new Error(j.error)
       setListing(j); setErr(null)

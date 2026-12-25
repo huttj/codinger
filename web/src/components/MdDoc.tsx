@@ -13,6 +13,7 @@ import { FileNotes } from './FileNotes.tsx'
 import { ChevronIcon, HideLeftIcon, ListIcon } from './Icons.tsx'
 import { changed, machineOf, state, urlOf } from '../store.ts'
 import { Splitter, useWidth } from './Splitter.tsx'
+import { mfetch } from '../e2e.ts'
 
 // A path that a document names: a full one (/…, ~/…, C:\…) as it is, else from the document's folder.
 export function inDir(dir: string, p: string): string {
@@ -147,7 +148,7 @@ async function xPlayer(a: HTMLAnchorElement, post: string, machine: string) {
   link.innerHTML = `View on X ${OUT}`
   box.append(v, link)
   a.replaceWith(box)
-  const r = await fetch(urlOf(`/api/x-video?post=${post}`, machine)).then((x) => x.json() as Promise<{ src: string | null; width?: number; height?: number }>).catch(() => null)
+  const r = await mfetch(urlOf(`/api/x-video?post=${post}`, machine)).then((x) => x.json() as Promise<{ src: string | null; width?: number; height?: number }>).catch(() => null)
   if (!r?.src) {
     box.replaceWith(a)
     a.insertAdjacentHTML('afterend', '<span class="fb-video-none">No video file for this post. The link opens it on X.</span>')
@@ -386,7 +387,7 @@ async function showDiagram(blk: HTMLElement, src: string) {
     const png = new Promise<Blob>((ok, no) => {
       const url = pixels(img, 2)
       if (!url) return no(new Error('The diagram has not loaded'))
-      void fetch(url).then((r) => r.blob()).then(ok, no)
+      void mfetch(url).then((r) => r.blob()).then(ok, no)
     })
     void navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(() => {
       b.innerHTML = COPIED

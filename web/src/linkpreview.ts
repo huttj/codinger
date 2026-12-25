@@ -6,6 +6,7 @@
 import { isPreviewLink, onHosts, PREFETCH_HOSTS, type LinkPreview, type PreviewField, type PreviewMode, type PreviewMore, type Reply } from '../../shared/linkpreview.ts'
 import { api, currentMachine, state, urlOf } from './store.ts'
 import { timeAgo } from './util.ts'
+import { mfetch } from './e2e.ts'
 
 // The cards of links (and the rows of a card that load when it shows), for each machine and URL:
 // the request, its reply when it came, and a second request when the reply is no longer current (again).
@@ -29,7 +30,7 @@ export function previewLink(el: Element | null): HTMLAnchorElement | null {
 }
 
 function getReply<T>(url: string, machine: string, more: boolean): Promise<Reply<T> | null> {
-  return fetch(urlOf(`/api/link-preview?url=${encodeURIComponent(url)}${more ? '&more=1' : ''}`, machine))
+  return mfetch(urlOf(`/api/link-preview?url=${encodeURIComponent(url)}${more ? '&more=1' : ''}`, machine))
     .then((r) => r.ok ? r.json() : null)
     .then((j) => j && 'preview' in j ? { preview: j.preview ?? null, at: j.at ?? Date.now(), keep: j.keep ?? 60_000 } : null)
     .catch(() => null)
@@ -163,7 +164,7 @@ export function startPrefetch() {
     const machine = currentMachine()
     if (!extraHosts.has(machine) && !loadingHosts.has(machine)) {
       loadingHosts.add(machine)
-      void fetch(urlOf('/api/extras', machine)).then((r) => r.ok ? r.json() : null).catch(() => null)
+      void mfetch(urlOf('/api/extras', machine)).then((r) => r.ok ? r.json() : null).catch(() => null)
         .then((j) => { extraHosts.set(machine, j?.prefetch ?? []); loadingHosts.delete(machine) })
     }
     const hosts = state.settings.linkPrefetch ?? [...PREFETCH_HOSTS, ...extraHosts.get(machine) ?? []]

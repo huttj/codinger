@@ -15,6 +15,10 @@
 // web.codinger.app, signed in, and the machine gets its token. Remote access can be
 // turned off and on again; Disconnect forgets the token.
 //
+// End-to-end encryption (server/e2e.ts, docs/hub-encryption-design.md): a paired browser or machine
+// opens one WebSocket to TUNNEL_PATH, and its requests and WebSockets come out of it here. When this
+// machine requires encryption, refuse() below stops all else.
+//
 // A channel's messages to the hub go in batches: the first at once, the rest
 // within BATCH_MS of it in one frame (the hub pays for each frame it gets).
 
@@ -24,12 +28,15 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable, type Duplex } from 'node:stream'
 import WebSocket, { WebSocketServer } from 'ws'
-import { FROM_HEADER, machineName, PART_BYTES, PARTS_AHEAD, PING, PONG, REQ_HEADERS, RES_HEADERS, type Caller, type HubMsg, type MachineMsg } from '../shared/remote.ts'
+import { FROM_HEADER, machineName, PART_BYTES, PARTS_AHEAD, PING, PONG, REQ_HEADERS, RES_HEADERS, type Caller, type HubMsg, type MachineMsg, type RemoteMachine } from '../shared/remote.ts'
 import { cleanSharing, DEFAULT_SHARING, type Sharing } from '../shared/sharing.ts'
 import { DEFAULT_HUB, hubName } from '../shared/hub.ts'
 import type { RemoteStatus } from '../shared/types.ts'
 import { DATA } from './store.ts'
 import { iconOf } from './icons.ts'
+import { e2eIncoming, e2eLevel, e2ePeer, gzip, packs, startE2e } from './e2e.ts'
+import { TUNNEL_PATH, TunnelError, type Handlers, type Pipe, type Req, type Res, type Sock } from '../shared/tunnel.ts'
+import { accessFor } from '../shared/sharing.ts'
 import { readSafe, writeSafe } from './safefile.ts'
 
 const BATCH_MS = Number(process.env.CODINGER_REMOTE_BATCH_MS) || 1000
@@ -89,18 +96,29 @@ export function callerOf(headers: http.IncomingHttpHeaders): Caller | null {
 
 // Headers for the local request: the ones the hub passed, never one of Codinger's own (a caller
 // must not be able to say who it is), and who the hub says the caller is.
-function localHeaders(h: Record<string, string>, from?: Caller): Record<string, string> {
+// encrypted: it came through an encrypted connection, so the caller is who its key says (TUNNEL_HEADER).
+function localHeaders(h: Record<string, string>, from?: Caller, encrypted = false): Record<string, string> {
   const out = Object.fromEntries(Object.entries(h).filter(([k]) => !k.toLowerCase().startsWith('x-codinger-')))
-  return from ? { ...out, [FROM_HEADER]: JSON.stringify(from) } : out
+  return { ...out, ...(from ? { [FROM_HEADER]: JSON.stringify(from) } : {}), ...(encrypted ? { [TUNNEL_HEADER]: '1' } : {}) }
 }
+export const TUNNEL_HEADER = 'x-codinger-tunnel'
 
 // The hub and this machine's token, to publish there (server/share.ts); null before it is connected.
 export const hubAuth = () => saved.token ? { hub: hubUrl(), token: saved.token } : null
 
-export function startRemote(localPort: number, artifactsPort: number, onChange: (s: RemoteStatus) => void) {
+export function startRemote(localPort: number, artifactsPort: number, onChange: (s: RemoteStatus) => void, onE2e: () => void) {
   port = localPort
   artPort = artifactsPort
   changed = onChange
+  void startE2e({
+    name: () => saved.name,
+    id: async () => (await hubMachines()).find((m) => m.name === saved.name)?.id,
+    online: async () => (await hubMachines()).filter((m) => m.connected && m.name !== saved.name).map((m) => m.name),
+    changed: onE2e,
+    dial, handlers: tunnelHandlers,
+    dropPlain: () => { for (const c of plainChans.values()) c.end() },
+    full: (d) => !!d.id && !!accessFor(sharing(), d.id)?.all || sharing().mode === 'all',
+  })
   if (saved.on && saved.token) connect()
 }
 
@@ -182,7 +200,7 @@ function connect() {
   const local = `127.0.0.1:${port}`
   const ws = new WebSocket(`${hubUrl().replace(/^http/, 'ws')}/_remote/connect`, { headers: { authorization: `Bearer ${saved.token}` }, handshakeTimeout: PING_MS })
   hub = ws
-  const chans = new Map<string, Chan>()
+  const chans = new Map<string, { in(data: string): void; end(): void }>()
   // Answers going in parts; null until the hub says it takes them.
   let outs: Map<string, Out> | null = null
   const send = (m: MachineMsg) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)) }
@@ -212,10 +230,15 @@ function connect() {
       else { disconnect(); wait = 1000; connect() }
       return
     }
-    if (m.t === 'req') request(local, m, send, outs)
+    if (m.t === 'req') { if (!refuse(m, send)) request(local, m, send, outs) }
     else if (m.t === 'ack') outs?.get(m.id)?.ack()
     else if (m.t === 'cancel') outs?.get(m.id)?.cancel()
-    else if (m.t === 'open') chans.set(m.chan, new Chan(local, m, send, () => chans.delete(m.chan)))
+    else if (m.t === 'open' && m.path === TUNNEL_PATH) chans.set(m.chan, new TunnelChan(m, send, () => chans.delete(m.chan)))
+    else if (m.t === 'open') {
+      if (e2eLevel() === 'required') { send({ t: 'msgs', chan: m.chan, data: [JSON.stringify({ type: 'e2eRequired', name: saved.name })] }); send({ t: 'close', chan: m.chan }); return }
+      const c = new Chan(local, m, send, () => { chans.delete(m.chan); plainChans.delete(m.chan) })
+      chans.set(m.chan, c); plainChans.set(m.chan, c)
+    }
     else if (m.t === 'msg') chans.get(m.chan)?.in(m.data)
     else if (m.t === 'close') { chans.get(m.chan)?.end(); chans.delete(m.chan) }
   })
@@ -246,6 +269,108 @@ function disconnect() {
   hub = null
   connected = false
   ws?.close(1000, 'Turned off')
+}
+
+// The plain WebSockets that browsers and machines hold here now.
+const plainChans = new Map<string, Chan>()
+
+// When this machine requires encryption: only the page's own files go in plain form, by name.
+const PAGE_FILE = /^\/(assets\/[\w.-]+|[\w-]+\.(png|js|html|webmanifest))?(\?.*)?$/
+function refuse(m: Extract<HubMsg, { t: 'req' }>, send: (m: MachineMsg) => void): boolean {
+  if (e2eLevel() !== 'required') return false
+  if (!m.art && (m.method === 'GET' || m.method === 'HEAD') && PAGE_FILE.test(m.path)) return false
+  const body = { error: `${saved.name} takes only encrypted connections. Pair this browser or machine with it in Settings → Remote access.`, e2e: 'required' }
+  send({ t: 'res', id: m.id, status: 403, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify(body)).toString('base64') })
+  return true
+}
+
+// The hub's end of an encrypted connection. Frames that come together go in one message.
+class TunnelChan {
+  private pipe: Pipe
+  private out: string[] = []
+  private size = 0
+  private timer: NodeJS.Timeout | null = null
+  private first = true
+  private done = false
+  private flush: () => void
+
+  private from: Caller | undefined
+  constructor(m: Extract<HubMsg, { t: 'open' }>, send: (m: MachineMsg) => void, gone: () => void) {
+    this.from = m.from
+    this.flush = () => {
+      if (this.timer) clearTimeout(this.timer)
+      this.timer = null
+      if (this.out.length) send({ t: 'msgs', chan: m.chan, data: this.out })
+      this.out = []; this.size = 0
+    }
+    this.pipe = {
+      send: (s) => {
+        if (this.done) return
+        this.out.push(s); this.size += s.length
+        if (this.size > PART_BYTES) this.flush()
+        else this.timer ??= setTimeout(this.flush, 4)
+      },
+      close: () => { if (this.done) return; this.flush(); this.done = true; send({ t: 'close', chan: m.chan }); gone(); this.pipe.onClose() },
+      onText: () => {}, onClose: () => {},
+    }
+  }
+  in(data: string) {
+    if (!this.first) return this.pipe.onText(data)
+    this.first = false
+    void e2eIncoming(this.pipe, data, this.from)
+  }
+  end() { if (this.done) return; this.done = true; if (this.timer) clearTimeout(this.timer); this.pipe.onClose() }
+}
+
+// What comes out of an encrypted connection, replayed here as request() and Chan do.
+function tunnelHandlers(from: Caller): Handlers {
+  const local = `127.0.0.1:${port}`
+  const headersOf = (h: Record<string, string>) => {
+    const low = Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), String(v)]))
+    return { ...localHeaders(Object.fromEntries(REQ_HEADERS.flatMap((k) => low[k] ? [[k, low[k]]] : [])), from, true), host: local, origin: `http://${local}`, 'x-codinger-remote': '1' }
+  }
+  return {
+    http: (q: Req) => new Promise<Res>((ok, no) => {
+      if (!q.path.startsWith('/')) throw new Error('Bad address')
+      const r = http.request({ host: '127.0.0.1', port, method: q.method, path: q.path, headers: headersOf(q.headers), signal: q.signal }, (res) => {
+        const headers: Record<string, string> = {}
+        for (const h of RES_HEADERS) { const v = res.headers[h]; if (v) headers[h] = String(v) }
+        const status = res.statusCode ?? 502
+        const gz = status === 200 && packs(headers['content-type'] ?? '')
+        if (!gz && res.headers['content-length']) headers['content-length'] = String(res.headers['content-length'])
+        ok({ status, headers, gz, body: gz ? res.on('error', () => {}).pipe(gzip()) : res })
+      })
+      r.on('error', (e) => q.signal.aborted ? no(e) : ok({ status: 502, headers: { 'content-type': 'application/json' }, body: Readable.from([Buffer.from(JSON.stringify({ error: e.message }))]) }))
+      if (q.body) Readable.from(q.body).on('error', () => r.destroy()).pipe(r)
+      else r.end()
+    }),
+    ws: (p: string, s: Sock) => {
+      const early: string[] = [], ws = new WebSocket(`ws://${local}${p.startsWith('/') ? p : '/'}`, { headers: headersOf({}) })
+      const out = batch((list) => { for (const d of list) s.send(d) })
+      s.onmessage = (e) => { if (ws.readyState === WebSocket.OPEN) ws.send(e.data); else early.push(e.data) }
+      s.onclose = () => { out.stop(); ws.close() }
+      ws.on('open', () => { for (const d of early) ws.send(d) })
+      ws.on('message', (d) => out.add(String(d)))
+      ws.on('close', () => { out.flush(); s.close() })
+      ws.on('error', () => { /* close follows */ })
+    },
+  }
+}
+
+// The first message after a quiet spell goes at once; the rest within BATCH_MS go together.
+function batch(send: (list: string[]) => void) {
+  let list: string[] = [], timer: NodeJS.Timeout | null = null, last = 0
+  const flush = () => { if (timer) clearTimeout(timer); timer = null; if (list.length) { send(list); list = []; last = Date.now() } }
+  return {
+    flush,
+    stop: () => { if (timer) clearTimeout(timer) },
+    add: (d: string) => {
+      list.push(d)
+      if (timer) return
+      const since = Date.now() - last
+      if (since >= BATCH_MS) flush(); else timer = setTimeout(flush, BATCH_MS - since)
+    },
+  }
 }
 
 // For a hub that takes no parts: one message, and base64 makes it a third bigger.
@@ -364,11 +489,13 @@ export async function remoteProxy(req: http.IncomingMessage, res: http.ServerRes
   const own = url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/')
   const target = own ? url.pathname.replace(/^\/api\/remote/, '/_remote') : url.pathname.replace(/^\/api\/remote/, '')
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await new Promise<Buffer>((resolve) => { const b: Buffer[] = []; req.on('data', (d) => b.push(d)); req.on('end', () => resolve(Buffer.concat(b))) })
-  const r = await fetch(hubUrl() + target + url.search, {
+  const far = own ? null : await throughTunnel(target + url.search, { method: req.method, headers: Object.fromEntries(REQ_HEADERS.flatMap((h) => req.headers[h] ? [[h, String(req.headers[h])]] : [])), body: body ?? null })
+  const r = far ?? await fetch(hubUrl() + target + url.search, {
     method: req.method,
     headers: { authorization: `Bearer ${saved.token}`, ...Object.fromEntries(REQ_HEADERS.flatMap((h) => req.headers[h] ? [[h, String(req.headers[h])]] : [])) },
     body: body && new Uint8Array(body),
   }).catch((e: Error) => e)
+  if (r instanceof TunnelError) { res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: r.message, e2e: r.why })); return }
   if (r instanceof Error) { res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `Could not reach ${hubUrl()}: ${r.message}` })); return }
   const headers: Record<string, string> = {}
   for (const h of RES_HEADERS) { const v = r.headers.get(h); if (v) headers[h] = v }
@@ -378,12 +505,48 @@ export async function remoteProxy(req: http.IncomingMessage, res: http.ServerRes
   else res.end()
 }
 
+// A request to another machine through its encrypted connection. Null: it goes in plain form, as the
+// setting allows. An error: it goes nowhere.
+async function throughTunnel(target: string, init: { method?: string; headers: Record<string, string>; body: Uint8Array | string | null; signal?: AbortSignal }): Promise<Response | Error | null> {
+  const [, name, rest] = /^\/m\/([^/?]+)(\/.*)?$/.exec(target) ?? []
+  if (!name) return null
+  try {
+    const t = await e2ePeer(name)
+    return t && await t.fetch(rest ?? '/', init)
+  } catch (e) { return e instanceof Error ? e : new Error(String(e)) }
+}
+
+// A WebSocket to another machine's TUNNEL_PATH.
+function dial(name: string): Promise<Pipe> {
+  return new Promise((ok, no) => {
+    const ws = new WebSocket(`${hubUrl().replace(/^http/, 'ws')}/m/${name}${TUNNEL_PATH}`, { headers: { authorization: `Bearer ${saved.token}` }, handshakeTimeout: 15_000 })
+    const pipe: Pipe = { send: (s) => { if (ws.readyState === WebSocket.OPEN) ws.send(s) }, close: () => ws.close(), onText: () => {}, onClose: () => {} }
+    ws.on('open', () => ok(pipe))
+    ws.on('message', (d) => pipe.onText(String(d)))
+    ws.on('close', () => pipe.onClose())
+    ws.on('error', (e) => no(new TunnelError('offline', `Could not reach ${name}: ${e.message}`)))
+  })
+}
+
+// Your machines, as the hub lists them; kept for a short time.
+let listed: { at: number; list: RemoteMachine[] } = { at: 0, list: [] }
+async function hubMachines(): Promise<RemoteMachine[]> {
+  if (!saved.token) return []
+  if (Date.now() - listed.at < 5000) return listed.list
+  const r = await hubFetch('/_remote/machines').catch(() => null)
+  if (r?.ok) listed = { at: Date.now(), list: await r.json() as RemoteMachine[] }
+  return listed.list
+}
+
 // A request from this server to one of your other machines (/m/<name>/…) or to the hub itself
 // (/_remote/…), with this machine's token: for messages between sessions on two machines
 // (server/remotemail.ts). It needs the token only, not the switch: a machine whose remote access
 // is off can still reach the others, as its page can.
 export async function hubFetch(target: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
   if (!saved.token) throw new Error(`This machine is not connected to ${hubName(hubUrl())}. Connect it in Settings → Remote access.`)
+  const far = await throughTunnel(target, { method: init.method ?? 'GET', headers: init.body !== undefined ? { 'content-type': 'application/json' } : {}, body: init.body !== undefined ? JSON.stringify(init.body) : null, signal: AbortSignal.timeout(30_000) })
+  if (far instanceof Error) throw new Error(`${/^\/m\/([^/]+)/.exec(target)?.[1]}: ${far.message}`)
+  if (far) return far
   return fetch(hubUrl() + target, {
     method: init.method ?? 'GET',
     headers: { authorization: `Bearer ${saved.token}`, ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -413,9 +576,22 @@ export async function remoteNotify(n: { title: string; body: string; session: st
 
 // A WebSocket to /api/remote/m/<name>/…: one to the hub, joined to it.
 const wss = new WebSocketServer({ noServer: true })
-export function remoteUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer) {
+export async function remoteUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer) {
   if (!saved.token) { socket.destroy(); return }
   const target = new URL(req.url ?? '/', 'http://x').pathname.replace(/^\/api\/remote/, '')
+  const [, name, rest] = /^\/m\/([^/]+)(\/.*)$/.exec(target) ?? []
+  socket.on('error', () => {})
+  let tunnel
+  try { tunnel = name ? await e2ePeer(name) : null } catch { socket.destroy(); return }
+  if (tunnel) {
+    const s = tunnel.socket(rest)
+    return wss.handleUpgrade(req, socket, head, (near) => {
+      near.on('message', (d) => s.send(String(d)))
+      s.onmessage = (e) => near.send(e.data)
+      near.on('close', () => s.close())
+      s.onclose = () => near.close()
+    })
+  }
   const far = new WebSocket(`${hubUrl().replace(/^http/, 'ws')}${target}`, { headers: { authorization: `Bearer ${saved.token}` } })
   far.on('error', () => socket.destroy())
   far.on('open', () => wss.handleUpgrade(req, socket, head, (near) => {

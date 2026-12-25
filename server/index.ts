@@ -53,7 +53,8 @@ import { blame, initFileHistory, noteEdit, record as recordVersion, versions } f
 import { claim, refresh, toolEnded, toolStarted, whoChanged } from './changes.ts'
 import { CLAUDE, authState, cancelLogin, childEnv, initAuth, needed as authNeeded, startLogin, submitCode } from './auth.ts'
 import { deviceType, findDevice } from './device.ts'
-import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote } from './remote.ts'
+import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote, TUNNEL_HEADER } from './remote.ts'
+import { e2eLevel, e2ePeers, e2eState, e2eSync, goPlain, guestAnswer, guestCancel, guestStart, hostAnswer, hostOpen, removeDevice, setLevel } from './e2e.ts'
 import { accessNote, artifactAllowed, checkApi, Denied, filterArtifacts, filterMsg, filterTasks, levelIn, sharingDeps, whoIs, type Who } from './sharing.ts'
 import { startUpdates, updateModeChanged, updateNow, updatePrompt, updateStatus } from './update.ts'
 import {
@@ -232,6 +233,13 @@ async function authorsOf(abs: string): Promise<{ id: string; title: string; edit
     if (edits.length) out.push({ id: s.meta.id, title: s.meta.title, edits })
   }
   return out
+}
+// The pages that may see the encryption settings and a pairing's code (mayE2e). The others hear only
+// the level.
+const e2eSockets = new Set<WebSocket>()
+function broadcastE2e() {
+  const full = JSON.stringify({ type: 'e2e', e2e: e2eState() } satisfies ServerMsg)
+  for (const ws of e2eSockets) if (ws.readyState === ws.OPEN) ws.send(full)
 }
 function broadcast(msg: ServerMsg) {
   const s = JSON.stringify(msg)
@@ -1185,6 +1193,37 @@ function send(res: http.ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
 }
 
+// Who may see and change the encryption settings (server/e2e.ts): a page on this machine, or a paired
+// browser or machine through its encrypted connection, when it may manage this machine. Never a caller
+// that only the hub vouches for.
+function mayE2e(headers: http.IncomingHttpHeaders, who = whoIs(headers)): boolean {
+  if (!who.remote) return true
+  return !!headers[TUNNEL_HEADER] && !!who.access && (who.access.all || who.access.manage)
+}
+async function e2eApi(req: http.IncomingMessage, res: http.ServerResponse, method: string, what: string | undefined) {
+  const caller = callerOf(req.headers), tunnel = !!req.headers[TUNNEL_HEADER]
+  // Between two paired machines: each checks what it takes from the other.
+  if (method === 'POST' && what === 'sync' && tunnel && caller?.kind === 'machine') return send(res, 200, await e2eSync(caller, await json(req)))
+  // The keys of your machines, for a paired browser.
+  if (method === 'GET' && what === 'peers' && tunnel) return send(res, 200, e2ePeers())
+  if (!mayE2e(req.headers)) throw new HttpError(403, 'Only the machine itself, or a paired browser, can do this')
+  if (method === 'GET' && !what) return send(res, 200, e2eState())
+  if (method !== 'POST') throw new HttpError(404, 'Not found')
+  const b = await json(req)
+  try {
+    if (what === 'level') setLevel(b.level)
+    else if (what === 'host') hostOpen(!!b.on)
+    else if (what === 'host-answer') hostAnswer(b.ok === true, b.code)
+    else if (what === 'guest') guestStart(String(b.machine ?? ''))
+    else if (what === 'guest-answer') guestAnswer(b.ok === true, b.code)
+    else if (what === 'guest-cancel') guestCancel()
+    else if (what === 'remove') removeDevice(String(b.pub ?? ''))
+    else if (what === 'plain') goPlain(String(b.machine ?? ''), b.on === true)
+    else throw new HttpError(404, 'Not found')
+  } catch (e) { throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message) }
+  return send(res, 200, e2eState())
+}
+
 async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
   const parts = url.pathname.split('/').slice(2) // after /api
   const method = req.method ?? 'GET'
@@ -1198,6 +1237,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   // Remote access (server/remote.ts): set up on this machine only, not from the web.
   if (a === 'remote') {
     if (method === 'GET' && !id) return send(res, 200, remoteStatus())
+    if (id === 'e2e') return await e2eApi(req, res, method, b)
     if (req.headers['x-codinger-remote']) throw new HttpError(403, 'Set up remote access on the machine itself')
     if (method === 'POST' && id === 'link') { const b = await json(req); return send(res, 200, await remoteLink(String(b.name ?? ''), b.hub ? String(b.hub) : undefined)) }
     if (method === 'POST' && id === 'cancel') { remoteCancelLink(); return send(res, 200, remoteStatus()) }
@@ -2017,19 +2057,22 @@ onSharingChange(() => { for (const [ws, who] of sockets) if (who.remote) ws.clos
 server.on('upgrade', (req, socket, head) => {
   if (req.url?.startsWith('/api/remote/m/')) {
     if (!localHost(req) || !localOrigin(req) || req.headers['x-codinger-remote']) { socket.destroy(); return }
-    return remoteUpgrade(req, socket, head)
+    return void remoteUpgrade(req, socket, head)
   }
   if (req.url !== '/ws') return // Vite's HMR socket has its own listener
   if (!localHost(req) || !localOrigin(req)) { socket.destroy(); return }
   const who = whoIs(req.headers)
   wss.handleUpgrade(req, socket, head, (ws) => {
     sockets.set(ws, who)
-    ws.on('close', () => sockets.delete(ws))
+    const e2e = mayE2e(req.headers, who)
+    if (e2e) e2eSockets.add(ws)
+    ws.on('close', () => { sockets.delete(ws); e2eSockets.delete(ws) })
     ws.on('message', (d) => { try { if (JSON.parse(String(d))?.type === 'patch') patchSockets.add(ws) } catch { /* not ours */ } })
     // A caller with nothing shared gets its hello (so its page can say so), and nothing more.
     const out = (m: ServerMsg) => { const f = filterMsg(who, m); if (f) ws.send(JSON.stringify(f)) }
-    out({ type: 'hello', sessions: metas(), settings, usage, platform: process.platform, home: os.homedir(), auth: authState(), stale, staleAt, update: updateStatus(), remote: remoteStatus(), device: deviceType(), ...(accessNote(who) ? { access: accessNote(who) } : {}) })
+    out({ type: 'hello', sessions: metas(), settings, usage, platform: process.platform, home: os.homedir(), auth: authState(), stale, staleAt, update: updateStatus(), remote: remoteStatus(), device: deviceType(), e2e: { level: e2eLevel(), encrypted: !!req.headers[TUNNEL_HEADER] }, ...(accessNote(who) ? { access: accessNote(who) } : {}) })
     if (who.remote && !who.access) { sockets.delete(ws); return }
+    if (e2e) ws.send(JSON.stringify({ type: 'e2e', e2e: e2eState() } satisfies ServerMsg))
     out({ type: 'tasks', tasks: allTasks() })
     out(artifactsMsg())
   })
@@ -2082,7 +2125,7 @@ initAuth({
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Codinger on http://localhost:${PORT}${DEV ? ' (dev)' : ''}`)
-  startRemote(PORT, artifactsPort, (remote) => broadcast({ type: 'remote', remote }))
+  startRemote(PORT, artifactsPort, (remote) => broadcast({ type: 'remote', remote }), broadcastE2e)
   startUpdates({ root: ROOT, mode: () => settings.autoUpdate ?? 'ask', busy: () => [...sessions.values()].some(busy), restart, onChange: (update) => broadcast({ type: 'update', update }) })
   findDevice((device) => broadcast({ type: 'device', device }))
   void backfillActive((sid) => sessions.get(sid)?.meta.claudeSessionId).catch(() => {})

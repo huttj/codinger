@@ -8,6 +8,7 @@ import { Select } from './Select.tsx'
 import { shortPath } from './DirPicker.tsx'
 import { forgetExtraHosts } from '../linkpreview.ts'
 import { PREFETCH_HOSTS, PREVIEW_MODES, type ExtraInfo } from '../../../shared/linkpreview.ts'
+import { mfetch } from '../e2e.ts'
 
 // A list of hosts for the link cards: the hosts whose cards the page gets in advance, or whose
 // cards show no image or no text. Saved when the field loses focus or on Enter.
@@ -30,7 +31,7 @@ export function LinkSettings() {
   const st = useStore()
   const [extras, setExtras] = useState<ExtraInfo[] | null>(null)
   const machine = currentMachine()
-  const load = () => fetch(urlOf('/api/extras', machine)).then((r) => r.ok ? r.json() : null).then((j) => setExtras(j?.extras ?? [])).catch(() => setExtras([]))
+  const load = () => mfetch(urlOf('/api/extras', machine)).then((r) => r.ok ? r.json() : null).then((j) => setExtras(j?.extras ?? [])).catch(() => setExtras([]))
   useEffect(() => { void load() }, [machine])
   const flip = async (x: ExtraInfo) => {
     setExtras((l) => l && l.map((e) => e.id === x.id ? { ...e, on: !x.on } : e))

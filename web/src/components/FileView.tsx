@@ -14,6 +14,7 @@ import { addLine, linesOf } from '../review.ts'
 import { VerdictButtons } from './Review.tsx'
 import { copyDoc, fixLinks, inDir, MdDoc, renderDoc } from './MdDoc.tsx'
 import { FileNotes } from './FileNotes.tsx'
+import { mfetch } from '../e2e.ts'
 
 const TEXT_MAX = 512 * 1024       // the first part of a long text file
 const TEXT_MORE = 4 * 1024 * 1024 // and the most that "Show more" loads (through web.codinger.app an answer is one message)
@@ -69,7 +70,7 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
   useEffect(() => {
     if (!asText) return
     let gone = false
-    fetch(url(path), { headers: size > limit ? { range: `bytes=0-${limit - 1}` } : {} })
+    mfetch(url(path), { headers: size > limit ? { range: `bytes=0-${limit - 1}` } : {} })
       .then(async (r) => {
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText)
         const buf = new Uint8Array(await r.arrayBuffer())
@@ -85,7 +86,7 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
   useEffect(() => {
     if (kind !== 'file' && kind !== 'page') return
     let gone = false
-    fetch(diffUrl).then((r) => r.ok ? r.json() : null).then((d: Diff | null) => { if (!gone) setDiff(d) }).catch(() => {})
+    mfetch(diffUrl).then((r) => r.ok ? r.json() : null).then((d: Diff | null) => { if (!gone) setDiff(d) }).catch(() => {})
     return () => { gone = true }
   }, [path, stamp])
   const gitChanged = !!diff && (diff.status === 'changed' || diff.status === 'new') && !!diff.diff.trim()

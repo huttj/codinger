@@ -14,6 +14,7 @@ import { ArchiveIcon, BotIcon, ChevronIcon, ChildIcon, CloudIcon, DesktopIcon, G
 import { TasksDialog } from './TasksDialog.tsx'
 import { BlockersButton } from './Blockers.tsx'
 import { ArtifactIcon } from './Artifacts.tsx'
+import { LockMark } from './Encryption.tsx'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import { SettingsDialog } from './SettingsDialog.tsx'
 import { cacheOf, minutes, spendOf, useNow } from '../cache.ts'
@@ -318,6 +319,7 @@ export function Sidebar({ width }: { width: number }) {
                   <ChevronIcon size={11} className="machine-chevron" />
                   <DeviceIcon m={p.m ?? ({ name: p.name, platform: '', connected: false } as unknown as Machine)} />
                   <span className="machine-name">{p.name ? labelOf(p.name) : st.self ? labelOf(st.self) : 'This machine'}</span>
+                  {p.m && p.name !== LOCAL && <LockMark machine={p.name} />}
                   {shut && !st.showArchived && p.m && <NeedBadge list={p.m.sessions.filter((s) => wsOf(s) === currentWorkspace().id)} />}
                   {p.m && p.name !== LOCAL && !p.m.connected && <span className="conn off" />}
                   {!p.m && <span className="muted">not connected</span>}

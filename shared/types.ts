@@ -1,3 +1,4 @@
+import type { E2eNote, E2eState } from './e2e.ts'
 import type { ProviderId } from './providers.ts'
 // Everything the server and the browser both speak. The server keeps one
 // append-only event log per session; the browser folds it into a transcript.
@@ -339,7 +340,11 @@ export type Settings = {
 export type AttentionEl = 'parts' | 'views' | 'input' | 'reading'
 
 export type ServerMsg =
-  | { type: 'hello'; sessions: SessionMeta[]; settings: Settings; usage: Usage; platform: string; home: string; auth: AuthState; stale?: boolean; staleAt?: number; update?: UpdateStatus; remote?: RemoteStatus; device?: 'laptop' | 'desktop'; access?: RemoteAccess }
+  | { type: 'hello'; sessions: SessionMeta[]; settings: Settings; usage: Usage; platform: string; home: string; auth: AuthState; stale?: boolean; staleAt?: number; update?: UpdateStatus; remote?: RemoteStatus; device?: 'laptop' | 'desktop'; access?: RemoteAccess; e2e?: E2eNote }
+  // The encryption settings (shared/e2e.ts), for the pages that may see them.
+  | { type: 'e2e'; e2e: E2eState }
+  // This machine takes only encrypted connections, and this one is not: nothing more comes.
+  | { type: 'e2eRequired'; name: string }
   | { type: 'device'; device: 'laptop' | 'desktop' }
   | { type: 'remote'; remote: RemoteStatus }
   | { type: 'auth'; auth: AuthState }
