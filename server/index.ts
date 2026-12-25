@@ -19,7 +19,10 @@ import { Session, pushBody, slashCommand, toolSummary, type Hooks, type Launch, 
 import { Proc } from './proc.ts'
 import { findHistory, importTranscript, lastCache, listDirs, listHistory } from './history.ts'
 import { boardOf, boardTool, initBoards, recordReplies, syncAuto, unhandledNote } from './board.ts'
-import { BOARD_PROMPT, LOOK_NOTE, WORKER_PROMPT, forAgent, lookPrompt, workerNotesPrompt } from './prompts.ts'
+import { BOARD_GUIDE, LOOK_NOTE, SESSIONS_GUIDE, WORKER_PROMPT, boardPrompt, forAgent, lookPrompt, sessionsPrompt, workerNotesPrompt } from './prompts.ts'
+import { guide } from './guides.ts'
+import { artifactsGuide } from './artifacts.ts'
+import { claudeMdImportsAgents } from './agentsmd.ts'
 import { LOOK_OPTIONS, LOOK_SLOTS, cleanLook, describeLook } from '../shared/looks.ts'
 import { cleanAppearance } from '../shared/appearance.ts'
 import { bumpEmoji, bumpSessionEmoji, cleanEmojiUse, isTone, setOwnTone } from '../shared/emoji.ts'
@@ -397,10 +400,15 @@ const hooks: Hooks = {
 // The system prompt Codinger builds for a session now. A session keeps the one it started
 // with (Session.promptFile), so nothing here may change with the session's own state.
 function promptOf(meta: SessionMeta): string {
-  const claude = providerOf(meta) === 'claude'
-  const p = WORKER_PROMPT + (settings.estimates !== false ? estimatesPrompt() : '') + lookPrompt() + titlePrompt() + mcpPrompt(meta) + artifactsPrompt() + BOARD_PROMPT
-    + (settings.notes !== false ? workerNotesPrompt(notesFile(meta.id)) : '') + agentsPrompt()
-  return claude ? p : forAgent(p, PROVIDER_NAMES[providerOf(meta)].cli)
+  const provider = providerOf(meta)
+  const claude = provider === 'claude'
+  const cli = PROVIDER_NAMES[provider].cli
+  // The guides of the sessions on another agent CLI leave out what only Claude Code has, as the prompt does.
+  const g = (name: string, text: string) => claude ? guide(name, text) : guide(`${name}.${provider}`, forAgent(text, cli))
+  const p = WORKER_PROMPT + sessionsPrompt(g('sessions', SESSIONS_GUIDE)) + (settings.estimates !== false ? estimatesPrompt() : '') + lookPrompt() + titlePrompt() + mcpPrompt(meta)
+    + artifactsPrompt(g('artifacts', artifactsGuide())) + boardPrompt(g('board', BOARD_GUIDE))
+    + (settings.notes !== false ? workerNotesPrompt(notesFile(meta.id)) : '') + (claude && claudeMdImportsAgents() ? '' : agentsPrompt())
+  return claude ? p : forAgent(p, cli)
 }
 
 // A session whose prompt differs from the one Codinger builds now shows a notice, with Update

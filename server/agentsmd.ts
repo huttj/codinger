@@ -3,6 +3,7 @@
 // reaches a session the next time it wakes (sessions sleep when idle).
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { DATA } from './store.ts'
 
@@ -55,4 +56,16 @@ export function writeAgentsMd(text: string) {
 export function agentsPrompt(): string {
   const text = readAgentsMd().trim()
   return text ? `\n\n# The user's instructions (${AGENTS_FILE})\n\n${text}\n` : ''
+}
+
+// Claude Code reads ~/.claude/CLAUDE.md itself. When that file imports AGENTS.md with a line
+// such as "@~/.codinger/AGENTS.md", a Claude Code session has the text already, so Codinger does
+// not add it a second time.
+export function claudeMdImportsAgents(): boolean {
+  let text: string
+  try { text = fs.readFileSync(path.join(os.homedir(), '.claude', 'CLAUDE.md'), 'utf8') } catch { return false }
+  return text.split('\n').some((line) => {
+    const m = /^@(\S+)$/.exec(line.trim())
+    return !!m && path.resolve(m[1].replace(/^~(?=\/)/, os.homedir())) === path.resolve(AGENTS_FILE)
+  })
 }

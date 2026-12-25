@@ -288,7 +288,16 @@ export function noteTool(tool: string, input: any, t: ArtifactTouch): boolean {
 
 // ---- the show_artifact tool -------------------------------------------------------
 
-export const artifactsPrompt = () => `
+// The summary of artifacts in the prompt. The full rules are in a guide (artifactsGuide,
+// server/guides.ts) that the agent reads before it makes or changes an artifact.
+export const artifactsPrompt = (guide: string) => `
+
+## Artifacts
+When the user wants to see something (a chart, a table to explore, a dashboard, a report over data, a small tool), and whenever you analyse data, make an artifact: a page that Codinger shows in a pane next to this session. Each artifact is a folder in \`${ARTIFACTS}/<name>/\`. Before you make or change an artifact, read this guide: \`${guide}\`. It says which files to write, how the page reads its data, and how to show the artifact. Read it again after a compaction.
+`
+
+// The full rules for artifacts, for the guide.
+export const artifactsGuide = () => `
 
 ## Artifacts
 When the user wants to see something (a chart, a table to explore, a dashboard, a report over data, a small tool), and whenever you analyse data, make an artifact: a page that Codinger shows in a pane next to this session. Each artifact is a folder in \`${ARTIFACTS}/<name>/\`, with a short lowercase name with hyphens:
