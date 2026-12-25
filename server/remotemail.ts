@@ -20,7 +20,8 @@
 import { randomUUID } from 'node:crypto'
 import type { OutMail, SessionMeta, StartAsk } from '../shared/types.ts'
 import { excerpt } from '../shared/mail.ts'
-import { levelIn, type Who } from './sharing.ts'
+import { levelIn, seals, type Who } from './sharing.ts'
+import { e2eReaches } from './e2e.ts'
 import { hubFetch, hubAuth, remoteName } from './remote.ts'
 import type { Session } from './session.ts'
 import fs from 'node:fs'
@@ -61,6 +62,11 @@ export const mayWrite = (who: Who, m: SessionMeta, from: string) => levelIn(who,
 const allowed = (m: SessionMeta) => !!m.remoteMailOk || ctx.allowAll()
 const label = (to: string, title?: string) => { const t = splitId(to); return title ? `"${title}" on ${t.machine}` : `session ${t.id} on ${t.machine}` }
 
+// Nothing of an "encrypted only" session goes to a machine that is not paired (server/e2etool.ts).
+async function mayGo(s: Session, machine: string) {
+  if (s.meta.encryptedOnly && !await e2eReaches(machine)) throw new Error(`This session is "encrypted only", and ${machine} has no encrypted connection. The user can pair it in Settings → Remote access.`)
+}
+
 // What the receiver's machine says before a message: whether it goes in without your OK.
 async function check(s: Session, to: string): Promise<{ may: boolean; title?: string }> {
   const t = splitId(to)
@@ -78,6 +84,7 @@ export async function sendRemote(s: Session, to: string, text: string, o: { repl
   const t = splitId(to)
   if (!/^[a-z0-9-]{1,40}$/.test(t.machine) || !/^[\w-]{1,40}$/.test(t.id)) throw new Error(`"${to}" is not a session id. A session on another machine has the id <machine>~<id> (list_sessions with machine).`)
   if (!hubAuth()) throw new Error('This machine is not connected to the Codinger hub, so it cannot reach your other machines. The user can connect it in Settings → Remote access.')
+  await mayGo(s, t.machine)
   const c = await check(s, to)
   const out: OutMail = { id: `m${randomUUID().slice(0, 7)}`, ts: Date.now(), to, text, ...(c.title ? { toTitle: c.title } : {}), ...(o.replyTo ? { replyTo: o.replyTo } : {}) }
   // A copy of the files waits with the message (server/mailfiles.ts), as you may change yours.
@@ -94,6 +101,7 @@ export async function sendRemote(s: Session, to: string, text: string, o: { repl
 // opens a channel back.
 async function deliver(s: Session, out: OutMail, approved: boolean): Promise<string> {
   const t = splitId(out.to)
+  await mayGo(s, t.machine)
   // Before it goes: the answer may come before this request ends. Closed again if it did not go.
   const fresh = !s.meta.channels?.includes(out.to)
   if (fresh) openChannel(s.meta, out.to)
@@ -215,6 +223,6 @@ export function inboxList(who: Who, metas: SessionMeta[]): RemoteListed[] {
     const f = m.mailFilter
     const open = !f || f.mode === 'any' || (f.mode === 'only' && !!caller && !!f.ids?.some((x) => x.startsWith(caller)))
     const ch = !!caller && !!m.channels?.some((x) => x.startsWith(caller))
-    return [{ id: m.id, title: m.title, cwd: m.cwd, status: m.status, workspace: ctx.workspace(m).name, messages: !open ? 'closed' : l === 'write' || ch ? 'yes' : 'asks' }]
+    return [{ id: m.id, title: m.title, cwd: seals(who, m.id) ? '' : m.cwd, status: m.status, workspace: ctx.workspace(m).name, messages: !open ? 'closed' : l === 'write' || ch ? 'yes' : 'asks' }]
   })
 }

@@ -778,7 +778,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
   const { sessions, artifacts } = useStore()
   const parent = sessions.find((x) => x.id === s.parentId)
   const made = artifactsOf(artifacts, s.id)
-  const asks = sendAsksOf(sessions, s.id).length + (s.starts?.filter((a) => !a.started && !a.dropped).length ?? 0) + (s.outbox?.length ?? 0)
+  const asks = sendAsksOf(sessions, s.id).length + (s.starts?.filter((a) => !a.started && !a.dropped).length ?? 0) + (s.outbox?.length ?? 0) + (s.e2eAsks?.filter((a) => !a.answer).length ?? 0)
   return (
     // A link to the session, so a Cmd+click or a middle click opens it in a new tab in the background, as the browser does.
     <a href={sessionUrl(s.id, s)} draggable={false} className={`row${active ? ' active' : ''}${s.unread ? ' unread' : ''}${alertOf(s) ? ' alert' : ''}${s.status === 'error' ? ' error' : ''}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={(e) => { if (!newTab(e)) { e.preventDefault(); select(s.id) } }} onPointerDown={onPointerDown} onContextMenu={onMenu && ((e) => onMenu(e, rowItems(s)))}>
@@ -821,7 +821,10 @@ function rowItems(s: SessionMeta): MenuItem[] {
     ...(wsOf(s) === currentWorkspace().id ? [{ label: 'New group', run: () => moveToGroup(s, newGroup(machine)) }] : []),
     ...(s.group && mine.some((g) => g.id === s.group) ? [{ label: 'No group', run: () => moveToGroup(s, NONE) }] : []),
   ]
-  return [read, star, 'line', { head: 'Move to' },
+  // Only a page that may see the encryption settings (Encryption.tsx).
+  const e = state.machines[machine]?.e2e
+  const lock: MenuItem[] = e && (e.level !== 'off' || s.encryptedOnly) ? [{ label: s.encryptedOnly ? 'Remove “encrypted only”' : 'Mark “encrypted only”', run: () => api(`/api/sessions/${s.id}`, 'PATCH', { encryptedOnly: !s.encryptedOnly }) }] : []
+  return [read, star, ...lock, 'line', { head: 'Move to' },
     ...(toGroup.length ? [{ label: 'Group', sub: toGroup }] : []),
     ...(send.length ? [{ label: 'Workspace', sub: send }] : []),
   ]

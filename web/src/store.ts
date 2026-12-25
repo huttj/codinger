@@ -8,7 +8,7 @@ import type { UpdateStatus } from '../../shared/update.ts'
 import { itemsOf } from '../../shared/blocks.ts'
 import type { E2eNote, E2eState, LinkState } from '../../shared/e2e.ts'
 import type { Sock } from '../../shared/tunnel.ts'
-import { browserLock, hears, levelSays, mfetch, msocket, mustPair, setMustPair, startE2e } from './e2e.ts'
+import { browserLock, hears, levelSays, mfetch, msocket, mustPair, namesNow, needsWorker, setMustPair, startE2e, workerOn } from './e2e.ts'
 import { applyAppearance, holdingAppearance } from './appearance.ts'
 import { isReaction } from './emoji.ts'
 import type { Artifact, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
@@ -305,7 +305,13 @@ function noFiveHour() {
 }
 
 export const media = (url: string, machine = currentMachine()) =>
-  state.share && /^\/api\/(images|media)\//.test(url) ? state.share.file(url) : url.startsWith('/api/') ? urlOf(url, machine) : url
+  state.share && /^\/api\/(images|media)\//.test(url) ? state.share.file(url) : url.startsWith('/api/') ? shown(urlOf(url, machine)) : url
+// Nothing, while the browser would load a paired machine's file in plain form (e2e.ts, startWorker).
+const shown = (url: string) => state.web && needsWorker(url) && !workerOn() ? 'data:,' : url
+// The sandbox of a frame that shows an agent's page. A service worker never sees the address of a
+// frame with this attribute, so with an encrypted connection the frame has none: the worker then
+// puts the same sandbox in the page's headers (sw/main.ts).
+export const pageSandbox = (src: string) => state.web && needsWorker(src) ? undefined : 'allow-scripts allow-popups'
 
 // All machines' sessions in one list. Components read it many times in each render (a find for
 // each link and each row), and a new list of 500 sessions each time took a large part of a
@@ -342,6 +348,13 @@ export function artifactsBase(port: number): string | null {
   if (!state.web) return `http://127.0.0.1:${port}`
   const m = looksFrom()
   return m && location.hostname.startsWith('web.') ? `${location.origin.replace('//web.', '//artifacts.')}/m/${m}` : null
+}
+// The address of an artifact's page there. With an encrypted connection the frame first gets a key
+// of its own (sw/frame.ts), then goes to that page.
+export function artifactSrc(path: string, port: number): string | null {
+  const base = artifactsBase(port), m = looksFrom()
+  if (!base) return null
+  return state.web && m && needsWorker(`/m/${m}/`) ? `${base}/_codinger/start#${path}` : base + path
 }
 
 // The hub's name in text ("web.codinger.app"): on the hub, this page's own; on a machine, the hub it
@@ -655,6 +668,7 @@ export async function refreshMachines() {
     if (r?.status === 401 && state.web) { location.href = signIn(); return }
     if (!r?.ok) return
     known = await r.json()
+    if (state.web) namesNow()
   }
   const live = new Set(known.filter((m) => m.connected && m.name !== state.self).map((m) => m.name))
   for (const name of Object.keys(state.machines)) {
@@ -687,6 +701,8 @@ function waitForSelected() {
   }, 10_000)
 }
 
+const helloDone: ((machine: string) => void)[] = []
+export const onHello = (f: (machine: string) => void) => { helloDone.push(f) }
 function onServer(m: ServerMsg, machine: string) {
   const M = state.machines[machine]
   if (!M) return
@@ -698,6 +714,7 @@ function onServer(m: ServerMsg, machine: string) {
       queueMicrotask(syncWorkspaces)
       Object.assign(M, { sessions: own(m.sessions), settings: m.settings, usage: m.usage, loaded: true, platform: m.platform, home: m.home, auth: m.auth ?? { state: 'ok' }, stale: !!m.stale, staleAt: m.staleAt, update: m.update, remote: m.remote, device: m.device, access: m.access, e2eNote: m.e2e })
       if (state.web) { hears(machine, m.e2e?.level); if (m.e2e) levelSays(machine, m.e2e.level) }
+      for (const f of helloDone) f(machine)
       noFiveHour()
       if (looks) applyAppearance(m.settings.appearance)
       if (state.restarting === machine) state.restarting = null

@@ -53,9 +53,10 @@ import { blame, initFileHistory, noteEdit, record as recordVersion, versions } f
 import { claim, refresh, toolEnded, toolStarted, whoChanged } from './changes.ts'
 import { CLAUDE, authState, cancelLogin, childEnv, initAuth, needed as authNeeded, startLogin, submitCode } from './auth.ts'
 import { deviceType, findDevice } from './device.ts'
-import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote, TUNNEL_HEADER } from './remote.ts'
-import { e2eLevel, e2ePeers, e2eState, e2eSync, goPlain, guestAnswer, guestCancel, guestStart, hostAnswer, hostOpen, removeDevice, setLevel } from './e2e.ts'
-import { accessNote, artifactAllowed, checkApi, Denied, filterArtifacts, filterMsg, filterTasks, levelIn, sharingDeps, whoIs, type Who } from './sharing.ts'
+import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote, KEY_HEADER, TUNNEL_HEADER } from './remote.ts'
+import { e2eLevel, e2ePeers, e2eState, e2eSync, goPlain, grant, guestAnswer, guestCancel, guestStart, hostAnswer, hostOpen, keepSub, removeDevice, setLevel } from './e2e.ts'
+import { answerE2e, e2eNote, e2eTool, startE2eTool } from './e2etool.ts'
+import { accessNote, artifactAllowed, artifactsFor, checkApi, Denied, filterMsg, filterTasks, levelIn, mustSeal, seals, sharingDeps, whoIs, type Who } from './sharing.ts'
 import { startUpdates, updateModeChanged, updateNow, updatePrompt, updateStatus } from './update.ts'
 import {
   DATA, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, resolveModel, aliasModels, foundModels, loadSessions, keptPrompt, promptFile, promptHash, loadSettings, saveImage, saveSessions, saveSettings,
@@ -69,7 +70,7 @@ import { MEDIA_MAX, MEDIA_PART, isDocPath, keepMedia, mediaFile } from './media.
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, touchedBy, uncommitted } from './files.ts'
 import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
-import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, reportOf, setVisibility, showArtifact, starArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
+import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, reportOf, setVisibility, showArtifact, starArtifact, sealArtifact, startPublish, startHost, typeOf, watchArtifacts } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import { linkPreview } from './linkpreview.ts'
@@ -243,9 +244,10 @@ function broadcastE2e() {
 }
 function broadcast(msg: ServerMsg) {
   const s = JSON.stringify(msg)
+  let sealed: boolean | undefined
   for (const [ws, who] of sockets) {
     if (ws.readyState !== ws.OPEN) continue
-    if (!who.remote || who.access?.all) { ws.send(s); continue }
+    if (!who.remote || (who.access?.all && !(who.encrypted ? false : sealed ??= mustSeal(who) || msg.type === 'artifacts'))) { ws.send(s); continue }
     const m = filterMsg(who, msg)
     if (m) ws.send(JSON.stringify(m))
   }
@@ -276,7 +278,7 @@ function broadcastSessions() {
   let full: string | null = null
   for (const [ws, who] of sockets) {
     if (ws.readyState !== ws.OPEN) continue
-    const all = !who.remote || who.access?.all
+    const all = !who.remote || (who.access?.all && !mustSeal(who))
     if (all && patchSockets.has(ws)) { if (patch) ws.send(patch); continue }
     if (all) { ws.send(full ??= `{"type":"sessions","sessions":[${[...now.values()].join(',')}]}`); continue }
     const m = filterMsg(who, { type: 'sessions', sessions: list })
@@ -287,6 +289,8 @@ function broadcastSessions() {
 // A push notification when a worker's turn ends and it waits on you: it finished and you did not
 // see it, it asks you something, or it needs a permission. A page that shows the session marks it
 // seen at once, so the status must hold for a moment first.
+// A push about a session: with no text for browsers that it must not reach in plain form.
+const notify = (n: { title: string; body: string; session: string }) => remoteNotify({ ...n, secret: sessions.get(n.session)?.meta.encryptedOnly })
 const NOTIFY: Record<string, string> = { waiting: 'Finished', asking: 'Has questions for you', permission: 'Needs your permission' }
 const lastStatus = new Map<string, string>()
 function notifyOnChange(s: Session) {
@@ -299,7 +303,7 @@ function notifyOnChange(s: Session) {
     if (m.status !== status) return
     // A page that shows the session marked the turn seen: 'asking' stays while asks are open.
     if (status !== 'permission' && !m.unread) return
-    remoteNotify({ title: m.title, body: pushBody(s.getEvents(), status) ?? NOTIFY[status], session: m.id })
+    remoteNotify({ secret: m.encryptedOnly, title: m.title, body: pushBody(s.getEvents(), status) ?? NOTIFY[status], session: m.id })
   }, 2000).unref()
 }
 
@@ -378,7 +382,7 @@ function launchFor(meta: SessionMeta): () => Launch {
         '--mcp-config', JSON.stringify({ mcpServers: { codinger: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp/${MCP_TOKEN}/look/${meta.id}` } } }),
         // Started with your MCP servers off: only Codinger's, until one is turned on (server/mcpservers.ts).
         ...(meta.mcp ? ['--strict-mcp-config'] : []),
-        '--allowedTools', `mcp__codinger__set_look,mcp__codinger__set_title,mcp__codinger__claim_changes,mcp__codinger__start_task,mcp__codinger__stop_task,mcp__codinger__list_tasks,mcp__codinger__show_artifact,mcp__codinger__show_file,${MAIL_TOOLS.map((t) => `mcp__codinger__${t}`).join(',')},mcp__codinger__list_workspaces,mcp__codinger__create_workspace,mcp__codinger__update_workspace,mcp__codinger__move_sessions_to_workspace${settings.estimates !== false ? ESTIMATE_TOOLS.map((t) => `,mcp__codinger__${t}`).join('') : ''}${meta.mcp && settings.mcpClaude !== false ? ',mcp__codinger__use_mcp_server' : ''}`,
+        '--allowedTools', `mcp__codinger__set_look,mcp__codinger__hub_encryption,mcp__codinger__set_title,mcp__codinger__claim_changes,mcp__codinger__start_task,mcp__codinger__stop_task,mcp__codinger__list_tasks,mcp__codinger__show_artifact,mcp__codinger__show_file,${MAIL_TOOLS.map((t) => `mcp__codinger__${t}`).join(',')},mcp__codinger__list_workspaces,mcp__codinger__create_workspace,mcp__codinger__update_workspace,mcp__codinger__move_sessions_to_workspace${settings.estimates !== false ? ESTIMATE_TOOLS.map((t) => `,mcp__codinger__${t}`).join('') : ''}${meta.mcp && settings.mcpClaude !== false ? ',mcp__codinger__use_mcp_server' : ''}`,
         // Agents ask with <ask> cards. The permission card cannot send answers to this tool, so an Allow would give the agent no answer.
         '--disallowedTools', 'AskUserQuestion',
         // Artifacts live in one folder for every session (server/artifacts.ts).
@@ -571,7 +575,7 @@ startNotes({ sessions: () => sessions.values(), settings: () => settings, usage:
 startTasks({ changed: (tasks) => broadcast({ type: 'tasks', tasks }), ended: taskEnded })
 startModelCheck()
 void providers()
-initBoards({ meta: (id) => sessions.get(id)?.meta, changed: (sessionId, board) => broadcast({ type: 'board', sessionId, board }), push: (n) => void remoteNotify(n) })
+initBoards({ meta: (id) => sessions.get(id)?.meta, changed: (sessionId, board) => broadcast({ type: 'board', sessionId, board }), push: (n) => void notify(n) })
 // Waits for the user's permission and unanswered critical items, on the boards (server/board.ts).
 function boardsAuto() {
   syncAuto([...sessions.values()].map((s) => ({
@@ -585,10 +589,14 @@ function boardsSoon() { if (!autoTimer) autoTimer = setTimeout(() => { autoTimer
 setInterval(boardsAuto, 15_000).unref()
 startMail({ sessions, create: createSession, workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } }, hidden: hiddenFor, changed: metaChanged, push: remoteNotify, cacheGuard: () => settings.cacheGuard ?? DEFAULT_CACHE_GUARD, interrupts: () => ({ on: !settings.noInterrupts, critical: !!settings.interruptCritical }) })
 // Messages to and from sessions on your other machines (server/remotemail.ts).
+startE2eTool({
+  meta: (id) => sessions.get(id)?.meta, artifact: (name) => listArtifacts().find((x) => x.name === name), markArtifact: (name, on) => { sealArtifact(name, on); artifactsChanged() },
+  changed: metaChanged, push: notify, note: (id, text) => { const s = sessions.get(id); if (s) noteTo(s, text) },
+})
 startRemoteMail({
   allowAll: () => settings.remoteMailAll === true,
   setAllowAll: (on: boolean) => { settings = { ...settings, remoteMailAll: on }; saveSettings(settings); broadcast({ type: 'settings', settings }) },
-  changed: metaChanged, push: remoteNotify, note: noteTo,
+  changed: metaChanged, push: notify, note: noteTo,
   workspace: (m) => { const id = wsOf(m); return { id, name: settings.workspaces?.find((w) => w.id === id)?.name ?? id } },
 })
 // Autopilot goes on in sessions the last server left between turns (a handed-on busy one
@@ -673,6 +681,8 @@ function hiddenFor(s: Session, parts: Part[]): { hidden?: string; tasks?: string
   out.push(...ended.map(endText))
   // Here, not in the system prompt: a session keeps that prompt as it is (promptOf).
   if (!s.meta.look || !Object.keys(s.meta.look).length) out.push(LOOK_NOTE)
+  const e2e = e2eNote(s.meta)
+  if (e2e) out.push(e2e)
   const board = unhandledNote(s.meta.id)
   if (board) out.push(board)
   return out.length ? { hidden: out.join('\n\n'), ...(ended.length ? { tasks: ended.map((t) => t.id) } : {}) } : {}
@@ -1030,7 +1040,7 @@ function lookTool(id: string): Tool {
 const UI_ORIGINS = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]
 // The hub's page (shared/hub.ts: hubOrigins) frames artifacts too, from its artifacts host (artifacts.codinger.app for web.codinger.app).
 const artifactsPort = await startHost(Number(process.env.ARTIFACTS_PORT ?? PORT + 1), () => [...UI_ORIGINS, ...hubOrigins(remoteStatus().hub)],
-  (headers, name) => artifactAllowed(headers, listArtifacts().find((x) => x.name === name)?.workspaces))
+  (headers, name) => { const a = listArtifacts().find((x) => x.name === name); return artifactAllowed(headers, a?.workspaces, a?.encryptedOnly) })
 const artifactsMsg = (): ServerMsg => ({ type: 'artifacts', artifacts: listArtifacts(), port: artifactsPort, prolifica: prolificaState(), dir: ARTIFACTS })
 watchArtifacts(() => broadcast(artifactsMsg()))
 
@@ -1206,6 +1216,12 @@ async function e2eApi(req: http.IncomingMessage, res: http.ServerResponse, metho
   if (method === 'POST' && what === 'sync' && tunnel && caller?.kind === 'machine') return send(res, 200, await e2eSync(caller, await json(req)))
   // The keys of your machines, for a paired browser.
   if (method === 'GET' && what === 'peers' && tunnel) return send(res, 200, e2ePeers())
+  // A key for an artifact's frame in a paired browser.
+  if (method === 'POST' && what === 'grant' && tunnel && caller?.kind === 'web') {
+    try { return send(res, 200, grant(String(req.headers[KEY_HEADER]), (await json(req)).pub)) } catch (e) { throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message) }
+  }
+  // A paired browser's push subscription: its notifications then come encrypted end to end.
+  if (method === 'POST' && what === 'push' && tunnel) return send(res, 200, { ok: keepSub((await json(req)).sub) })
   if (!mayE2e(req.headers)) throw new HttpError(403, 'Only the machine itself, or a paired browser, can do this')
   if (method === 'GET' && !what) return send(res, 200, e2eState())
   if (method !== 'POST') throw new HttpError(404, 'Not found')
@@ -1311,13 +1327,21 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'attention' && !id && method === 'POST') return send(res, 200, recordAttention(await json(req)))
   if (a === 'attention' && id === 'stats' && method === 'GET') return send(res, 200, attentionStats(Number(url.searchParams.get('days')) || 7))
   if (a === 'artifacts') {
-    if (!id && method === 'GET') { const m = artifactsMsg(); return send(res, 200, who.remote && m.type === 'artifacts' ? { ...m, artifacts: filterArtifacts(who.access, m.artifacts) } : m) }
+    if (!id && method === 'GET') { const m = artifactsMsg(); return send(res, 200, m.type === 'artifacts' ? { ...m, artifacts: artifactsFor(who, m.artifacts) } : m) }
     if (id && b === 'publish' && method === 'POST') {
       const body = await json(req)
       const vis = ['public', 'unlisted', 'private'].includes(body.visibility) ? body.visibility : undefined
       // It runs on; the page follows it in the artifact's publishing.
       try { startPublish(id, { visibility: vis, note: typeof body.note === 'string' ? body.note : undefined, v: Number(body.v) || undefined, replace: body.replace === true }) }
       catch (e) { throw new HttpError(400, (e as Error).message) }
+      return send(res, 200, { ok: true })
+    }
+    if (id && b === 'encrypted' && method === 'POST') {
+      if (!mayE2e(req.headers, who)) throw new HttpError(403, 'Change this on the machine itself, or in a paired browser')
+      const on = (await json(req)).on === true
+      if (on && e2eLevel() === 'off') throw new HttpError(400, 'Turn end-to-end encryption on first (Settings → Remote access)')
+      try { sealArtifact(id, on) } catch (e) { throw new HttpError(400, (e as Error).message) }
+      artifactsChanged()
       return send(res, 200, { ok: true })
     }
     if (id && b === 'star' && method === 'POST') {
@@ -1535,7 +1559,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     const title = (id: string) => sessions.get(id)?.meta.title ?? null
     if (id === 'ledger') {
       // A caller that does not see a session gets no title for it (server/sharing.ts).
-      const shown = (cid: string | null | undefined) => !who.remote || (!!cid && !!sessions.get(cid) && levelIn(who, sessions.get(cid)!.meta.workspace) != null && sessions.get(cid)!.meta.kind === 'worker')
+      const shown = (cid: string | null | undefined) => !who.remote || (!!cid && !seals(who, cid) && !!sessions.get(cid) && levelIn(who, sessions.get(cid)!.meta.workspace) != null && sessions.get(cid)!.meta.kind === 'worker')
       let sums: Record<string, string> | undefined
       try { sums = JSON.parse(url.searchParams.get('sums') ?? 'null') ?? undefined } catch {}
       return send(res, 200, { ...usageLedger.ledger(title, Number(url.searchParams.get('after')) || 0, sums, shown), costs: costs.days(), rate: meter.rate() })
@@ -1546,22 +1570,24 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (a === 'meter' && method === 'GET') return send(res, 200, { rate: meter.rate(), five: meter.pairs('five'), seven: meter.pairs('seven') })
   // The palette's search of the transcripts (server/search.ts), over the sessions this caller sees.
   if (a === 'search' && !id && method === 'GET') {
-    const ids = [...sessions.values()].filter((x) => x.meta.kind === 'worker' && (!who.remote || levelIn(who, x.meta.workspace) != null)).map((x) => x.meta.id)
+    const ids = [...sessions.values()].filter((x) => x.meta.kind === 'worker' && !seals(who, x.meta.id) && (!who.remote || levelIn(who, x.meta.workspace) != null)).map((x) => x.meta.id)
     return send(res, 200, searchTranscripts(ids, url.searchParams.get('q') ?? ''))
   }
   if (a === 'history' && !id && method === 'GET') {
     const byClaude = new Map(metas().map((m) => [m.claudeSessionId, m.id]))
+    const sidOf = (h: { id: string; title: string }) => byClaude.get(h.id) ?? /^codinger-([0-9a-f]{8})$/.exec(h.title)?.[1] ?? ''
     const q = (url.searchParams.get('q') ?? '').toLowerCase()
     const items = listHistory()
-      .filter((h) => !h.continuedIn && !h.cwd.startsWith(DATA))
+      .filter((h) => !h.continuedIn && !h.cwd.startsWith(DATA) && !seals(who, sidOf(h)))
       .filter((h) => !q || `${h.title} ${h.cwd} ${h.firstPrompt} ${h.lastPrompt}`.toLowerCase().includes(q))
       .slice(0, 300)
       // Codinger names each Claude Code run it starts after its session (claudeName). A session
       // can have older conversations, and a deleted session leaves its conversations: they all
       // come from Codinger, not from a terminal.
-      .map((h) => ({ ...h, codingerId: byClaude.get(h.id) ?? /^codinger-([0-9a-f]{8})$/.exec(h.title)?.[1] ?? null }))
+      .map((h) => ({ ...h, codingerId: sidOf(h) || null }))
     return send(res, 200, items)
   }
+  if (a === 'history' && id && b === 'resume' && method === 'POST' && metas().some((m) => m.claudeSessionId === id && seals(who, m.id))) throw new HttpError(403, 'This session is "encrypted only"')
   if (a === 'history' && id && b === 'resume' && method === 'POST') return send(res, 200, resumeHistory(id).meta)
   if (a === 'recent-dirs' && method === 'GET') {
     const seen = new Map<string, { path: string; ts: number; source: string }>()
@@ -1570,7 +1596,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       const cur = seen.get(p)
       if (!cur || cur.ts < ts) seen.set(p, { path: p, ts, source: cur && cur.source !== source ? 'both' : source })
     }
-    for (const m of metas()) if (m.kind === 'worker') add(m.cwd, m.lastActivity, 'codinger')
+    for (const m of metas()) if (m.kind === 'worker' && !seals(who, m.id)) add(m.cwd, m.lastActivity, 'codinger')
     for (const h of listHistory()) add(h.cwd, h.mtime, 'claude')
     const dirs = [...seen.values()].filter((d) => fs.existsSync(d.path)).sort((x, y) => y.ts - x.ts).slice(0, 60)
     return send(res, 200, dirs)
@@ -1714,6 +1740,13 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     if (typeof body.workspace === 'string' && s.meta.kind === 'worker') {
       if (levelIn(who, body.workspace) !== 'write') throw new HttpError(403, `${remoteName()} does not let this caller move a session to that workspace`)
       toWorkspace(s.meta, body.workspace)
+    }
+    if (typeof body.encryptedOnly === 'boolean') {
+      if (!mayE2e(req.headers, who)) throw new HttpError(403, 'Change this on the machine itself, or in a paired browser')
+      if (body.encryptedOnly && e2eLevel() === 'off') throw new HttpError(400, 'Turn end-to-end encryption on first (Settings → Remote access)')
+      s.meta.encryptedOnly = body.encryptedOnly || undefined
+      // A page that is not encrypted has the transcript open: it connects again, and gets the name only.
+      if (body.encryptedOnly) for (const [ws, w] of sockets) if (w.remote && !w.encrypted) ws.close(1012, 'Encrypted only')
     }
     if (typeof body.starred === 'boolean' && s.meta.kind === 'worker') s.meta.starred = body.starred || undefined
     if (typeof body.archived === 'boolean' && s.meta.kind === 'worker') { s.meta.archived = body.archived; if (body.archived) s.stop() }
@@ -1903,6 +1936,12 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       try { await decideRemote(s, String(c), choice, String(body.note ?? '')) } catch (e) { throw new HttpError(404, (e as Error).message) }
       return send(res, 200, { ok: true })
     }
+    // Your answer to what this session asked for with hub_encryption.
+    case 'encryption':
+      if (!mayE2e(req.headers, who)) throw new HttpError(403, 'Answer this on the machine itself, or in a paired browser')
+      try { answerE2e(s.meta, String(c), body.yes === true, String(body.note ?? '')) } catch (e) { throw new HttpError(400, (e as Error).message) }
+      artifactsChanged(); metaChanged()
+      return send(res, 200, { ok: true })
     // Your Start (start: true) or Do not start on a session that this session asked to start
     // (start_session). note: your words to this session.
     case 'start':
@@ -2013,7 +2052,7 @@ const server = http.createServer(async (req, res) => {
     // this machine's token (a caller would then act as this machine there).
     if (req.headers['x-codinger-remote'] && (url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/'))) throw new HttpError(403, 'Not through web.codinger.app')
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
-    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), boardTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
+    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), boardTool(look), e2eTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
     // The web UI asks this first; here it is a machine's own page.
     if (url.pathname === '/_remote/whoami') return send(res, 200, { web: false })
     if (url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || /^\/api\/remote\/push\/(key|subscribe|unsubscribe)$/.test(url.pathname)) return await remoteProxy(req, res, url)
@@ -2051,7 +2090,7 @@ function serveStatic(p: string, res: http.ServerResponse, base = '') {
 // ---- websocket --------------------------------------------------------------
 
 const wss = new WebSocketServer({ noServer: true })
-sharingDeps({ session: (id) => sessions.get(id)?.meta, workspaces: () => settings.workspaces ?? [], tasks: allTasks })
+sharingDeps({ session: (id) => sessions.get(id)?.meta, workspaces: () => settings.workspaces ?? [], tasks: allTasks, sessions: metas, sealed: (name) => !!listArtifacts().find((x) => x.name === name)?.encryptedOnly })
 // New sharing: each caller's page connects again, and gets what it may see now.
 onSharingChange(() => { for (const [ws, who] of sockets) if (who.remote) ws.close(1012, 'Sharing changed') })
 server.on('upgrade', (req, socket, head) => {

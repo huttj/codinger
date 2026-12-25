@@ -2661,3 +2661,6 @@ button.running-task.bg-task { cursor: pointer; }
 .pair-dialog p, .pair-dialog ol { margin: 0; }
 .pair-dialog ol { padding-left: 20px; }
 .pair-dialog .pair-code { font: 600 calc(34px * var(--fs, 1)) var(--mono, monospace); letter-spacing: .08em; text-align: center; padding: 10px 0; }
+.only-mark { display: inline-flex; align-items: center; color: var(--ok); line-height: 0; }
+.locked-note { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 60px 24px; }
+.locked-note p { margin: 0; max-width: 46ch; }

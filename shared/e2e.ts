@@ -1,6 +1,9 @@
 // End-to-end encryption through the hub: the setting, and what the pages hear of it
 // (docs/hub-encryption-design.md). The protocol is in noise.ts, pairing.ts and tunnel.ts.
 
+// The address on a machine that takes encrypted connections (tunnel.ts).
+export const TUNNEL_PATH = '/_e2e'
+
 // off: nothing is encrypted end to end. enabled: paired browsers and machines are; others work without
 // it. required: this machine refuses what is not.
 export type E2eLevel = 'off' | 'enabled' | 'required'

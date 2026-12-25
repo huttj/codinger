@@ -34,7 +34,8 @@ import { DEFAULT_HUB, hubName } from '../shared/hub.ts'
 import type { RemoteStatus } from '../shared/types.ts'
 import { DATA } from './store.ts'
 import { iconOf } from './icons.ts'
-import { e2eIncoming, e2eLevel, e2ePeer, gzip, packs, startE2e } from './e2e.ts'
+import { dropSubs, e2eIncoming, e2eLevel, e2ePeer, gzip, keepSub, packs, pushSubs, startE2e } from './e2e.ts'
+import { encrypt, endpointId, type PushNote } from '../shared/webpush.ts'
 import { TUNNEL_PATH, TunnelError, type Handlers, type Pipe, type Req, type Res, type Sock } from '../shared/tunnel.ts'
 import { accessFor } from '../shared/sharing.ts'
 import { readSafe, writeSafe } from './safefile.ts'
@@ -323,18 +324,20 @@ class TunnelChan {
 }
 
 // What comes out of an encrypted connection, replayed here as request() and Chan do.
-function tunnelHandlers(from: Caller): Handlers {
-  const local = `127.0.0.1:${port}`
+// key: the paired browser's or machine's public key (KEY_HEADER). artifacts: only the artifacts server answers.
+export const KEY_HEADER = 'x-codinger-key'
+function tunnelHandlers(from: Caller, artifacts: boolean, key: string): Handlers {
+  const to = artifacts ? artPort : port, local = `127.0.0.1:${to}`
   const headersOf = (h: Record<string, string>) => {
     const low = Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), String(v)]))
-    return { ...localHeaders(Object.fromEntries(REQ_HEADERS.flatMap((k) => low[k] ? [[k, low[k]]] : [])), from, true), host: local, origin: `http://${local}`, 'x-codinger-remote': '1' }
+    return { ...localHeaders(Object.fromEntries(REQ_HEADERS.flatMap((k) => low[k] ? [[k, low[k]]] : [])), from, true), host: local, ...(artifacts ? { 'x-codinger-base': `/m/${saved.name}` } : { origin: `http://${local}` }), 'x-codinger-remote': '1', [KEY_HEADER]: key }
   }
   return {
     http: (q: Req) => new Promise<Res>((ok, no) => {
       if (!q.path.startsWith('/')) throw new Error('Bad address')
-      const r = http.request({ host: '127.0.0.1', port, method: q.method, path: q.path, headers: headersOf(q.headers), signal: q.signal }, (res) => {
+      const r = http.request({ host: '127.0.0.1', port: to, method: q.method, path: q.path, headers: headersOf(q.headers), signal: q.signal }, (res) => {
         const headers: Record<string, string> = {}
-        for (const h of RES_HEADERS) { const v = res.headers[h]; if (v) headers[h] = String(v) }
+        for (const h of artifacts ? [...RES_HEADERS, 'location'] : RES_HEADERS) { const v = res.headers[h]; if (v) headers[h] = String(v) }
         const status = res.statusCode ?? 502
         const gz = status === 200 && packs(headers['content-type'] ?? '')
         if (!gz && res.headers['content-length']) headers['content-length'] = String(res.headers['content-length'])
@@ -345,6 +348,7 @@ function tunnelHandlers(from: Caller): Handlers {
       else r.end()
     }),
     ws: (p: string, s: Sock) => {
+      if (artifacts) return s.close()
       const early: string[] = [], ws = new WebSocket(`ws://${local}${p.startsWith('/') ? p : '/'}`, { headers: headersOf({}) })
       const out = batch((list) => { for (const d of list) s.send(d) })
       s.onmessage = (e) => { if (ws.readyState === WebSocket.OPEN) ws.send(e.data); else early.push(e.data) }
@@ -489,6 +493,8 @@ export async function remoteProxy(req: http.IncomingMessage, res: http.ServerRes
   const own = url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/')
   const target = own ? url.pathname.replace(/^\/api\/remote/, '/_remote') : url.pathname.replace(/^\/api\/remote/, '')
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await new Promise<Buffer>((resolve) => { const b: Buffer[] = []; req.on('data', (d) => b.push(d)); req.on('end', () => resolve(Buffer.concat(b))) })
+  // This machine's own page takes its notifications encrypted end to end (remoteNotify).
+  if (url.pathname === '/api/remote/push/subscribe' && body) try { keepSub((JSON.parse(String(body)) as { sub?: unknown }).sub) } catch { /* the hub says what is wrong */ }
   const far = own ? null : await throughTunnel(target + url.search, { method: req.method, headers: Object.fromEntries(REQ_HEADERS.flatMap((h) => req.headers[h] ? [[h, String(req.headers[h])]] : [])), body: body ?? null })
   const r = far ?? await fetch(hubUrl() + target + url.search, {
     method: req.method,
@@ -558,21 +564,45 @@ export async function hubFetch(target: string, init: { method?: string; body?: u
 // A push notification to each browser that subscribed (remote/src/push.ts), if this machine is connected.
 // Why no notification went, or null when one did. A hub from before October 2026 does not say how
 // many browsers took it: then a push it took counts as sent.
-export async function remoteNotify(n: { title: string; body: string; session: string; icon?: string }): Promise<string | null> {
+//
+// With end-to-end encryption (server/e2e.ts), the text goes encrypted to each browser that this machine
+// has the subscription of. The others get it in plain form at "enabled"; at "required", and for an
+// "encrypted only" session (secret), they get no text.
+export async function remoteNotify(n: { title: string; body: string; session: string; icon?: string; secret?: boolean }): Promise<string | null> {
   if (!saved.token || !saved.on) return 'this machine is not linked to the Codinger hub, or the link is off'
-  n = { ...n, icon: n.icon ?? iconOf(n.session) }
+  const { secret, ...rest } = n
+  const note = { ...rest, icon: n.icon ?? iconOf(n.session) }
+  const quiet = { title: 'Codinger', body: 'A session needs you', session: n.session }
   try {
-    const r = await fetch(hubUrl() + '/_remote/push/send', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${saved.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(n),
-    })
-    if (!r.ok) return `the hub answered ${r.status}`
-    const j = await r.json().catch(() => ({})) as { sent?: number; failed?: number }
-    if (j.sent === 0) return j.failed ? `the push service refused it for all ${j.failed} browsers that have notifications on` : 'no browser or phone has notifications on for Codinger'
-    return null
+    if (e2eLevel() === 'off' && !secret) return said(await sendAll(note))
+    const r = await hubFetch('/_remote/push/subs')
+    // A hub that does not know this sends the text without the content.
+    if (!r.ok) { await r.body?.cancel(); return said(await sendAll(quiet)) }
+    const on = new Set((await r.json() as { subs: string[] }).subs)
+    const mine = await Promise.all(pushSubs().map(async (s) => ({ s, id: await endpointId(s.endpoint) })))
+    const gone = new Set(mine.filter((x) => !on.has(x.id)).map((x) => x.s.endpoint))
+    if (gone.size) dropSubs((s) => gone.has(s.endpoint))
+    const ours = mine.filter((x) => on.has(x.id)), others = [...on].filter((id) => !ours.some((x) => x.id === id))
+    const total = { sent: 0, failed: 0 }
+    await Promise.all(ours.map(async ({ s }) => {
+      const text = JSON.stringify({ title: note.title.slice(0, 200), body: note.body.slice(0, 500), machine: saved.name, session: note.session, ...(note.icon && note.icon.length <= 2600 ? { icon: note.icon } : {}) } satisfies PushNote)
+      const f = await hubFetch('/_remote/push/forward', { method: 'POST', body: { endpoint: s.endpoint, data: Buffer.from(await encrypt(s, new TextEncoder().encode(text))).toString('base64') } })
+      const j = await f.json().catch(() => ({})) as { sent?: number }
+      if (j.sent) total.sent++; else total.failed++
+    }))
+    if (others.length) {
+      const o = await sendAll({ ...(secret || e2eLevel() === 'required' ? quiet : note), only: others })
+      total.sent += o.sent ?? 0; total.failed += o.failed ?? 0
+    }
+    return said(total)
   } catch (e) { return `the hub did not answer (${e instanceof Error ? e.message : e})` }
 }
+async function sendAll(body: object): Promise<{ sent?: number; failed?: number }> {
+  const r = await hubFetch('/_remote/push/send', { method: 'POST', body })
+  if (!r.ok) throw new Error(`${r.status}`)
+  return await r.json().catch(() => ({})) as { sent?: number; failed?: number }
+}
+const said = (j: { sent?: number; failed?: number }) => j.sent === 0 ? j.failed ? `the push service refused it for all ${j.failed} browsers that have notifications on` : 'no browser or phone has notifications on for Codinger' : null
 
 // A WebSocket to /api/remote/m/<name>/…: one to the hub, joined to it.
 const wss = new WebSocketServer({ noServer: true })

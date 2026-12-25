@@ -21,6 +21,8 @@ export type Artifact = {
   // The workspaces it shows in: those of the sessions that changed it (or showed it, if none changed it); none: main.
   workspaces?: string[]
   published?: ArtifactPublished
+  encryptedOnly?: boolean // it goes only through connections that are encrypted end to end (server/e2etool.ts)
+  locked?: boolean        // this caller has none, so it gets the name only
   starred?: number        // when the user starred it
   archived?: number       // when the user archived it: the Artifacts page lists it only in archive mode
   latest?: number         // its newest version

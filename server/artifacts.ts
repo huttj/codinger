@@ -41,7 +41,7 @@ fs.mkdirSync(BLOBS, { recursive: true })
 type Version = { n: number; at: number; files: Record<string, string>; turn?: string; note?: string }
 // starred: when the user starred it (the star shows on every device that connects here).
 // archived: when the user archived it (archiveArtifact). A new version takes it out of the archive.
-type Rec = { created?: ArtifactTouch; edits: ArtifactTouch[]; published?: ArtifactPublished; versions?: Version[]; starred?: number; archived?: number }
+type Rec = { created?: ArtifactTouch; edits: ArtifactTouch[]; published?: ArtifactPublished; versions?: Version[]; starred?: number; archived?: number; encryptedOnly?: boolean }
 let record: Record<string, Rec> = readSafe(RECORD) ?? {}
 // Publishes from before the history was kept: the version that went up is the last one kept before it.
 for (const r of Object.values(record)) {
@@ -181,7 +181,7 @@ export function listArtifacts(): Artifact[] {
   for (const e of fs.readdirSync(ARTIFACTS, { withFileTypes: true })) {
     if (!e.isDirectory() || !NAME_RE.test(e.name) || !fs.existsSync(path.join(dirOf(e.name), 'index.html'))) continue
     const r = record[e.name] ?? { edits: [] }
-    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, archived: r.archived, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at, note }) => ({ n, at, ...(note ? { note } : {}) })), workspaces: workspacesOf(r) }
+    const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, encryptedOnly: r.encryptedOnly, archived: r.archived, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at, note }) => ({ n, at, ...(note ? { note } : {}) })), workspaces: workspacesOf(r) }
     try { const m = manifest(e.name); a.title = m.title || e.name; a.description = m.description; if (!r.published && m.isle) a.isle = m.isle } catch (err) { a.error = `artifact.json: ${(err as Error).message}` }
     if (publishing[e.name]) a.publishing = publishing[e.name]
     out.push(a)
@@ -202,6 +202,14 @@ export function starArtifact(name: string, on: boolean) {
   const r = recOf(name)
   if (on) r.starred ??= Date.now()
   else delete r.starred
+  saveRecord()
+}
+
+export function sealArtifact(name: string, on: boolean) {
+  if (!NAME_RE.test(name) || !fs.existsSync(dirOf(name))) throw new Error(`There is no artifact "${name}".`)
+  const r = recOf(name)
+  if (on) r.encryptedOnly = true
+  else delete r.encryptedOnly
   saveRecord()
 }
 

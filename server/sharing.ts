@@ -12,12 +12,12 @@ import { accessFor, callerKey, type Access, type Level } from '../shared/sharing
 import type { RemoteAccess, ServerMsg, SessionMeta, Settings, Task } from '../shared/types.ts'
 import type { Artifact } from '../shared/artifacts.ts'
 import { MAIN, workspaceIn, type Workspace } from '../shared/workspaces.ts'
-import { callerOf, remoteName, remoteStatus, sharing } from './remote.ts'
+import { callerOf, remoteName, remoteStatus, sharing, TUNNEL_HEADER } from './remote.ts'
 import { hubName } from '../shared/hub.ts'
 
 // name: for messages that say what it may not do; via: for the transcript, under each message it sends.
 // machine: one of your machines (not a browser), as the hub says.
-export type Who = { remote: false } | { remote: true; access: Access | null; name: string; via: string; machine: boolean }
+export type Who = { remote: false } | { remote: true; access: Access | null; name: string; via: string; machine: boolean; encrypted: boolean }
 type Some = Extract<Access, { all: false }>
 
 export class Denied extends Error { status = 403 }
@@ -29,7 +29,7 @@ export function whoIs(headers: http.IncomingHttpHeaders): Who {
   const access = accessFor(sharing(), caller ? callerKey(caller) : null)
   const hub = hubName(remoteStatus().hub)
   const name = !caller ? `a caller that the hub does not name (update ${hub})` : caller.kind === 'web' ? `browsers at ${hub}` : caller.name
-  return { remote: true, access, name, via: caller?.kind === 'machine' ? caller.name : hub, machine: caller?.kind === 'machine' }
+  return { remote: true, access, name, via: caller?.kind === 'machine' ? caller.name : hub, machine: caller?.kind === 'machine', encrypted: !!headers[TUNNEL_HEADER] }
 }
 
 // What the page of a caller hears of its access, in its hello. Nothing for "everything".
@@ -43,9 +43,40 @@ type Deps = {
   session(id: string): SessionMeta | undefined
   workspaces(): Workspace[]
   tasks(): Task[]
+  sessions(): SessionMeta[]
+  sealed(artifact: string): boolean
 }
 let deps: Deps
 export const sharingDeps = (d: Deps) => { deps = d }
+
+// ---- encrypted only (server/e2etool.ts) ------------------------------------------------
+//
+// A caller whose connection is not encrypted end to end gets the name of such a session or artifact,
+// and nothing of it, whatever this machine shares with it.
+
+const plain = (who: Who) => who.remote && !who.encrypted
+export const seals = (who: Who, sid: string) => plain(who) && !!deps.session(sid)?.encryptedOnly
+// A broadcast to this caller must be looked at.
+export const mustSeal = (who: Who) => plain(who) && deps.sessions().some((m) => m.encryptedOnly)
+const lockedMeta = (m: SessionMeta): SessionMeta => ({
+  id: m.id, kind: m.kind, title: m.title, cwd: '', parentId: m.parentId, model: null, permissionMode: m.permissionMode, claudeSessionId: '', started: m.started,
+  createdAt: m.createdAt, lastActivity: m.lastActivity, status: m.status, running: m.running, unread: m.unread, compacting: false, lastText: '', error: null, context: { used: 0, window: m.context.window },
+  pendingAsks: 0, archived: m.archived, order: m.order, workspace: m.workspace, group: m.group, look: m.look, starred: m.starred, encryptedOnly: true, locked: true, readOnly: true,
+})
+const lockMetas = (list: SessionMeta[]) => list.map((m) => m.encryptedOnly ? lockedMeta(m) : m)
+const lockArtifact = (a: Artifact): Artifact => a.encryptedOnly ? { name: a.name, title: a.title, mtime: 0, edits: [], workspaces: a.workspaces, archived: a.archived, encryptedOnly: true, locked: true } : a
+function seal(who: Who, m: ServerMsg): ServerMsg | null {
+  if (!plain(who)) return m
+  switch (m.type) {
+    case 'hello': case 'sessions': return { ...m, sessions: lockMetas(m.sessions) }
+    case 'sessionsPatch': return { ...m, changed: lockMetas(m.changed) }
+    case 'tasks': return { ...m, tasks: m.tasks.filter((t) => !seals(who, t.sid)) }
+    case 'artifacts': return { ...m, artifacts: m.artifacts.map(lockArtifact) }
+    case 'event': case 'delta': case 'truncate': case 'run': case 'preview': case 'board': case 'showDoc': return seals(who, m.sessionId) ? null : m
+    default: return m
+  }
+}
+const needsLock = (what: string) => new Denied(`This ${what} is "encrypted only". Pair this browser or machine with ${remoteName()} in Settings → Remote access.`)
 
 const wsOf = (m: SessionMeta) => workspaceIn(m.workspace, deps.workspaces())
 const anyWrite = (a: Some) => Object.values(a.ws).includes('write')
@@ -69,6 +100,11 @@ const WRITER_READS = new Set(['usage', 'meter', 'costs', 'estimates', 'history',
 // An API request (/api/<a>/<id>/<b>…). Throws Denied, or a 404 for a session the caller does not see.
 export function checkApi(who: Who, method: string, [a, id, b]: string[], notFound: (what: string) => Error) {
   if (!who.remote) return
+  if (plain(who)) {
+    if (a === 'sessions' && id && seals(who, id)) throw needsLock('session')
+    if (a === 'tasks' && id && seals(who, deps.tasks().find((x) => x.id === id)?.sid ?? '')) throw needsLock('session')
+    if (a === 'artifacts' && id && deps.sealed(id)) throw needsLock('artifact')
+  }
   // The usage ledger goes to each of your machines whatever this machine shares, so that the cost
   // totals are the same everywhere. The route leaves out the titles of sessions the caller does not see.
   if (who.machine && a === 'usage' && id === 'ledger' && method === 'GET') return
@@ -116,7 +152,9 @@ export function checkApi(who: Who, method: string, [a, id, b]: string[], notFoun
 }
 
 // A WebSocket message, as a caller with some access gets it; null: it gets none.
-export function filterMsg(who: Who, m: ServerMsg): ServerMsg | null {
+export function filterMsg(who: Who, msg: ServerMsg): ServerMsg | null {
+  const m = seal(who, msg)
+  if (!m) return null
   if (!who.remote || who.access?.all) return m
   const acc = who.access
   if (!acc) return m.type === 'hello' ? { ...m, sessions: [], settings: filterSettings(null, m.settings), access: accessNote(who) } : null
@@ -133,7 +171,8 @@ export function filterMsg(who: Who, m: ServerMsg): ServerMsg | null {
   }
 }
 
-export const filterTasks = (who: Who, tasks: Task[]) => !who.remote || who.access?.all ? tasks : who.access ? tasks.filter((t) => sessionLevel(who.access as Some, t.sid)) : []
+export const filterTasks = (who: Who, all: Task[], tasks = all.filter((t) => !seals(who, t.sid))) => !who.remote || who.access?.all ? tasks : who.access ? tasks.filter((t) => sessionLevel(who.access as Some, t.sid)) : []
+export const artifactsFor = (who: Who, list: Artifact[]) => !who.remote ? list : filterArtifacts(who.access, plain(who) ? list.map(lockArtifact) : list)
 export function filterArtifacts(acc: Access | null, list: Artifact[]): Artifact[] {
   if (acc?.all) return list
   return acc ? list.filter((x) => (x.workspaces?.length ? x.workspaces : [MAIN]).some((w) => acc.ws[workspaceIn(w, deps.workspaces())])) : []
@@ -157,8 +196,9 @@ function filterSettings(acc: Some | null, s: Settings): Settings {
 }
 
 // An artifact page through artifacts.codinger.app: only from a workspace the caller sees.
-export function artifactAllowed(headers: http.IncomingHttpHeaders, workspaces: string[] | undefined): boolean {
+export function artifactAllowed(headers: http.IncomingHttpHeaders, workspaces: string[] | undefined, sealed = false): boolean {
   const who = whoIs(headers)
+  if (sealed && plain(who)) return false
   if (!who.remote || who.access?.all) return true
   return filterArtifacts(who.access, [{ workspaces } as Artifact]).length > 0
 }

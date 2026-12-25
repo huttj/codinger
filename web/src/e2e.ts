@@ -5,54 +5,13 @@
 // A paired machine is never reached in plain form by itself: when the encrypted connection fails, the
 // requests fail, until it works or you click Continue without encryption (goPlain).
 
-import type { Device, E2eLevel, LinkState, PeerInfo } from '../../shared/e2e.ts'
-import { newKeyPair, type Bytes, type KeyPair } from '../../shared/noise.ts'
-import { fromB64, pairGuest, Tunnel, TunnelError, TUNNEL_PATH, type Pairing, type Pipe, type Sock } from '../../shared/tunnel.ts'
+import type { E2eLevel, Device, LinkState, PeerInfo } from '../../shared/e2e.ts'
+import type { KeyPair } from '../../shared/noise.ts'
+import { dialTo, keep, kept, makeKey, openKey, type KeptKey, type Pin } from './e2ekeep.ts'
+import { fromB64, pairGuest, Tunnel, TunnelError, TUNNEL_PATH, type Pairing, type Sock } from '../../shared/tunnel.ts'
 
-// level: the machine's setting, as it last said inside the encrypted connection.
-type Pin = Device & { level?: E2eLevel }
 type Ctx = { machines(): { name: string; id?: string }[]; changed(): void; reconnect(machine: string): void }
 let ctx: Ctx = { machines: () => [], changed: () => {}, reconnect: () => {} }
-
-// ---- what this browser keeps: IndexedDB, as localStorage and cookies hold only text -------------
-//
-// The private key is a CryptoKey that is not extractable: the page can use it and cannot read it.
-// Safari 26.6 loses an X25519 key it saves there (the read gives null). Then the browser keeps it
-// encrypted by an AES key that is not extractable, which Safari does keep.
-
-type KeptKey = { pub: Bytes; priv?: CryptoKey; wrap?: CryptoKey; iv?: Bytes; blob?: ArrayBuffer }
-const db = () => new Promise<IDBDatabase>((ok, no) => {
-  const r = indexedDB.open('codinger-e2e', 1)
-  r.onupgradeneeded = () => r.result.createObjectStore('kept')
-  r.onsuccess = () => ok(r.result)
-  r.onerror = () => no(r.error)
-})
-async function kept<V>(k: string): Promise<V | undefined> {
-  const d = await db()
-  try { return await new Promise((ok, no) => { const r = d.transaction('kept').objectStore('kept').get(k); r.onsuccess = () => ok(r.result as V); r.onerror = () => no(r.error) }) } finally { d.close() }
-}
-async function keep(k: string, v: unknown) {
-  const d = await db()
-  try { await new Promise<void>((ok, no) => { const t = d.transaction('kept', 'readwrite'); t.objectStore('kept').put(v, k); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error) }) } finally { d.close() }
-}
-async function openKey(k: KeptKey | undefined): Promise<KeyPair | null> {
-  if (!k) return null
-  if (k.priv) return { pub: k.pub, priv: k.priv }
-  if (!k.wrap || !k.blob || !k.iv) return null
-  return { pub: k.pub, priv: await crypto.subtle.unwrapKey('pkcs8', k.blob, k.wrap, { name: 'AES-GCM', iv: k.iv }, 'X25519', false, ['deriveBits']) }
-}
-async function makeKey(): Promise<KeyPair> {
-  const a = await newKeyPair()
-  // Safari fails here with an error or without one, so read it back.
-  try { await keep('key', a satisfies KeptKey); const back = await openKey(await kept('key')); if (back) return back } catch { /* the other way */ }
-  const b = await newKeyPair(true), iv = crypto.getRandomValues(new Uint8Array(12))
-  const wrap = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['wrapKey', 'unwrapKey'])
-  await keep('key', { pub: b.pub, wrap, iv, blob: await crypto.subtle.wrapKey('pkcs8', b.priv, wrap, { name: 'AES-GCM', iv }) } satisfies KeptKey)
-  const back = await openKey(await kept('key'))
-  if (!back) throw new Error('This browser cannot keep a key. Is this a private window?')
-  void navigator.storage?.persist?.().catch(() => {})
-  return back
-}
 
 let key: KeyPair | null = null
 let pins: Pin[] = []
@@ -62,15 +21,42 @@ export async function startE2e(c: Ctx) {
   ctx = c
   if (!window.isSecureContext || !window.indexedDB) return
   pins = await kept<Pin[]>('machines') ?? []
-  key = await openKey(await kept('key'))
-  if (!key && pins.length) lostKey = true
+  key = await openKey(await kept<KeptKey>('key'))
+  if (pins.length) await startWorker()
 }
-// The list of machines is there and the key is not.
-let lostKey = false
+
+// The service worker (sw/main.ts) gets what the browser loads itself (images, video, PDFs, a file in a
+// new tab) through an encrypted connection of its own. Until it does, a paired machine's files show
+// nothing (store.ts, media): the browser would load them in plain form.
+let worker = false
+export const workerOn = () => worker
+async function startWorker() {
+  if (worker || !navigator.serviceWorker) return
+  try {
+    const reg = await navigator.serviceWorker.register('/sw.js')
+    const on = () => !!navigator.serviceWorker.controller
+    if (!on()) await new Promise<void>((r) => {
+      const t = setTimeout(r, 8000)
+      navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(t); r() })
+      // After a hard reload the worker runs, but not for this page: it must claim it.
+      void navigator.serviceWorker.ready.then(() => { if (on()) { clearTimeout(t); r() } else reg.active?.postMessage({ type: 'claim' }) })
+    })
+    worker = on()
+  } catch { /* files stay hidden */ }
+  if (worker) ctx.changed()
+}
+// A file of a machine that must come through the worker: it is paired, and you did not say to go on without.
+export const needsWorker = (url: string) => { const m = TO.exec(url); return !!m && paired(m[1]) && !plainOk.has(m[1]) }
 const savePins = () => keep('machines', pins)
 
 const idOf = (machine: string) => ctx.machines().find((m) => m.name === machine)?.id
 const pinOf = (machine: string) => { const id = idOf(machine); return (id && pins.find((p) => p.id === id)) || pins.find((p) => p.name === machine) }
+// A machine that got another name: the worker knows machines by name only.
+export function namesNow() {
+  let n = false
+  for (const p of pins) { const m = p.id && ctx.machines().find((x) => x.id === p.id); if (m && m.name !== p.name) { p.name = m.name; n = true } }
+  if (n) void savePins()
+}
 export const paired = (machine: string) => !!pinOf(machine)
 
 // ---- the state of each machine, for the lock ------------------------------------------------
@@ -95,15 +81,7 @@ export function goEncrypted(machine: string) { plainOk.delete(machine); links.de
 
 // ---- the encrypted connections ----------------------------------------------------------------
 
-function dial(machine: string): Promise<Pipe> {
-  return new Promise((ok, no) => {
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/m/${machine}${TUNNEL_PATH}`)
-    const pipe: Pipe = { send: (s) => { if (ws.readyState === WebSocket.OPEN) ws.send(s) }, close: () => ws.close(), onText: () => {}, onClose: () => {} }
-    ws.onopen = () => ok(pipe)
-    ws.onmessage = (e) => pipe.onText(String(e.data))
-    ws.onclose = () => { no(new TunnelError('offline', `${machine} does not answer`)); pipe.onClose() }
-  })
-}
+const dial = (machine: string) => dialTo(`/m/${machine}${TUNNEL_PATH}`, machine)
 
 const DAY = 24 * 3600_000
 const tunnels = new Map<string, Promise<Tunnel>>()
@@ -203,12 +181,13 @@ export async function pairWith(machine: string) {
   ctx.changed()
   const until = Date.now() + 5 * 60_000
   try {
-    if (!key) { key = await makeKey(); lostKey = false }
+    key ??= await openKey(await makeKey('key'))
+    if (!key) throw new Error('This browser cannot keep a key')
   } catch (e) { g.problem = (e as Error).message; return ctx.changed() }
   // The machine takes a pairing only after your click there: ask until then.
   while (!g.stop && Date.now() < until) {
     try {
-      const p = await pairGuest(await dial(machine), { me: key, info: { kind: 'web', name: browserName() } satisfies PeerInfo })
+      const p = await pairGuest(await dial(machine), { me: key!, info: { kind: 'web', name: browserName() } satisfies PeerInfo })
       if (g.stop) return p.answer(false)
       g.p = p; g.code = p.code; g.problem = undefined
       ctx.changed()
@@ -220,6 +199,7 @@ export async function pairWith(machine: string) {
       const id = idOf(machine)
       pins = [...pins.filter((x) => x.name !== machine && x.pub !== p.pub && !(id && x.id === id)), { kind: 'machine', name: machine, pub: p.pub, added: Date.now(), ...(id ? { id } : {}) }]
       await savePins()
+      await startWorker()
       needs.delete(machine)
       learn(r.machines)
       g.done = true
@@ -233,5 +213,23 @@ export async function pairWith(machine: string) {
   }
   if (!g.stop) { g.problem = 'No pairing in 5 minutes. Start it again.'; ctx.changed() }
 }
-export const thisKey = () => key
-export const keyIsLost = () => lostKey
+
+// The worker asks if it may load a file in plain form, when its own connection fails: only if you said
+// so in this page. An artifact's frame asks for a key of its own (sw/frame.ts): it may read artifacts
+// of that machine, and nothing else.
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.type === 'codinger-plain') e.ports[0]?.postMessage(plainOk.has(String(e.data.machine)))
+})
+window.addEventListener('message', (e) => {
+  const d = e.data as { codinger?: string; machine?: string; pub?: string }
+  if (d?.codinger !== 'e2e-key' || e.origin !== location.origin.replace('//web.', '//artifacts.') || e.origin === location.origin) return
+  const machine = String(d.machine), say = (m: object) => (e.source as Window | null)?.postMessage({ codinger: 'e2e-key', ...m }, e.origin)
+  void (async () => {
+    const t = await tunnelTo(machine), pin = pinOf(machine)
+    if (!t || !pin) throw new Error('This connection is not encrypted now')
+    const r = await t.fetch('/api/remote/e2e/grant', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pub: d.pub, what: 'artifacts' }) })
+    const j = await r.json() as { until?: number; error?: string }
+    if (!r.ok || !j.until) throw new Error(j.error ?? `${r.status}`)
+    say({ remote: pin.pub, until: j.until })
+  })().catch((x) => say({ error: String((x as Error)?.message ?? x) }))
+})

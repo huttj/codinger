@@ -11,11 +11,12 @@
 
 import { concat, Handshake, type Bytes, type Channel, type KeyPair } from './noise.ts'
 import { pairBrowser, pairMachine } from './pairing.ts'
-import { cleanInfo, type Device, type E2eLevel, type PeerInfo } from './e2e.ts'
+import { cleanInfo, TUNNEL_PATH, type Device, type E2eLevel, type PeerInfo } from './e2e.ts'
 
-export const TUNNEL_PATH = '/_e2e'
 // A way to send text to the other side; the owner sets onText and onClose.
 export type Pipe = { send(s: string): void; close(): void; onText: (s: string) => void; onClose: () => void }
+
+export { TUNNEL_PATH }
 
 const USE = { tunnel: 'codinger tunnel 1', pair: 'codinger pairing 1' }
 const WAIT_MS = 15_000

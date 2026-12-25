@@ -16,8 +16,10 @@
 import { DurableObject } from 'cloudflare:workers'
 import { EmailMessage } from 'cloudflare:email'
 import { PING, PONG, REQ_HEADERS, RES_HEADERS, type Caller, type HubMsg, type MachineMsg, type RemoteMachine } from '../../shared/remote.ts'
+import { TUNNEL_PATH } from '../../shared/e2e.ts'
 import { mediaKind, mediaType } from '../../shared/media.ts'
 import { newVapid, sendPush, type Subscription, type Vapid } from './push.ts'
+import { endpointId } from '../../shared/webpush.ts'
 
 type Env = {
   HUB: DurableObjectNamespace<Hub>
@@ -129,13 +131,29 @@ export class Hub extends DurableObject<Env> {
         case 'POST /_remote/push/send': {
           const m = await this.machineOf(req)
           if (!m) return json({ error: 'Not allowed' }, 403)
-          const body = await req.json<{ title?: string; body?: string; session?: string; icon?: string }>()
+          const body = await req.json<{ title?: string; body?: string; session?: string; icon?: string; only?: string[] }>()
           // icon: the session's critter, a small PNG data URL (Chrome shows it; an iPhone shows the app's icon).
           const icon = typeof body.icon === 'string' && body.icon.startsWith('data:image/png;base64,') && body.icon.length <= 2600 ? body.icon : undefined
           const payload = JSON.stringify({ title: String(body.title ?? 'Codinger').slice(0, 200), body: String(body.body ?? '').slice(0, 500), machine: m.name, session: String(body.session ?? ''), ...(icon ? { icon } : {}) })
           // sent: the browsers that took it. 0 when no browser has notifications on.
-          return json({ ok: true, ...await this.push(payload) })
+          return json({ ok: true, ...await this.push(payload, Array.isArray(body.only) ? new Set(body.only) : undefined) })
         }
+      }
+      // Notifications that a machine encrypts itself, each for one browser: which browsers have
+      // notifications on (by endpointId), and one payload to pass on to one of them.
+      if (p === '/_remote/push/subs' && req.method === 'GET') {
+        if (!await this.machineOf(req)) return json({ error: 'Not allowed' }, 403)
+        return json({ subs: await Promise.all([...(await this.ctx.storage.list<Subscription>({ prefix: 'push:sub:' })).values()].map((s) => endpointId(s.endpoint))) })
+      }
+      if (p === '/_remote/push/forward' && req.method === 'POST') {
+        if (!await this.machineOf(req)) return json({ error: 'Not allowed' }, 403)
+        const { endpoint, data } = await req.json<{ endpoint?: string; data?: string }>()
+        const k = `push:sub:${await hash(String(endpoint))}`
+        // Only to a browser that subscribed here: the hub sends to no other address.
+        if (!data || data.length > 8000 || !await this.ctx.storage.get(k)) return json({ error: 'No such subscription' }, 404)
+        const status = await sendPush({ endpoint: endpoint! }, fromBase64(data), await this.vapid(), `mailto:${this.env.MAIL_FROM}`).catch(() => 0)
+        if (status === 404 || status === 410) await this.ctx.storage.delete(k)
+        return json({ sent: status >= 200 && status < 300 ? 1 : 0 })
       }
       // A machine's display name, or its name: from the web, or from one of your machines.
       const change = /^\/_remote\/machines\/([a-z0-9-]{1,40})\/(label|rename)$/.exec(p)
@@ -272,11 +290,13 @@ export class Hub extends DurableObject<Env> {
   }
 
   // To each browser that subscribed. A subscription the push service no longer knows goes.
-  private async push(payload: string): Promise<{ sent: number; failed: number }> {
+  // only: the ones to send to (endpointId); none: all.
+  private async push(payload: string, only?: Set<string>): Promise<{ sent: number; failed: number }> {
     const vapid = await this.vapid()
     const subs = await this.ctx.storage.list<Subscription>({ prefix: 'push:sub:' })
     let sent = 0, failed = 0
     await Promise.all([...subs].map(async ([k, sub]) => {
+      if (only && !only.has(await endpointId(sub.endpoint))) return
       const status = await sendPush(sub, payload, vapid, `mailto:${this.env.MAIL_FROM}`).catch(() => 0)
       if (status >= 200 && status < 300) sent++
       else failed++
@@ -548,10 +568,26 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
     // web.codinger.app frames these, so a same-site request is fine here; a write still needs this origin.
     const o = req.headers.get('origin')
     if (o ? o !== url.origin : req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'Not allowed' }, 403)
-    if (req.headers.get('upgrade')) return new Response('No WebSockets here', { status: 400 })
+    // End-to-end encryption: the scripts that get an artifact through the machine's encrypted
+    // connection (web/src/sw/), and that connection.
+    if (m[2].startsWith('/_codinger/')) return await this.frameFile(m[1], m[2].slice(11), url)
     const machine = this.socket(m[1])
+    if (req.headers.get('upgrade')) {
+      if (m[2] !== TUNNEL_PATH || !machine) return new Response('No WebSockets here', { status: 400 })
+      return this.channel(req, m[1], TUNNEL_PATH, machine, { kind: 'web', email: signed.email })
+    }
     if (!machine) return page('Not connected', `<p><b>${esc(m[1])}</b> is not connected, so its artifacts cannot show.</p>`, 502)
     return this.request(req, m[1], m[2] + url.search, machine, { kind: 'web', email: signed.email }, true)
+  }
+
+  // No answer of a machine is in these, so they are the same for all.
+  private async frameFile(machine: string, name: string, url: URL): Promise<Response> {
+    const head = { 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }
+    if (name === 'start') return new Response('<!doctype html><meta charset="utf-8"><title>Codinger</title><body><script src="frame.js"></script>', { headers: { ...head, 'content-type': 'text/html; charset=utf-8' } })
+    const file = name === 'frame.js' ? '/frame.js' : name === 'sw.js' ? '/frame-sw.js' : null
+    const r = file && await this.env.ASSETS.fetch(new Request(new URL(file, url)))
+    if (!r || !r.ok) return new Response('Not found', { status: 404 })
+    return new Response(r.body, { headers: { ...head, 'content-type': 'text/javascript; charset=utf-8', 'service-worker-allowed': `/m/${machine}/` } })
   }
 
   // On web.codinger.app: a ticket for a cookie on artifacts.codinger.app, then back to the artifact.

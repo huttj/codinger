@@ -4,7 +4,7 @@ import { highlight } from './highlight.ts'
 import DOMPurify from 'dompurify'
 import type { ImageRef } from '../../shared/types.ts'
 import { MEDIA_URL, embedOf, mediaKind } from '../../shared/media.ts'
-import { api, here, localId, media, state } from './store.ts'
+import { api, here, localId, media, pageSandbox, state } from './store.ts'
 import { mentioned } from './mdlive.ts'
 import { critterUrl } from './critterIcon.tsx'
 import { sessionUrl } from './url.ts'
@@ -178,6 +178,7 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 
 // Images and files the server keeps (/api/images/…, /api/media/…) come from the current session's machine.
 export const served = (html: string) => html.replace(/(<(?:img|video|audio|iframe|a) [^>]*(?:src|href)=")(\/api\/(?:images|media)\/[^"]*)/g, (_, a: string, u: string) => a + media(u))
+  .replace(/<iframe [^>]*>/g, (t) => { const src = / src="([^"]*)"/.exec(t)?.[1]; return src?.startsWith('/m/') && !pageSandbox(src) ? t.replace(/ sandbox="[^"]*"/, '') : t })
 
 // The sanitized HTML of a text, kept for each text: a component renders the same titles and
 // labels again at each change of the page, and DOMPurify took most of that time. A text with a

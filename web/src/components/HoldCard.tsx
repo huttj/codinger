@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import type { Mail, OutMail, SessionMeta, StartAsk } from '../../../shared/types.ts'
+import type { E2eAsk, Mail, OutMail, SessionMeta, StartAsk } from '../../../shared/types.ts'
 import { api, select, workspaces, wsOf, here, useStore, idFrom, machineOf, labelOf } from '../store.ts'
 import { shortPath } from './DirPicker.tsx'
 import { kTokens, renderMd } from '../util.ts'
 import { cacheOf, moneyLong } from '../cache.ts'
-import { CheckIcon, MailIcon, XIcon } from './Icons.tsx'
+import { CheckIcon, LockedIcon, MailIcon, XIcon } from './Icons.tsx'
 
 // A message this session wants to send that waits for your yes or no (server/mail.ts, post()):
 // the receiver is archived, in another workspace, or has an expired cache. Or a read of a session
@@ -176,6 +176,37 @@ export function StartCard({ sid, a }: { sid: string; a: StartAsk }) {
           <button className="danger" disabled={busy} onClick={() => decide(false)}>Do not start</button>
         </div>
       )}
+    </div>
+  )
+}
+
+// What the agent asked for with hub_encryption (server/e2etool.ts): encryption on, or an "encrypted only"
+// mark. Only a page that may see the encryption settings can say yes or no.
+export function EncryptionAsk({ sid, a }: { sid: string; a: E2eAsk }) {
+  const { machines, artifacts } = useStore()
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const machine = machineOf(sid), e = machines[machine]?.e2e
+  const answer = async (yes: boolean) => { setBusy(true); try { await api(`/api/sessions/${sid}/encryption/${a.id}`, 'POST', { yes, note }) } catch { /* shown */ } finally { setBusy(false) } }
+  const title = a.artifact && (artifacts.find((x) => x.name === a.artifact)?.title ?? a.artifact)
+  const what = a.what === 'enable' ? 'Turn on end-to-end encryption' : `Mark ${a.what === 'session' ? 'this session' : `“${title}”`} “encrypted only”`
+  return (
+    <div className={`ask-card hold-card${a.answer ? ` answered ${a.answer === 'yes' ? 'sent' : 'dropped'}` : ''}`} data-pid="encryption-ask">
+      <div className="ask-head">
+        <span className="ask-tag"><LockedIcon size={11} /> Encryption</span>
+        <span className="hold-to"><b>{what}</b></span>
+        {a.answer && <span className={`hold-state ${a.answer === 'yes' ? 'ok' : 'muted'}`}>{a.answer === 'yes' ? <><CheckIcon size={12} /> Yes</> : <><XIcon size={12} /> Not now</>}</span>}
+      </div>
+      <div className="mail-text">{a.reason}</div>
+      {!a.answer && (e ? <>
+        {a.what !== 'enable' && <div className="hold-cost">Only paired browsers and machines then see more than its name through the hub.{e.level === 'off' ? ' This also turns encryption on.' : ''}</div>}
+        {!e.devices.some((d) => d.kind === 'web') && <div className="hold-cost">No browser is paired yet. Pair one in Settings → Remote access.</div>}
+        <div className="perm-actions">
+          <button className="primary" disabled={busy} onClick={() => void answer(true)}>Yes</button>
+          <input placeholder="Note to this session" value={note} onChange={(x) => setNote(x.target.value)} />
+          <button disabled={busy} onClick={() => void answer(false)}>Not now</button>
+        </div>
+      </> : <div className="hold-cost">Answer this in Codinger on {labelOf(machine)} itself, or in a paired browser.</div>)}
     </div>
   )
 }

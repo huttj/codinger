@@ -1,12 +1,31 @@
-import { defineConfig } from 'vite'
+import { build, defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'node:path'
 
 const web = path.resolve(import.meta.dirname, 'web')
 
+// Scripts that must be one file with a fixed name: the service worker, and the two of an artifact's
+// frame (web/src/sw/). The hub serves the frame's two on the artifacts host (remote/src/index.ts).
+const ALONE = { 'sw.js': 'main.ts', 'frame.js': 'frame.ts', 'frame-sw.js': 'frameworker.ts' }
+const alone = async (name: keyof typeof ALONE, write: boolean) => await build({
+  configFile: false, root: web, logLevel: 'warn', publicDir: false,
+  build: { write, emptyOutDir: false, outDir: path.resolve(import.meta.dirname, 'dist'), lib: { entry: path.join(web, 'src/sw', ALONE[name]), formats: ['iife'], name: 'codinger', fileName: () => name } },
+})
+const aloneFiles = (): Plugin => ({
+  name: 'codinger-alone',
+  configureServer(s) {
+    s.middlewares.use((req, res, next) => {
+      const name = (req.url ?? '').slice(1).replace(/\?.*/, '') as keyof typeof ALONE
+      if (!Object.hasOwn(ALONE, name)) return next()
+      alone(name, false).then((r) => { const o = (Array.isArray(r) ? r[0] : r) as { output: { code: string }[] }; res.setHeader('content-type', 'text/javascript'); res.end(o.output[0].code) }, next)
+    })
+  },
+  async closeBundle() { for (const n of Object.keys(ALONE) as (keyof typeof ALONE)[]) await alone(n, true) },
+})
+
 export default defineConfig({
   root: web,
-  plugins: [react()],
+  plugins: [react(), aloneFiles()],
   build: {
     outDir: path.resolve(import.meta.dirname, 'dist'), emptyOutDir: true,
     // Codinger, and a published transcript (web.codinger.app/s/<id>).

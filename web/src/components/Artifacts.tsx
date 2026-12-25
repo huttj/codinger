@@ -3,13 +3,14 @@
 // all with the sessions that made them, and publishing to Prolifica. Artifacts run from
 // a server on another port, so their scripts never share Codinger's origin.
 
+import { LockedNote } from './Encryption.tsx'
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
-import { api, artifactIn, artifactsBase, changed, here, hubLabel, LOCAL, setPanelKeep, showArchive, state, useStore, workspaces } from '../store.ts'
+import { api, artifactIn, artifactSrc, changed, here, hubLabel, LOCAL, machineList, setPanelKeep, showArchive, state, useStore, workspaces } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
-import { AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
+import { LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
@@ -39,11 +40,9 @@ const SANDBOX = 'allow-scripts allow-same-origin allow-popups allow-popups-to-es
 
 function srcOf(target: PreviewTarget, a: Artifact | undefined, port: number, at: number): string | null {
   if ('url' in target) return target.url
-  const base = artifactsBase(port)
-  if (!base) return null
   const v = target.v != null && target.v !== a?.latest ? `@${target.v}` : ''
   // The page tells the bridge which window holds it; t: a change to its files (or a show) loads it again.
-  return `${base}/${encodeURIComponent(target.artifact)}${v}/?app=${encodeURIComponent(location.origin)}&t=${v ? 0 : a?.mtime ?? 0}-${at}`
+  return artifactSrc(`/${encodeURIComponent(target.artifact)}${v}/?app=${encodeURIComponent(location.origin)}&t=${v ? 0 : a?.mtime ?? 0}-${at}`, port)
 }
 
 // A Codinger page with only the artifact, and its chat (ArtifactWindow): what "Open in a new tab" opens.
@@ -73,6 +72,7 @@ export function ArtifactFrame({ target, at = 0, hidden, inline, frameRef }: { ta
   const a = 'artifact' in target ? st.artifacts.find((x) => x.name === target.artifact) : undefined
   if ('artifact' in target && !st.artifactsPort) return null
   if ('artifact' in target && !a) return <div className="artifact-missing muted">There is no artifact “{target.artifact}” now.</div>
+  if (a?.locked) return hidden ? null : <LockedNote what="artifact" title={a.title} machine={machineList()[0]?.name ?? LOCAL} />
   const src = srcOf(target, a, st.artifactsPort, at)
   if (!src) return hidden ? null : <div className="artifact-missing muted">{hubLabel().startsWith('web.') ? `Artifacts show through ${hubLabel()} only. Open this page there.` : 'Artifacts show only at the address of the hub that starts with “web.”. Open this page there.'}</div>
   return <iframe ref={frameRef} className={hidden ? 'artifact-check' : inline ? 'media-frame' : 'artifact-frame'} aria-label={a?.title ?? 'Preview'} sandbox={SANDBOX} src={src} aria-hidden={hidden} tabIndex={hidden ? -1 : undefined} />
@@ -403,6 +403,14 @@ function ArtifactTitle({ a, editing, setEditing }: { a: Artifact; editing: boole
     onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { cancel.current = true; setEditing(false) } }} />
 }
 
+// "Encrypted only" (server/e2etool.ts), for a page that may see the encryption settings.
+function ArtifactLock({ a }: { a: Artifact }) {
+  const st = useStore(), e = (st.machines[LOCAL] ?? machineList()[0])?.e2e
+  if (!e || (e.level === 'off' && !a.encryptedOnly)) return null
+  const label = a.encryptedOnly ? 'Encrypted only: through the hub, only paired browsers see it. Click to remove this mark' : 'Mark it “encrypted only”: through the hub, only paired browsers then see it'
+  return <button className={`icon-btn${a.encryptedOnly ? ' only-mark' : ''}`} data-pid="artifact-lock" aria-pressed={!!a.encryptedOnly} aria-label="Encrypted only" data-tip={label} onClick={(x) => { x.stopPropagation(); void api(`/api/artifacts/${encodeURIComponent(a.name)}/encrypted`, 'POST', { on: !a.encryptedOnly }) }}>{a.encryptedOnly ? <LockedIcon size={14} /> : <UnlockedIcon size={14} />}</button>
+}
+
 // tip: false in a list, where the pointer goes over it all the time.
 export function ArtifactStar({ a, tip = true }: { a: Artifact; tip?: boolean }) {
   const label = a.starred ? 'Remove the star' : 'Star it: starred artifacts come first'
@@ -434,7 +442,7 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
           ? <span className="artifact-url" title={target.url}>{target.url}</span>
           : <Picker label="Artifact" className="artifact-picker" value={a?.name ?? ''} onPick={(name) => showIn(sid, { artifact: name })}
             choices={choices.map((x) => ({ value: x.name, label: x.title, sub: timeAgo(x.mtime), star: !!x.starred }))} />}
-        {a && <ArtifactStar a={a} />}
+        {a && <><ArtifactStar a={a} /><ArtifactLock a={a} /></>}
         <span className="grow" />
         {/* The title at the left; the view's buttons, then the version and Publish together, at the right. */}
         {a && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click (tap Option)'} onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
@@ -583,7 +591,7 @@ export function ArtifactsView() {
             <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
             <div className="grow">
               <h2>
-                <ArtifactTitle a={a} editing={naming === a.name} setEditing={(on) => setNaming(on ? a.name : null)} /><ArtifactStar a={a} /><ArtifactArchive a={a} />
+                <ArtifactTitle a={a} editing={naming === a.name} setEditing={(on) => setNaming(on ? a.name : null)} /><ArtifactStar a={a} /><ArtifactLock a={a} /><ArtifactArchive a={a} />
                 <button className={`icon-btn artifact-info-btn${info ? ' on' : ''}`} aria-expanded={info} aria-label="About this artifact" onClick={() => setInfo(!info)}><InfoIcon size={14} /></button>
               </h2>
             </div>

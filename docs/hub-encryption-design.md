@@ -180,7 +180,7 @@ are not paired and will lose access.
 
 **Agents.**
 
-- The session prompt says which level is on. If you change it, each session gets a note with its next message.
+- The session prompt says when to check. Each session gets the level with its next message, and again after each change.
 - A new tool, `hub_encryption`, tells an agent the level now, and if its session is "encrypted only".
 - With the same tool, an agent can ask you to turn encryption on, or to mark its session, app or artifact
   "encrypted only". You see a block with its reason, and **Yes** and **Not now**, as for `start_session`.
@@ -212,6 +212,7 @@ The hub can still see:
 - which browser connects to which machine, when, and from which IP address
 - the size and time of each message
 - the public keys of the machines
+- the address of the Codinger page when you load it: the id of the open session, or the name of an artifact that you open alone
 - when you open a local app, and its random id, but not its name or port
 
 ## 7. Artifacts and local apps
@@ -314,6 +315,19 @@ Mac, two test servers and Chrome. The hub recorded all that it passed on.
   "Enabled" they still go in plain form, also in a paired browser. At "Required for everything" they do not show.
 - On a machine's own page, **Continue without encryption** lasts until its server stops or you click **Try again**.
 - Not tested: Safari with the whole page, because Safari refuses the hub's sign-in cookie on plain `http://localhost`.
+
+**Step 4 (2026-12-24): images, files, artifacts, notifications, the marks and the agent tool work.** The same test
+hub recorded all that it passed on.
+
+- A paired Chrome shows images, a video, HTML pages, SVG files and an artifact with its data. The hub's record has none of it.
+- An artifact's key gets "not found" for Codinger's own API. It stops when you remove the browser.
+- An "encrypted only" session or artifact gives an unpaired browser its name only. This covers search, the list of
+  old conversations and direct addresses.
+- A machine encrypts each notification for one paired browser. For "encrypted only", other browsers get "A session needs you".
+- An agent hears of the level with its next message, and not from the text of its system prompt. A change of
+  that text would make each session write its cache again.
+- "Encrypted only" stays on, and holds, when you turn encryption off.
+- Not tested: an iPhone, Safari with the whole page, Firefox, and a real push service.
 
 ## 9. Decisions
 

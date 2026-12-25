@@ -46,6 +46,20 @@ export function EncryptionBanner() {
   )
 }
 
+// A session or an artifact marked "encrypted only" (server/e2etool.ts): in a page with no encrypted
+// connection, this is all of it.
+export function LockedNote({ what, title, machine }: { what: string; title: string; machine: string }) {
+  return (
+    <div className="empty locked-note" data-pid="locked-note">
+      <LockedIcon size={22} />
+      <p><b>{title}</b></p>
+      <p>This {what} is encrypted only. This browser has no encrypted connection to {labelOf(machine)}.</p>
+      <button className="primary" onClick={() => { if (!state.web) openSettings(); else if (paired(machine)) goEncrypted(machine); else void pairWith(machine) }}>{state.web && paired(machine) ? 'Use encryption' : 'Pair this browser'}</button>
+    </div>
+  )
+}
+export const OnlyMark = () => <span className="only-mark" data-tip="Encrypted only: through the hub, only paired browsers and machines see it" aria-label="Encrypted only"><LockedIcon size={13} /></span>
+
 // ---- pairing --------------------------------------------------------------------------
 
 function CodeDialog({ title, body, code, answered, onAnswer, waiting }: { title: string; body: React.ReactNode; code: string; answered?: boolean; onAnswer(ok: boolean): void; waiting: string }) {
@@ -129,7 +143,7 @@ export function Encryption({ machine }: { machine: string }) {
       if (!await confirmDialog({ title: `Require encryption for everything on ${me}?`, action: 'Require it', danger: !browsers,
         body: `${browsers ? `${browsers === 1 ? '1 browser is' : `${browsers} browsers are`} paired. All other browsers lose access to ${me}` : `No browser is paired, so you can use ${me} only on the machine itself`}${lose.length ? `, and so ${lose.length === 1 ? 'does' : 'do'} ${lose.join(', ')}` : ''}. You can change this on ${me}, or in a paired browser.` })) return
     }
-    if (l === 'off' && e.devices.length && !await confirmDialog({ title: `Turn encryption off on ${me}?`, body: 'The hub can then read what passes through it. The list of paired browsers and machines stays.', action: 'Turn off', danger: true })) return
+    if (l === 'off' && e.devices.length && !await confirmDialog({ title: `Turn encryption off on ${me}?`, body: 'The hub can then read what passes through it. The list of paired browsers and machines stays. What is marked “encrypted only” does not show through the hub until you turn encryption on again.', action: 'Turn off', danger: true })) return
     run('level', { level: l })
   }
   const remove = async (d: Device) => { if (await confirmDialog({ title: `Remove ${d.name}?`, body: `Its encrypted connections close now, and your other machines hear it. ${e.level === 'required' ? 'It cannot connect' : 'It can still connect without encryption when you are signed in there'} until you pair it again.`, action: 'Remove', danger: true })) run('remove', { pub: d.pub }) }

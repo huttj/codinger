@@ -1,3 +1,4 @@
+import { LockedNote, OnlyMark } from './Encryption.tsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AgentLogo } from './AgentLogos.tsx'
 import { effortLabel, effortsFor, LIVE_EFFORT, PROVIDER_NAMES, providerOf } from '../../../shared/providers.ts'
@@ -171,6 +172,7 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
             : <h1 className="rename" onClick={() => setEditing(true)}>{m.title}</h1>}
           {!editing && worker && <>
             <button className={`icon-btn star-toggle${m.starred ? ' on' : ''}`} aria-pressed={!!m.starred} aria-label={m.starred ? 'Remove the star' : 'Star'} data-tip={m.starred ? 'Remove the star' : 'Star this session: it goes to the top of its group'} onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { starred: !m.starred })}><StarIcon size={14} /></button>
+            {m.encryptedOnly && <OnlyMark />}
             {/* Archived, the icon has the accent colour. You stay in the chat, from here and from Close. */}
             <button className={`icon-btn archive-toggle${m.archived ? ' on' : ''}`} aria-pressed={!!m.archived} aria-label={m.archived ? 'Restore from the archive' : 'Archive'} onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { archived: !m.archived })}>
               {m.archived ? <ArchiveRestoreIcon size={14} /> : <ArchiveBoxIcon size={14} />}
@@ -810,6 +812,7 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
   const hideSide = () => { if (swap) setPanel(id, { wide: true }); else setPanel(id, { tab: null }); changed() }
   // A page that the agent shows opens its tab when it comes (store.ts, agentShows).
   if (!m) return <div className="empty">No such session.</div>
+  if (m.locked) return <LockedNote what="session" title={m.title} machine={machineOf(m.id)} />
   const open = items.filter((i) => i.status === 'open')
   return (
     <div className="session">

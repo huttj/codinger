@@ -4,7 +4,8 @@
 // through its machine, which must be connected there. The service worker (public/sw.js) shows
 // them, and a click on one opens its session here.
 
-import { globalId, select, state } from './store.ts'
+import { globalId, onHello, select, state, urlOf } from './store.ts'
+import { mfetch } from './e2e.ts'
 
 export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && isSecureContext
 
@@ -40,6 +41,15 @@ export async function enablePush() {
   if (sub && (!had || had.length !== raw.length || had.some((b, i) => b !== raw[i]))) { await sub.unsubscribe(); sub = null }
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw })
   await post('/subscribe', { sub: sub.toJSON() })
+  for (const m of Object.keys(state.machines)) void tellMachine(m)
+}
+
+// A paired machine gets this browser's subscription through the encrypted connection, so that it can
+// encrypt the notifications for this browser itself (server/remote.ts, remoteNotify).
+export async function tellMachine(machine: string) {
+  if (!state.web || !state.machines[machine]?.e2eNote?.encrypted || !pushSupported() || Notification.permission !== 'granted') return
+  const sub = await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription()
+  if (sub) await mfetch(urlOf('/api/remote/e2e/push', machine), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sub: sub.toJSON() }) }).catch(() => {})
 }
 
 export async function disablePush() {
@@ -63,6 +73,7 @@ function open(machine: string, session: string) {
 }
 
 if (pushSupported()) {
+  onHello((m) => void tellMachine(m))
   navigator.serviceWorker.addEventListener('message', (e) => {
     if (e.data?.type === 'codinger-push') open(String(e.data.machine ?? ''), String(e.data.session ?? ''))
   })

@@ -8,7 +8,7 @@ import { mediaKind } from '../../../shared/media.ts'
 import type { Verdict } from '../../../shared/review.ts'
 import { highlight, langOfPath } from '../highlight.ts'
 import { BackIcon, FolderIcon, OpenIcon } from './Icons.tsx'
-import { globalId, localId, machineOf, select, type LineDraft } from '../store.ts'
+import { globalId, localId, machineOf, pageSandbox, select, type LineDraft } from '../store.ts'
 import { attribute, authorKey, mineOf, othersOf, parseDiff, type Author, type Hunk, type Who } from '../authors.ts'
 import { addLine, linesOf } from '../review.ts'
 import { VerdictButtons } from './Review.tsx'
@@ -144,7 +144,7 @@ export function FileView({ sid, path, size, line, at, stamp, rel, changes, edits
           : kind === 'video' ? <div className="fb-media"><video src={url(path)} controls /></div>
           : kind === 'audio' ? <div className="fb-media"><audio src={url(path)} controls /></div>
           : kind === 'pdf' ? <iframe className="fb-frame" src={url(path)} title={rel} />
-          : kind === 'page' && !source ? <iframe className="fb-frame" sandbox="allow-scripts allow-popups" src={`${url(path, true)}&t=${stamp}`} title={rel} />
+          : kind === 'page' && !source ? <iframe className="fb-frame" sandbox={pageSandbox(url(path, true))} src={`${url(path, true)}&t=${stamp}`} title={rel} />
           : text === null ? <div className="fb-note muted">Loading…</div>
           : <>
             {size > limit && <div className="fb-note muted">The file is {kb(size)}. This shows the first {kb(limit)}.{!more && <> <button className="link" onClick={() => setMore(true)}>{size > TEXT_MORE ? `Show the first ${kb(TEXT_MORE)}` : 'Show all'}</button></>}</div>}

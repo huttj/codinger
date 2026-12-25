@@ -3,7 +3,7 @@
 
 import type { Block, Event } from '../../../shared/types.ts'
 import { embedOf, mediaKind, mediaUrlIn, type MediaKind } from '../../../shared/media.ts'
-import { machineOf, media } from '../store.ts'
+import { machineOf, media, pageSandbox } from '../store.ts'
 import { FileIcon, GlobeIcon, ImageIcon } from './Icons.tsx'
 import { openFile } from './FileBrowser.tsx'
 
@@ -61,7 +61,7 @@ export function MediaLine({ sid, b, result }: { sid: string; b: Extract<Block, {
           {kind === 'audio' && <audio className="media-audio" src={src} controls preload="metadata" />}
           {kind === 'pdf' && <iframe className="media-frame" src={src} aria-label={caption || name} />}
           {/* Served sandboxed (server/index.ts), so it never runs as Codinger. */}
-          {kind === 'page' && <iframe className="media-frame" src={src} sandbox="allow-scripts allow-popups" aria-label={caption || name} />}
+          {kind === 'page' && <iframe className="media-frame" src={src} sandbox={pageSandbox(src)} aria-label={caption || name} />}
         </div>
       )}
     </div>

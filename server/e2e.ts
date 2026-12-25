@@ -10,6 +10,7 @@ import zlib from 'node:zlib'
 import { isPub, cleanInfo, type Device, type E2eLevel, type E2eState, type GuestPairing, type HostPairing, type LinkState, type PeerInfo } from '../shared/e2e.ts'
 import { newKeyPair, type Bytes, type KeyPair } from '../shared/noise.ts'
 import { fromB64, pairGuest, pairHost, toB64, Tunnel, TunnelError, type Handlers, type Pairing, type Pipe } from '../shared/tunnel.ts'
+import type { Subscription } from '../shared/webpush.ts'
 import type { Caller } from '../shared/remote.ts'
 import { DATA } from './store.ts'
 import { readSafe, writeSafe } from './safefile.ts'
@@ -20,8 +21,13 @@ const TRIES = 3
 const DAY = 24 * 3600_000
 const SEEN_MS = 10 * 60_000
 
-type Saved = { level: E2eLevel; key?: { pub: string; pkcs8: string }; devices: Device[]; removed: { pub: string; at: number }[] }
-const saved: Saved = { level: 'off', devices: [], removed: [], ...readSafe<Partial<Saved>>(FILE) }
+// A key that a paired browser vouched for (by: that browser's key): an artifact's frame, which may read
+// artifacts here and nothing else, until a time.
+type Grant = { pub: string; by: string; what: 'artifacts'; until: number }
+const GRANT_MS = 12 * 3600_000
+
+type Saved = { subs: Subscription[]; grants: Grant[]; level: E2eLevel; key?: { pub: string; pkcs8: string }; devices: Device[]; removed: { pub: string; at: number }[] }
+const saved: Saved = { level: 'off', subs: [], grants: [], devices: [], removed: [], ...readSafe<Partial<Saved>>(FILE) }
 const save = () => writeSafe(FILE, JSON.stringify(saved, null, 1), { mode: 0o600, keep: true })
 
 type Ctx = {
@@ -29,7 +35,8 @@ type Ctx = {
   id(): Promise<string | undefined>       // this machine's id on the hub
   changed(): void                         // tell the pages
   dial(machine: string): Promise<Pipe>    // a WebSocket to another machine's TUNNEL_PATH
-  handlers(from: Caller): Handlers        // what comes in through an encrypted connection
+  // What comes in through an encrypted connection; artifacts: only for the artifacts server.
+  handlers(from: Caller, artifacts: boolean, key: string): Handlers
   dropPlain(): void                       // end the plain connections that are open
   full(d: Device): boolean                // this machine shares everything with that machine
   online(): Promise<string[]>             // the other machines that are on line
@@ -47,6 +54,7 @@ const me = () => key ??= (async () => {
 
 export const e2eLevel = () => saved.level
 const device = (pub: string) => saved.devices.find((d) => d.pub === pub)
+const grantOf = (pub: string) => saved.grants.find((g) => g.pub === pub && g.until > Date.now() && device(g.by))
 const machineNamed = (name: string) => saved.devices.find((d) => d.kind === 'machine' && d.name === name)
 
 let host: (HostPairing & { tries: number; pairing?: Pairing; busy?: boolean }) | null = null
@@ -101,22 +109,54 @@ const open = new Map<string, Set<Tunnel>>()   // by the public key
 export async function e2eIncoming(pipe: Pipe, first: string, from?: Caller) {
   if (first.startsWith('pair1 ')) return hostPairing(pipe, first, from)
   const r = await Tunnel.accept(pipe, first, {
-    me: await me(), known: (pub) => !!device(pub), level: saved.level,
+    me: await me(), known: (pub) => !!device(pub) || !!grantOf(pub), level: saved.level,
     // The key says who asks, not the hub. The page's own list of machines is read by id, so a
     // machine without one (an older hub) gets no more than its sharing settings give to nobody.
-    handlers: (pub) => { const d = device(pub)!; return ctx.handlers(d.kind === 'web' ? { kind: 'web', email: '' } : { kind: 'machine', id: d.id ?? '', name: d.name }) },
+    handlers: (pub) => { const g = grantOf(pub), d = device(g ? g.by : pub)!; return ctx.handlers(d.kind === 'web' ? { kind: 'web', email: '' } : { kind: 'machine', id: d.id ?? '', name: d.name }, !!g, d.pub) },
   }).catch(() => { pipe.close(); return null })
   if (!r) return
   const set = open.get(r.pub) ?? new Set()
   open.set(r.pub, set.add(r.tunnel))
-  const end = setTimeout(() => r.tunnel.close(), DAY)
+  const g = grantOf(r.pub)
+  const end = setTimeout(() => r.tunnel.close(), g ? g.until - Date.now() : DAY)
   end.unref()
   r.tunnel.onclose = () => { clearTimeout(end); set.delete(r.tunnel) }
   const d = device(r.pub)
+  if (g) return
   // Removed while the handshake ran.
   if (!d) return r.tunnel.close()
   if (Date.now() - (d.seen ?? 0) > SEEN_MS) { d.seen = Date.now(); save(); told() }
 }
+
+// A key for a frame, asked for by the paired browser that shows it. The caller of the request is known
+// by its kind only, so the browser's own key comes from its connection (server/remote.ts).
+export function grant(by: string, pub: unknown): { until: number } {
+  if (!device(by) || !isPub(pub) || device(pub)) throw new Error('Not a key')
+  const until = Date.now() + GRANT_MS
+  saved.grants = [...saved.grants.filter((g) => g.until > Date.now() && g.pub !== pub), { pub, by, what: 'artifacts' as const, until }].slice(-200)
+  save()
+  return { until }
+}
+
+// Browsers that take their notifications encrypted end to end (server/webpush.ts): their subscriptions,
+// which came through an encrypted connection or from this machine's own page. The same on all your machines.
+export const pushSubs = () => saved.subs
+export function keepSub(x: unknown): boolean {
+  const s = x as Subscription
+  if (typeof s?.endpoint !== 'string' || !s.endpoint.startsWith('https://') || s.endpoint.length > 1000 || typeof s.keys?.p256dh !== 'string' || typeof s.keys.auth !== 'string') return false
+  const old = saved.subs.find((y) => y.endpoint === s.endpoint)
+  if (old && old.keys.p256dh === s.keys.p256dh && old.keys.auth === s.keys.auth) return false
+  saved.subs = [...saved.subs.filter((y) => y.endpoint !== s.endpoint), { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } }].slice(-50)
+  save()
+  return true
+}
+export function dropSubs(gone: (s: Subscription) => boolean) {
+  const left = saved.subs.filter((s) => !gone(s))
+  if (left.length !== saved.subs.length) { saved.subs = left; save() }
+}
+
+// Is what goes to that machine encrypted? For an "encrypted only" session (server/remotemail.ts).
+export const e2eReaches = async (name: string) => !!await e2ePeer(name)
 
 // A big text answer goes smaller; Cloudflare cannot do it on what is encrypted.
 export const packs = (type: string) => /^(text\/|application\/(json|javascript|manifest\+json)|image\/svg)/.test(type)
@@ -188,7 +228,8 @@ function gone(pub: string, at = Date.now()) {
   const d = device(pub)
   saved.devices = saved.devices.filter((x) => x.pub !== pub)
   if (!saved.removed.some((r) => r.pub === pub)) saved.removed = [...saved.removed, { pub, at }].slice(-500)
-  for (const t of open.get(pub) ?? []) t.close()
+  for (const g of [{ pub }, ...saved.grants.filter((x) => x.by === pub)]) for (const t of open.get(g.pub) ?? []) t.close()
+  saved.grants = saved.grants.filter((g) => g.by !== pub)
   if (d?.kind === 'machine') { void outgoing.get(d.name)?.then((t) => t.close()).catch(() => {}); outgoing.delete(d.name); links.delete(d.name) }
 }
 
@@ -239,8 +280,8 @@ export function guestAnswer(ok: boolean, code: unknown) {
 const machinesKnown = (): Device[] => [...saved.devices.filter((d) => d.kind === 'machine'), { kind: 'machine', name: ctx.name(), pub: saved.key!.pub, added: Date.now() }]
 export const e2ePeers = machinesKnown
 
-type List = { self?: unknown; devices?: unknown; removed?: unknown }
-const mine = async () => ({ self: { kind: 'machine', name: ctx.name(), id: await ctx.id() } satisfies PeerInfo, devices: saved.devices, removed: saved.removed })
+type List = { self?: unknown; devices?: unknown; removed?: unknown; subs?: unknown }
+const mine = async () => ({ self: { kind: 'machine', name: ctx.name(), id: await ctx.id() } satisfies PeerInfo, devices: saved.devices, removed: saved.removed, subs: saved.subs })
 
 // Devices another machine knows, when this one has no entry for them. A name or a key that is here
 // already does not change: only a new pairing does that.
@@ -277,6 +318,7 @@ function merge(pub: string, l: List, from?: Caller): void {
       gone(r.pub, Number(r.at) || Date.now()); n = true
     }
     if (learn(l.devices, d.name)) n = true
+    for (const x of (Array.isArray(l.subs) ? l.subs : []).slice(0, 50)) if (keepSub(x)) n = true
   }
   if (n) { save(); told() }
 }

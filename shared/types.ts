@@ -1,4 +1,4 @@
-import type { E2eNote, E2eState } from './e2e.ts'
+import type { E2eLevel, E2eNote, E2eState } from './e2e.ts'
 import type { ProviderId } from './providers.ts'
 // Everything the server and the browser both speak. The server keeps one
 // append-only event log per session; the browser folds it into a transcript.
@@ -136,6 +136,13 @@ export type SessionMeta = {
   outbox?: OutMail[]
   remoteMailOk?: boolean
   parentWaits?: boolean
+  // encryptedOnly: it goes only through connections that are encrypted end to end (server/e2etool.ts).
+  // locked: this caller has none, so all that it gets is what the sidebar needs.
+  // e2eAsks: what the agent asked for with hub_encryption. e2eTold: the level it heard of last.
+  encryptedOnly?: boolean
+  locked?: boolean
+  e2eAsks?: E2eAsk[]
+  e2eTold?: E2eLevel
   share?: Published       // its transcript, published read-only (server/share.ts)
 }
 
@@ -176,6 +183,7 @@ export type MailFile = { name: string; path: string; size: number }
 // A session that another session asks to start with start_session: not its child, at the top
 // level of its workspace. It waits for your yes or no. started: the id of the session your yes
 // started ("<machine>~<id>" on another machine); dropped: your no.
+export type E2eAsk = { id: string; ts: number; what: 'enable' | 'session' | 'artifact'; artifact?: string; reason: string; answer?: 'yes' | 'no' }
 export type StartAsk = {
   id: string; ts: number; title: string; prompt: string; cwd: string; provider: string
   model?: string | null; effort?: string | null; started?: string; dropped?: boolean
