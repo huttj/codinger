@@ -2294,6 +2294,9 @@ a.side-artifacts.on { color: var(--accent); }
 .artifact-chat-head .chat-remote { color: color-mix(in srgb, var(--muted) 70%, transparent); }
 .artifact-chat-head .chat-remote:hover { color: var(--muted); }
 .artifact-chat-head .chat-remote.on { color: var(--accent); }
+.artifact-chat-head .archive-toggle { color: var(--muted); }
+.artifact-chat-head .archive-toggle:hover { color: var(--text); }
+.artifact-chat-head .archive-toggle.on, .artifact-chat-head .archive-toggle.on:hover { color: var(--accent); }
 .artifact-chat-head .picker-btn { padding-top: 2px; padding-bottom: 2px; }
 .artifact-chat-picker { flex: 0 1 auto; min-width: 0; }
 /* The session's name beside an app, where an artifact has the picker. */

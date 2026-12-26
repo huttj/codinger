@@ -16,7 +16,7 @@ import { iconOf } from './Workspaces.tsx'
 import { fatigue, kTokens, timeAgo } from '../util.ts'
 import { usd } from '../cache.ts'
 import { effectiveRate, useCosts } from './CostPanel.tsx'
-import { CloudIcon, CommentIcon, PlusIcon, SendIcon, XIcon } from './Icons.tsx'
+import { ArchiveBoxIcon, ArchiveRestoreIcon, CloudIcon, CommentIcon, PlusIcon, SendIcon, XIcon } from './Icons.tsx'
 import { critterUrl } from '../critterIcon.tsx'
 import { Composer } from './SessionView.tsx'
 import { RichInput } from './Inputs.tsx'
@@ -173,6 +173,7 @@ function SubjectChat({ subject, related, sid, pick, tools, onClose }: { subject:
     <ChatPanel onClose={onClose} head={<>
         <Picker label={m ? 'Session' : 'New session'} className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />
         {m && <SessionLink m={m} />}
+        {m && !m.readOnly && <SessionArchive m={m} />}
         {m ? <ChatContext m={m} /> : <span className="chat-ctx-slot" />}
         {hasRemotes() && <button className={`icon-btn chat-remote${remote ? ' on' : ''}`} data-pid="chat-remote-toggle" aria-pressed={remote} aria-label="List the sessions of other machines in the @ menu"
           data-tip={`Sessions of other machines in the @ menu: ${remote ? 'shown' : 'hidden'}`} onClick={() => { state.chatRemote = { ...state.chatRemote, [remoteKey]: !remote }; changed() }}><CloudIcon size={15} filled={remote} /></button>}
@@ -256,6 +257,14 @@ function SessionLink({ m }: { m: SessionMeta }) {
     select(m.id)
   }
   return <a className="icon-btn" href={sessionUrl(m.id, m)} data-pid="chat-open-session" data-tip="Show the session in this tab" aria-label="Show the session in this tab" onClick={go}><img className="chat-go-critter" src={critterUrl(m.look)} width={18} height={18} alt="" /></a>
+}
+
+// Archives the session or restores it, and says by its colour if it is archived: as in the session's own head (SessionView.tsx).
+function SessionArchive({ m }: { m: SessionMeta }) {
+  return <button className={`icon-btn archive-toggle${m.archived ? ' on' : ''}`} data-pid="chat-archive" aria-pressed={!!m.archived} aria-label={m.archived ? 'Restore the session from the archive' : 'Archive the session'}
+    onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { archived: !m.archived }).catch(() => { /* shown */ })}>
+    {m.archived ? <ArchiveRestoreIcon size={15} /> : <ArchiveBoxIcon size={15} />}
+  </button>
 }
 
 // How full the context of the chat's session is: a small bar in the middle of the head, with a
