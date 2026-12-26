@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto'
 import { stripTypeScriptTypes } from 'node:module'
 import { DATA } from './store.ts'
 import { ORIGIN, bytes as bytesThere, call, prolificaState } from './prolifica.ts'
-import type { Artifact, ArtifactPublished, ArtifactPublishing, ArtifactTouch, Visibility } from '../shared/artifacts.ts'
+import { makerOf, type Artifact, type ArtifactPublished, type ArtifactPublishing, type ArtifactTouch, type Visibility } from '../shared/artifacts.ts'
 import { onCircle } from '../shared/circle.ts'
 import { chatBridge } from '../shared/chat.ts'
 import { runBridge } from '../shared/run.ts'
@@ -174,14 +174,11 @@ export function moveArtifactWorkspace(from: string, to: string) {
   for (const r of Object.values(record)) for (const t of [...(r.created ? [r.created] : []), ...r.edits]) if (t.ws === from) { t.ws = to; n++ }
   if (n) { saveRecord(); artifactsChanged() }
 }
-// The workspaces an artifact shows in: those that the sessions that changed it are in now, or,
-// if none changed it (a script wrote it), those of the sessions that showed it. A session that
-// Codinger does not know any more counts for the workspace it was in at the time of the touch.
+// The workspace an artifact shows in: the one that the session that made it is in now. A session that
+// Codinger does not know any more counts for the workspace it was in when it made the artifact.
 function workspacesOf(r: Rec): string[] {
-  const all = [...(r.created ? [r.created] : []), ...r.edits]
-  const changed = all.filter((t) => !t.show)
-  const out = [...new Set((changed.length ? changed : all).map((t) => workspaceOf(t.sid) ?? t.ws ?? 'main'))]
-  return out.length ? out : ['main']
+  const t = makerOf(r)
+  return [(t && (workspaceOf(t.sid) ?? t.ws)) ?? 'main']
 }
 
 export function listArtifacts(): Artifact[] {

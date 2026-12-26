@@ -1334,7 +1334,7 @@ export function folderWorkspace(machine: string, cwd: string): string | null {
 }
 // The workspace on view: the one you chose, if it is still there.
 export const currentWorkspace = (): Workspace => workspaces().find((w) => w.id === state.workspace) ?? workspaces()[0]
-// The workspaces an artifact shows in.
+// Whether an artifact shows in a workspace.
 export const artifactIn = (a: { workspaces?: string[] }, ws = currentWorkspace().id) =>
   (a.workspaces?.length ? a.workspaces : [MAIN]).some((w) => workspaceIn(w, workspaces()) === ws)
 

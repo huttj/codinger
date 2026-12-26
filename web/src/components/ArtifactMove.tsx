@@ -1,9 +1,9 @@
-// Move an artifact to another workspace. An artifact is in the workspaces of the sessions that
-// changed it (server/artifacts.ts), so a move of the artifact moves those sessions. A right click
-// on an artifact in the list (a long press on a phone) opens a menu of workspaces; the dialog then
-// lists the sessions, each with a checkbox, and the other artifacts that go with them.
+// Move an artifact to another workspace. An artifact is in the workspace of the session that made it
+// (server/artifacts.ts), so a move of the artifact moves that session. A right click on an artifact
+// in the list (a long press on a phone) opens a menu of workspaces; the dialog then names the
+// session, and the other artifacts that go with it.
 import { useRef, useState } from 'react'
-import type { Artifact } from '../../../shared/artifacts.ts'
+import { makerOf, type Artifact } from '../../../shared/artifacts.ts'
 import type { SessionMeta } from '../../../shared/types.ts'
 import type { Workspace } from '../../../shared/workspaces.ts'
 import { machineOf, moveToWorkspace, useStore, workspaces, wsOf } from '../store.ts'
@@ -13,14 +13,17 @@ import { iconOf } from './Workspaces.tsx'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { CtxMenu, type MenuAt, type MenuItem } from './Sidebar.tsx'
 
-// The sessions an artifact is in the workspaces of: those that changed it, or, if none did (a
-// script wrote it), those that showed it. Only the sessions this page knows.
+// The sessions that changed an artifact, or, if none did (a script wrote it), those that showed it.
+// Only the sessions this page knows.
 export function sessionsOf(a: Artifact, list: SessionMeta[]): SessionMeta[] {
   const all = [...(a.created ? [a.created] : []), ...a.edits]
   const changed = all.filter((t) => !t.show)
   const ids = [...new Set((changed.length ? changed : all).map((t) => t.sid))]
   return ids.map((id) => list.find((s) => s.id === id)).filter((s): s is SessionMeta => !!s)
 }
+
+// The session that made it, whose workspace it is in, if this page knows it.
+const makerIn = (a: Artifact, list: SessionMeta[]) => { const t = makerOf(a); return t && list.find((s) => s.id === t.sid) }
 
 // The sessions that go along when s moves: those it started that are in its workspace, and theirs
 // (server/index.ts: toWorkspace).
@@ -40,9 +43,9 @@ export function useArtifactMove(first?: (a: Artifact) => MenuItem[]) {
   const [menu, setMenu] = useState<MenuAt | null>(null)
   const [move, setMove] = useState<{ a: Artifact; to: Workspace } | null>(null)
   const open = (a: Artifact, x: number, y: number) => {
-    const mine = sessionsOf(a, st.sessions)
-    const to = workspaces().filter((w) => mine.some((s) => wsOf(s) !== w.id))
-    const moves: MenuItem[] = mine.length
+    const maker = makerIn(a, st.sessions)
+    const to = workspaces().filter((w) => maker && wsOf(maker) !== w.id)
+    const moves: MenuItem[] = maker
       ? [{ head: 'Move to workspace' }, ...to.map((w) => ({ label: w.name, icon: <WsIcon name={iconOf(w)} size={14} />, run: () => setMove({ a, to: w }) }))]
       : [{ head: 'No session to move' }]
     setMenu({ x, y, items: first ? [...first(a), 'line', ...moves] : moves })
@@ -74,55 +77,40 @@ export function useArtifactMove(first?: (a: Artifact) => MenuItem[]) {
 function MoveDialog({ a, to, onClose }: { a: Artifact; to: Workspace; onClose(): void }) {
   const st = useStore()
   useEscape(onClose)
-  const rows = sessionsOf(a, st.sessions).filter((s) => wsOf(s) !== to.id)
-  const [off, setOff] = useState<Set<string>>(new Set())
-  const picked = rows.filter((s) => !off.has(s.id))
-  const toggle = (id: string) => { const next = new Set(off); if (next.has(id)) next.delete(id); else next.add(id); setOff(next) }
-  // Every session that moves: the ones you picked and the ones they started.
-  const moving = new Set(picked.flatMap((s) => [s, ...startedBy(s, st.sessions)]).map((s) => s.id))
-  // Where an artifact is after the move.
-  const after = (x: Artifact) => [...new Set(sessionsOf(x, st.sessions).map((s) => moving.has(s.id) ? to.id : wsOf(s)))]
-  const stays = after(a).filter((w) => w !== to.id)
-  const others = st.artifacts.filter((x) => x.name !== a.name && sessionsOf(x, st.sessions).some((s) => moving.has(s.id) && wsOf(s) !== to.id))
-  const go = () => { for (const s of picked) moveToWorkspace(s, to.id); onClose() }
+  const s = makerIn(a, st.sessions)
+  // Every session that moves: the one that made it, and the ones that one started.
+  const kids = s ? startedBy(s, st.sessions).length : 0
+  const moving = new Set(s ? [s, ...startedBy(s, st.sessions)].map((x) => x.id) : [])
+  const others = st.artifacts.filter((x) => { const m = makerIn(x, st.sessions); return x.name !== a.name && !!m && moving.has(m.id) && wsOf(m) !== to.id })
+  const go = () => { if (s) moveToWorkspace(s, to.id); onClose() }
   const n = moving.size
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal move-modal" data-pid="artifact-move">
         <h2>Move “{a.title}” to {to.name}</h2>
-        <p className="muted small">An artifact is in the workspaces of the sessions that changed it. This moves those sessions. Clear a session to keep it where it is.</p>
-        <div className="move-list">
-          {rows.map((s) => {
-            const kids = startedBy(s, st.sessions).length
-            return (
-              <label key={s.id} className="move-row">
-                <input type="checkbox" checked={!off.has(s.id)} onChange={() => toggle(s.id)} />
-                <span className="move-text">
-                  <span className="move-title">{s.title || 'Untitled session'}</span>
-                  <span className="muted small">
-                    {shortPath(s.cwd, machineOf(s.id))} · in {nameOf(wsOf(s))}{s.archived ? ' · archived' : ''}
-                    {kids > 0 && ` · with ${kids} ${kids === 1 ? 'session' : 'sessions'} it started`}
-                  </span>
-                </span>
-              </label>
-            )
-          })}
-        </div>
-        {stays.length > 0 && <p className="muted small">“{a.title}” also stays in {stays.map(nameOf).join(' and ')}.</p>}
+        <p className="muted small">An artifact is in the workspace of the session that made it. This moves that session.</p>
+        {s && <div className="move-list">
+          <div className="move-row">
+            <span className="move-text">
+              <span className="move-title">{s.title || 'Untitled session'}</span>
+              <span className="muted small">
+                {shortPath(s.cwd, machineOf(s.id))} · in {nameOf(wsOf(s))}{s.archived ? ' · archived' : ''}
+                {kids > 0 && ` · with ${kids} ${kids === 1 ? 'session' : 'sessions'} it started`}
+              </span>
+            </span>
+          </div>
+        </div>}
         {others.length > 0 && (
           <div className="move-others">
             <div className="muted small">These artifacts go to {to.name} too:</div>
             <ul>
-              {others.map((x) => {
-                const rest = after(x).filter((w) => w !== to.id)
-                return <li key={x.name}>{x.title}{rest.length > 0 && <span className="muted"> (also stays in {rest.map(nameOf).join(' and ')})</span>}</li>
-              })}
+              {others.map((x) => <li key={x.name}>{x.title}</li>)}
             </ul>
           </div>
         )}
         <div className="modal-actions">
           <button onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={!picked.length} onClick={go}>Move {n} {n === 1 ? 'session' : 'sessions'}</button>
+          <button className="primary" disabled={!s} onClick={go}>Move {n} {n === 1 ? 'session' : 'sessions'}</button>
         </div>
       </div>
     </div>

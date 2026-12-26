@@ -18,7 +18,8 @@ export type Artifact = {
   mtime: number           // the latest change to any of its files
   created?: ArtifactTouch // the first tool call Codinger saw write it
   edits: ArtifactTouch[]  // every one since, oldest first (the last 100)
-  // The workspaces it shows in: those of the sessions that changed it (or showed it, if none changed it); none: main.
+  // The workspace it shows in, that of the session that made it (makerOf); none: main. A machine with an
+  // older Codinger can send more than one.
   workspaces?: string[]
   published?: ArtifactPublished
   encryptedOnly?: boolean // it goes only through connections that are encrypted end to end (server/e2etool.ts)
@@ -33,6 +34,10 @@ export type Artifact = {
   isle?: string           // the isle it is ("isle" in artifact.json), while it is not published from here yet
   publishing?: ArtifactPublishing
 }
+
+// The tool call that made an artifact, whose session says the workspace it is in: the first that wrote it,
+// or, if none did (a script wrote it), the first that showed it.
+export const makerOf = (a: Pick<Artifact, 'created' | 'edits'>): ArtifactTouch | undefined => a.created ?? a.edits.find((t) => !t.show) ?? a.edits[0]
 
 // A publish to Prolifica that runs, or ended and was not closed yet: the step it does now,
 // as n of the steps it has. done: what it made; error: why it stopped.
