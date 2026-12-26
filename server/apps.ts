@@ -4,21 +4,30 @@
 //
 // What keeps the rest of the machine closed:
 // - Only an app that you opened answers, and only on its port. Codinger's own ports never do.
-// - The program on the port must be the one that you saw when you said yes; else the app closes.
+// - The program on the port must be the one that you saw when you said yes, or the one that the app's own
+//   start command put there; else the app closes.
 // - GET and HEAD only, unless the block said that it can change data.
 // - A caller who cannot see the session cannot see its app.
 // - The answer may show only in a frame of Codinger's page (frame-ancestors).
+//
+// An app can have a start command, which the block shows, and your Open allows. When nothing listens on the
+// port, the page can start it: Codinger runs the command as a task of the session, with no agent turn.
 //
 // The app sees a request from this machine: Host is localhost:<port>.
 
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import fs from 'node:fs'
 import http from 'node:http'
+import net from 'node:net'
+import path from 'node:path'
 import { Readable } from 'node:stream'
-import { APP_ID, appError, type LocalApp } from '../shared/apps.ts'
+import { APP_ID, appError, type AppStart, type AppStatus, type LocalApp } from '../shared/apps.ts'
 import { REQ_HEADERS, RES_HEADERS } from '../shared/remote.ts'
 import type { SessionMeta } from '../shared/types.ts'
 import type { Tool } from './mcp.ts'
+import { expandHome } from './store.ts'
+import { startTask, tailLines, taskOf } from './tasks.ts'
 
 type Ctx = {
   metas(): SessionMeta[]
@@ -61,6 +70,69 @@ const programNow = (port: number) => {
   return program
 }
 
+// If this program may use the app's port. The first one there after a start, while the start's task runs,
+// is the app's from then on.
+export function programFits(a: LocalApp, now: string, taskRuns: boolean): boolean {
+  if (!now || !a.program) return true
+  if (now === a.program || now === a.startedAs) { delete a.adopt; return true }
+  if (!a.adopt || !taskRuns) return false
+  a.startedAs = now
+  delete a.adopt
+  return true
+}
+const taskRuns = (a: LocalApp) => { const t = a.task ? taskOf(a.task) : undefined; return !!t && !t.ended }
+async function checkProgram(m: SessionMeta, a: LocalApp): Promise<boolean> {
+  const now = await programNow(a.port), was = a.startedAs
+  if (a.state !== 'open') return false
+  if (!programFits(a, now, taskRuns(a))) { close(m, a, 'Another program uses its port now'); return false }
+  if (a.startedAs !== was) ctx.changed()
+  return true
+}
+
+// ---- if it runs, and its start -----------------------------------------------------------------
+
+const listens = (port: number) => new Promise<boolean>((ok) => {
+  const s = net.connect({ host: 'localhost', port, autoSelectFamily: true })
+  const end = (yes: boolean) => { s.destroy(); ok(yes) }
+  s.setTimeout(3000, () => end(false))
+  s.on('connect', () => end(true)); s.on('error', () => end(false))
+})
+
+// The lines that startTask puts at the start of a log.
+const HEAD = /^# codinger task [^\n]*\n# in [^\n]*\n\$ [^]*?\n\n/
+
+export async function appStatus(m: SessionMeta, a: LocalApp): Promise<AppStatus> {
+  const running = await listens(a.port)
+  // The program of a start, as soon as it is there: a later one on the port is another program.
+  if (running && a.adopt) await checkProgram(m, a)
+  const t = a.task ? taskOf(a.task) : undefined
+  return { running, ...(t ? { task: { id: t.id, started: t.started, ended: t.ended, code: t.code, stopped: !!t.stopped, ...(t.ended ? { tail: tailLines(t.id, 12).replace(HEAD, '') } : {}) } } : {}) }
+}
+
+// After a start: find the program on the port, also when no page looks.
+async function adopt(m: SessionMeta, a: LocalApp, task: string) {
+  // A few tries: this machine may not say the program.
+  for (let tries = 5; tries && a.adopt && a.task === task && a.state === 'open' && taskRuns(a);) {
+    if (await listens(a.port)) { tries--; seen.delete(a.port); await checkProgram(m, a) }
+    await new Promise((ok) => setTimeout(ok, 500))
+  }
+}
+
+export async function startApp(m: SessionMeta, a: LocalApp): Promise<AppStatus> {
+  if (!a.start) throw new Error('This app has no start command. Ask the session to open it again with one.')
+  // The task is asked last, with nothing to wait for after it: two clicks at once start it once.
+  if (await listens(a.port) || a.state !== 'open' || taskRuns(a)) return appStatus(m, a)
+  if (!isDir(a.start.cwd)) throw new Error(`There is no folder ${a.start.cwd}`)
+  const t = startTask(m.id, { title: `App · ${a.name}`.slice(0, 80), command: a.start.command, cwd: a.start.cwd, notify: 'next', app: a.id })
+  a.task = t.id
+  a.adopt = true
+  seen.delete(a.port)
+  ctx.changed()
+  void adopt(m, a, t.id)
+  return appStatus(m, a)
+}
+const isDir = (p: string) => { try { return fs.statSync(p).isDirectory() } catch { return false } }
+
 // ---- a request to an app -----------------------------------------------------------------------
 
 // Codinger's own answer in place of the app's.
@@ -86,11 +158,7 @@ export async function appRequest(id: string, path: string, req: http.IncomingMes
   const { app, meta } = x, method = req.method ?? 'GET'
   if ((!app.write || readOnly) && method !== 'GET' && method !== 'HEAD') throw new AppError(405, 'This app is open for reads only')
   if (ctx.ownPorts().includes(app.port)) throw new AppError(403, 'Not this port')
-  const now = await programNow(app.port)
-  if (now && app.program && now !== app.program) {
-    close(meta, app, 'Another program uses its port now')
-    throw new AppError(404, 'This app closed, because another program uses its port now.')
-  }
+  if (!await checkProgram(meta, app)) throw new AppError(404, 'This app closed, because another program uses its port now.')
   const headers: Record<string, string> = { host: `localhost:${app.port}` }
   for (const h of PASS) if (req.headers[h]) headers[h] = String(req.headers[h])
   if (method !== 'GET' && method !== 'HEAD') headers.origin = `http://localhost:${app.port}`
@@ -177,9 +245,19 @@ const answers = (port: number) => new Promise<boolean>((ok) => {
   r.end()
 })
 
+function startOf(x: unknown, dir: string): AppStart {
+  const o = x as { command?: unknown; cwd?: unknown }
+  const command = typeof o?.command === 'string' ? o.command.trim() : ''
+  if (!command) throw new Error('Give the command of start, for example { "command": "npm start" }')
+  if (command.length > 2000) throw new Error('The start command is too long for the user to read: put it in a script')
+  const cwd = path.resolve(dir, expandHome(String(o.cwd ?? '') || dir))
+  if (!isDir(cwd)) throw new Error(`There is no folder ${cwd}`)
+  return { command, cwd }
+}
+
 export const appTool = (sid: string): Tool => ({
   name: 'open_app',
-  description: 'Let the user open a web app that runs on this machine, at http://localhost:<port>/, from any of the user\'s browsers and machines, also from a phone. The user sees a block with your reason and Open and Do not open; after Open, the app shows in the preview pane. Nothing else on this machine becomes reachable. The app gets a web address of its own, so absolute paths such as /api/x work, and it gets Host: localhost:<port>. Not supported: WebSockets (no live reload), cookies, a service worker of the app, and links with the full address http://localhost:<port>/. Start the app first (start_task). With close: end the access to an app that you opened. To show a page only on this machine, show_artifact with url is enough.',
+  description: 'Let the user open a web app that runs on this machine, at http://localhost:<port>/, from any of the user\'s browsers and machines, also from a phone. The user sees a block with your reason and Open and Do not open; after Open, the app shows in the preview pane. Nothing else on this machine becomes reachable. The app gets a web address of its own, so absolute paths such as /api/x work, and it gets Host: localhost:<port>. Not supported: WebSockets (no live reload), cookies, a service worker of the app, and links with the full address http://localhost:<port>/. Start the app first (start_task). Give start too when a command can start the app again: the user sees the command in the block, and can then start the app from the preview pane when it does not run, with no turn of yours. To add or change the start command of an open app, call open_app again: after Open, the new one takes the place of the old one on that port. With close: end the access to an app that you opened. To show a page only on this machine, show_artifact with url is enough.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -188,10 +266,18 @@ export const appTool = (sid: string): Tool => ({
       reason: { type: 'string', description: 'What the user can do there, in one or two short sentences. Say what data it shows.' },
       write: { type: 'boolean', description: 'true: requests other than GET and HEAD go through, so that the app can change data. Omit it for an app that only shows data.' },
       encrypted_only: { type: 'boolean', description: 'true for sensitive data: through the hub, only browsers and machines with end-to-end encryption can open it.' },
+      start: {
+        type: 'object', required: ['command'],
+        description: 'How to start the app when it does not run. The command must keep running while the app runs, and must need no input. It runs as a task of your session.',
+        properties: {
+          command: { type: 'string', description: 'The shell command, for example "npm start". Put the environment variables that it needs in it. No secrets: the user reads it, and it is saved.' },
+          cwd: { type: 'string', description: "The directory to run it in; your session's by default" },
+        },
+      },
       close: { type: 'string', description: 'The id of an app to close, in place of the other fields' },
     },
   },
-  run: async ({ port, name, reason, write, encrypted_only, close: shut }) => {
+  run: async ({ port, name, reason, write, encrypted_only, start, close: shut }) => {
     const m = ctx.meta(sid)!
     if (shut) {
       const a = m.apps?.find((x) => x.id === shut)
@@ -202,13 +288,19 @@ export const appTool = (sid: string): Tool => ({
     const n = Number(port), title = String(name ?? '').trim().slice(0, 60), why = String(reason ?? '').trim().slice(0, 1000)
     if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error('Give the port of the app')
     if (!title || !why) throw new Error('Give a name and a reason: the user reads them')
+    const begin = start == null ? undefined : startOf(start, m.cwd)
     if (ctx.ownPorts().includes(n) || await isCodinger(n)) throw new Error('Codinger itself runs on that port: it cannot open that')
     if (!await answers(n)) throw new Error(`Nothing answers at http://localhost:${n}/. Start the app first.`)
-    const same = m.apps?.find((x) => x.port === n && (x.state === 'open' || x.state === 'asked') && !!x.write === (write === true) && (x.encryptedOnly || encrypted_only !== true))
+    const same = m.apps?.find((x) => x.port === n && (x.state === 'open' || x.state === 'asked') && !!x.write === (write === true) && (x.encryptedOnly || encrypted_only !== true) && (!begin || (x.start?.command === begin.command && x.start.cwd === begin.cwd)))
     if (same) return same.state === 'open' ? `It is open already (\`${same.id}\`).` : `You asked for it already (\`${same.id}\`): the user did not answer yet.`
     seen.delete(n)
     const program = await programNow(n)
-    const a: LocalApp = { id: Array.from(randomBytes(12), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''), ts: Date.now(), port: n, name: title, reason: why, state: 'asked', ...(program ? { program } : {}), ...(write === true ? { write: true } : {}), ...(encrypted_only === true ? { encryptedOnly: true } : {}) }
+    // It takes the place of the session's older app on the port: a request that waits ends now, an open
+    // one at your Open. "Encrypted only" stays, so a new request cannot take it off unseen.
+    const before = (m.apps ?? []).filter((x) => x.port === n && (x.state === 'open' || x.state === 'asked'))
+    for (const x of before) if (x.state === 'asked') { x.state = 'closed'; x.why = 'A newer request took its place' }
+    const sealed = encrypted_only === true || before.some((x) => x.encryptedOnly)
+    const a: LocalApp = { id: Array.from(randomBytes(12), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''), ts: Date.now(), port: n, name: title, reason: why, state: 'asked', ...(program ? { program } : {}), ...(write === true ? { write: true } : {}), ...(sealed ? { encryptedOnly: true } : {}), ...(begin ? { start: begin } : {}) }
     const old = (m.apps ?? []).filter((x) => x.state === 'open' || x.state === 'asked'), done = (m.apps ?? []).filter((x) => !old.includes(x)).slice(-20)
     m.apps = [...done, ...old, a]
     ctx.changed()
@@ -227,9 +319,10 @@ export function answerApp(m: SessionMeta, id: string, yes: boolean, o: { encrypt
     return
   }
   a.state = yes ? 'open' : 'no'
+  if (yes) for (const x of m.apps ?? []) if (x !== a && x.port === a.port && x.state === 'open') { x.state = 'closed'; x.why = 'A newer request took its place' }
   if (yes && o.encryptedOnly !== undefined) a.encryptedOnly = o.encryptedOnly || undefined
   ctx.changed()
   if (yes) ctx.show(m.id, a.id)
   const words = o.note?.trim() ? `\n\nThe user's note: ${o.note.trim()}` : ''
-  if (!m.archived) ctx.note(m.id, (yes ? `The user opened your app "${a.name}" (port ${a.port}, \`${a.id}\`).${a.encryptedOnly ? ' Through the hub, only browsers and machines with end-to-end encryption can open it.' : ''} Keep it running. It closes when the session is archived, or when another program uses the port.` : `The user said no to opening your app "${a.name}" on port ${a.port}. Do not ask again unless the user asks.`) + words)
+  if (!m.archived) ctx.note(m.id, (yes ? `The user opened your app "${a.name}" (port ${a.port}, \`${a.id}\`).${a.encryptedOnly ? ' Through the hub, only browsers and machines with end-to-end encryption can open it.' : ''} ${a.start ? 'When it does not run, the user can start it with your start command.' : 'Keep it running.'} It closes when the session is archived, or when another program uses the port.` : `The user said no to opening your app "${a.name}" on port ${a.port}. Do not ask again unless the user asks.`) + words)
 }

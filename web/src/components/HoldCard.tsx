@@ -234,7 +234,8 @@ export function AppAsk({ sid, a }: { sid: string; a: LocalApp }) {
       {a.why && <div className="hold-cost">{a.why}.</div>}
       {!done && <>
         <div className="app-program muted">Program: {a.program ? <code>{a.program}</code> : 'this machine does not say'}</div>
-        <div className="muted">After Open, your browsers and machines that see this session can use this port. Nothing else on the machine opens.</div>
+        {a.start && <div className="app-program muted">Start command: <code>{a.start.command}</code> in <code>{shortPath(a.start.cwd, machine)}</code></div>}
+        <div className="muted">After Open, your browsers and machines that see this session can use this port. Nothing else on the machine opens.{a.start ? ' Those that can write to this session can also start the app with this command when it does not run, with no agent turn.' : ''}</div>
         <label className="toggle app-only"><input type="checkbox" checked={only} disabled={!e} onChange={(x) => setOnly(x.target.checked)} /> Encrypted only: through the hub, only paired browsers and machines can open it{e?.level === 'off' ? ' (encryption is off now)' : ''}</label>
         <div className="perm-actions">
           <button className="primary" disabled={busy} onClick={() => void answer(true)}>Open</button>

@@ -7,10 +7,19 @@ export type AppState = 'asked' | 'open' | 'no' | 'closed'
 // write: requests other than GET and HEAD go through. program: what listens on the port.
 // encryptedOnly: through the hub, only for connections that are encrypted end to end.
 // why: why it closed, when you did not close it.
+// task: the Codinger task that ran its start command last. startedAs: the program that the task put on the
+// port, which may use it as "program" may. adopt: the task started, and its program is not known yet.
 export type LocalApp = {
   id: string; ts: number; port: number; name: string; reason: string; state: AppState
   write?: boolean; encryptedOnly?: boolean; program?: string; why?: string
+  start?: AppStart; startedAs?: string; task?: string; adopt?: boolean
 }
+// How to start the app when it does not run: a command that you allow with your Open. It never changes for
+// an app; another command is another open_app. The page asks only for "start", and never gives a command.
+export type AppStart = { command: string; cwd: string }
+// If something listens on the app's port, and the last run of its start command. tail: the end of that
+// run's log, after it ended.
+export type AppStatus = { running: boolean; task?: { id: string; started: number; ended?: number; code?: number | null; stopped?: boolean; tail?: string } }
 export const APP_ID = /^[a-z0-9]{12}$/
 // The path of an app on its machine's own server, which only server/remote.ts may use.
 export const APP_PATH = '/api/app/'

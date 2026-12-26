@@ -232,7 +232,13 @@ the hub cannot read any of them. All artifacts still share one web address, as t
 1. A session calls a new tool, `open_app`, with a port, a name and a reason.
 2. You see a card with the name, the port and the program that listens there. It also says "Read only
    (GET)" or "Can also change data", and it has a box **Encrypted only**. The agent can ask for that box. You choose **Open** or **Do not open**.
-3. The app shows in the preview pane, or alone in a Codinger tab. On a phone it fills the screen.
+3. The app shows in the preview pane, or alone in a Codinger tab. On a phone it fills the screen. The picker
+   of the pane lists the open apps of the session, then those of the other sessions in its workspace.
+
+A session can also give a **start command** and its folder. The card shows both, so your Open allows
+the start too. When nothing listens on the port, the pane shows **Start**. Codinger then runs the command
+as a task of the session, with no agent turn. The page sends no command, only "start". A caller needs
+write access to the session. Another command needs another `open_app`, and so another card.
 
 Local apps follow the setting. In a paired browser, the app goes through the tunnel. In an unpaired browser it
 goes through the hub in plain form, as artifacts do now, except when the app is "encrypted only" or the
@@ -240,6 +246,7 @@ level is "Required for everything".
 
 The machine opens only that port. It always refuses the ports of Codinger. The access ends when you or
 the session close it, when the session is archived, or when a different program uses the port.
+The first program that a start command puts on the port, while its task runs, counts as the app's own.
 Callers who cannot see the session cannot see its app.
 
 ### A web address for each app

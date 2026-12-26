@@ -62,8 +62,8 @@ import { CLAUDE, authState, cancelLogin, childEnv, initAuth, needed as authNeede
 import { deviceType, findDevice } from './device.ts'
 import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote, APP_HEADER, appsChanged, farFetch, KEY_HEADER, onApps, TUNNEL_HEADER } from './remote.ts'
 import { e2eLevel, e2ePeers, e2eState, e2eSync, goPlain, grant, guestAnswer, guestCancel, guestStart, hostAnswer, hostOpen, keepSub, removeDevice, setLevel } from './e2e.ts'
-import { answerApp, AppError, appFail, appOf, appRequest, appTool, closeAll, doorTo, openApps, startApps } from './apps.ts'
-import { APP_ID, APP_PATH, ARTIFACTS_DOOR } from '../shared/apps.ts'
+import { answerApp, AppError, appFail, appOf, appRequest, appStatus, appTool, closeAll, doorTo, openApps, startApp, startApps } from './apps.ts'
+import { APP_ID, APP_PATH, ARTIFACTS_DOOR, type LocalApp } from '../shared/apps.ts'
 import { answerE2e, e2eNote, e2eTool, startE2eTool } from './e2etool.ts'
 import { accessNote, artifactAllowed, artifactsFor, checkApi, Denied, filterMsg, filterTasks, levelIn, mustSeal, seals, sharingDeps, whoIs, type Who } from './sharing.ts'
 import { startUpdates, updateModeChanged, updateNow, updatePrompt, updateStatus } from './update.ts'
@@ -808,6 +808,8 @@ function taskEnded(t: Task) {
   // data changed (a turn now), or with its next message when it failed. A run that changed nothing
   // is a note in the session, and the agent never hears of it.
   const how = t.action ? actionEnded(t) : null
+  // You started this app, and you stopped it: no news for the agent.
+  if (t.app && t.stopped === 'user') t.told = true
   if (how === 'quiet') t.told = true
   if (how === 'turn') t.notify = 'turn'
   const s = sessions.get(t.sid)
@@ -1313,6 +1315,14 @@ function send(res: http.ServerResponse, status: number, body: unknown) {
 function mayE2e(headers: http.IncomingHttpHeaders, who = whoIs(headers)): boolean {
   if (!who.remote) return true
   return !!headers[TUNNEL_HEADER] && !!who.access && (who.access.all || who.access.manage)
+}
+// An open app of a session, for its status and its start: an "encrypted only" one only when the app itself
+// would answer this caller too.
+function appFor(m: SessionMeta, id: string, who: Who): LocalApp {
+  const app = m.apps?.find((x) => x.id === id)
+  if (!app || app.state !== 'open' || m.archived) throw new HttpError(404, 'This app is not open. Ask the session to open it again.')
+  if (who.remote && !who.encrypted && (app.encryptedOnly || m.encryptedOnly)) throw new HttpError(403, 'This app is "encrypted only". Pair this browser or machine in Settings → Remote access.')
+  return app
 }
 async function grantFor(req: http.IncomingMessage) {
   const b = await json(req), what = String(b.what ?? 'artifacts'), who = whoIs(req.headers)
@@ -1980,6 +1990,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     for (const [p, t] of touchedBy(s.meta, s.getEvents())) if (!isSecret(p) && fs.existsSync(p)) out.push({ path: p, ...t })
     return send(res, 200, out.reverse())
   }
+  // If a local app of this session runs (server/apps.ts).
+  if (b === 'app' && c && method === 'GET') return send(res, 200, await appStatus(s.meta, appFor(s.meta, c, who)))
   if (b === 'board' && method === 'GET') return send(res, 200, boardOf(s.meta.id))
   if (b === 'uncommitted' && method === 'GET') return send(res, 200, { files: await uncommitted(s.meta.cwd) })
   if (b === 'diff' && method === 'GET') {
@@ -2108,8 +2120,13 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       try { await decideRemote(s, String(c), choice, String(body.note ?? '')) } catch (e) { throw new HttpError(404, (e as Error).message) }
       return send(res, 200, { ok: true })
     }
-    // Your Open or Do not open on a local app (open_app), or your Close on an open one.
+    // Your Open or Do not open on a local app (open_app), or your Close on an open one. start: run its
+    // start command, which you allowed with your Open.
     case 'app':
+      if (body.start === true) {
+        const app = appFor(s.meta, String(c), who)
+        try { return send(res, 200, await startApp(s.meta, app)) } catch (e) { throw new HttpError(400, (e as Error).message) }
+      }
       if (body.encryptedOnly === false && s.meta.apps?.find((x) => x.id === c)?.encryptedOnly && !mayE2e(req.headers, who)) throw new HttpError(403, 'Take “encrypted only” off on the machine itself, or in a paired browser')
       try { answerApp(s.meta, String(c), body.open === true, { encryptedOnly: typeof body.encryptedOnly === 'boolean' ? body.encryptedOnly : undefined, note: String(body.note ?? '') }) } catch (e) { throw new HttpError(400, (e as Error).message) }
       return send(res, 200, { ok: true })

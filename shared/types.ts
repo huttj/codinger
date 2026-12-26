@@ -401,6 +401,7 @@ export type Task = {
   notify: TaskNotify; told?: boolean
   progress?: { pct: number; label?: string }   // read from a progress bar near the end of its log, while it runs
   action?: TaskAction   // an artifact page started it with prolifica.run (server/actions.ts)
+  app?: string          // the id of the local app whose start command it runs: the user started it (server/apps.ts)
 }
 // The action of an artifact page that a task runs. changed and summary: from the last
 // "[changed] <summary>" line in its log, set when it ends.

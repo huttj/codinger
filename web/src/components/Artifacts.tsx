@@ -6,11 +6,12 @@
 import { LockedNote } from './Encryption.tsx'
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
+import type { AppStatus, LocalApp } from '../../../shared/apps.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
-import { LOCAL, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, globalId, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces } from '../store.ts'
+import { LOCAL, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, globalId, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
-import { LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
+import { AppIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { usePageRun } from './PageRun.ts'
@@ -71,16 +72,61 @@ export function showArtifactIn(sid: string, artifact: string, v?: number) {
 
 // A local app that you opened (server/apps.ts), on an address of its own.
 export function AppFrame({ id, at = 0 }: { id: string; at?: number }) {
-  const st = useStore()
+  useStore()
   const s = appSession(id), a = s?.apps?.find((x) => x.id === id)
   const say = (t: string) => <div className="artifact-missing muted">{t}</div>
   if (!s || !a) return say('There is no such app now.')
   const m = machineOf(s.id)
   if (a.state !== 'open') return say(a.why ? `${a.name} is closed: ${a.why}.` : `${a.name} is not open.`)
   if ((a.encryptedOnly || s.encryptedOnly) && m && lockOf(m)?.lock !== 'locked') return <LockedNote what="app" title={a.name} machine={m} />
-  const src = appSrc(id)
-  if (!src) return say(st.web && !location.hostname.startsWith('web.') ? 'Local apps show only at the address of the hub that starts with “web.”. Open this page there.' : 'Loading…')
-  return <iframe key={`${src}${at}`} className="artifact-frame" aria-label={a.name} sandbox={SANDBOX} src={src} />
+  return <RunningApp key={id} s={s} a={a} at={at} />
+}
+
+// If the app runs: asked when it shows, and again while the page is on view (each second during a start).
+// null: not known yet, and also when the machine does not answer: then the frame says what is wrong.
+function useAppStatus(sid: string, id: string) {
+  const [status, setStatus] = useState<AppStatus | null>(null)
+  const fast = !!status && !status.running && !!status.task && !status.task.ended
+  useEffect(() => {
+    let gone = false, timer = 0, first = true
+    const ask = async () => {
+      if (first || !document.hidden) { const r = await readApp(sid, id); if (!gone) setStatus((x) => r ?? x ?? { running: true }) }
+      first = false
+      if (!gone) timer = window.setTimeout(ask, fast ? 1000 : 8000)
+    }
+    timer = window.setTimeout(ask, fast ? 1000 : 0)
+    return () => { gone = true; clearTimeout(timer) }
+  }, [sid, id, fast])
+  return [status, setStatus] as const
+}
+
+// The app in its frame; when it does not run, its start. An app that stops while you look at it keeps its
+// page, with the start in a line above it.
+function RunningApp({ s, a, at }: { s: SessionMeta; a: LocalApp; at: number }) {
+  const st = useStore()
+  const [status, setStatus] = useAppStatus(s.id, a.id)
+  const [busy, setBusy] = useState(false)
+  const [shown, setShown] = useState(false)
+  useEffect(() => { if (status?.running) setShown(true) }, [status?.running])
+  const src = appSrc(a.id)
+  if (!src) return <div className="artifact-missing muted">{st.web && !location.hostname.startsWith('web.') ? 'Local apps show only at the address of the hub that starts with “web.”. Open this page there.' : 'Loading…'}</div>
+  if (!status) return <div className="artifact-missing muted">Loading…</div>
+  const start = async () => { setBusy(true); try { setStatus(await api<AppStatus>(`/api/sessions/${s.id}/app/${a.id}`, 'POST', { start: true })) } catch { /* shown */ } finally { setBusy(false) } }
+  const t = status.task, starts = !!t && !t.ended
+  const button = a.start && !s.readOnly && !starts && <button className="primary" disabled={busy} onClick={() => void start()}>Start</button>
+  const say = starts ? `${a.name} starts…` : `${a.name} does not run.`
+  const frame = <iframe key={`${src}${at}`} className="artifact-frame" aria-label={a.name} sandbox={SANDBOX} src={src} />
+  if (status.running) return frame
+  if (shown) return <><div className="artifact-version">{say}{button}</div>{frame}</>
+  return (
+    <div className="app-stopped" data-pid="app-stopped">
+      <b>{say}</b>
+      {t?.ended && !t.stopped && <span className="muted">Its last start ended{t.code != null ? ` with exit code ${t.code}` : ''}.</span>}
+      {t?.tail && !t.stopped && <pre>{t.tail}</pre>}
+      {a.start ? <code className="app-stopped-cmd muted">{a.start.command}</code> : <span className="muted">It has no start command. Ask its session to start it, and to open it again with one.</span>}
+      {button}
+    </div>
+  )
 }
 export const appUrl = (id: string) => `${location.pathname}?window=app&a=${encodeURIComponent(id)}`
 export function AppWindow({ id }: { id: string }) {
@@ -88,6 +134,14 @@ export function AppWindow({ id }: { id: string }) {
   const a = appSession(id)?.apps?.find((x) => x.id === id)
   useEffect(() => { document.title = a?.name ?? 'App' }, [a?.name])
   return <div className="artifact-window"><AppFrame id={id} /></div>
+}
+// The open apps that a session's preview pane lists: its own first, then those of the other sessions in
+// its workspace.
+function appsFor(sid: string): { s: SessionMeta; a: LocalApp }[] {
+  const me = state.sessions.find((s) => s.id === sid)
+  if (!me) return []
+  return [me, ...state.sessions.filter((s) => s !== me && !s.archived && wsOf(s) === wsOf(me))]
+    .flatMap((s) => (s.apps ?? []).filter((a) => a.state === 'open').map((a) => ({ s, a })))
 }
 export const showApp = (sid: string, id: string) => { showIn(sid, { app: id }); setPanelKeep(sid, 'preview'); changed() }
 
@@ -559,7 +613,8 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
   const st = useStore()
   const mine = st.artifacts.filter((a) => a.edits.some((e) => e.sid === sid))
   const shown = st.preview[sid]
-  const target: PreviewTarget | null = shown?.target ?? (mine[0] ? { artifact: mine[0].name } : null)
+  const ownApp = appsFor(sid).find((x) => x.s.id === sid)
+  const target: PreviewTarget | null = shown?.target ?? (mine[0] ? { artifact: mine[0].name } : ownApp ? { app: ownApp.a.id } : null)
   const a = target && 'artifact' in target ? artifactNamed(target.artifact, machineOf(sid)) : undefined
   const v = target && 'artifact' in target ? target.v : undefined
   const key = target ? ('url' in target ? target.url : 'app' in target ? `app:${target.app}` : `${target.artifact}@${v ?? ''}`) : ''
@@ -572,15 +627,21 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
   // The picker: only the artifacts this session made or showed (and the one on view), starred first.
   // The Artifacts page lists the others.
   const choices = byStar([...new Set([...(a ? [a] : []), ...mine])])
+  // Then the open apps. An app on view that closed stays in the list until you pick another thing.
+  const appId = target && 'app' in target ? target.app : null
+  const apps = appsFor(sid), closed = appId && !apps.some((x) => x.a.id === appId) ? appSession(appId) : undefined
+  if (closed) apps.unshift({ s: closed, a: closed.apps!.find((x) => x.id === appId)! })
+  const pick = (x: string) => showIn(sid, x.startsWith('app:') ? { app: x.slice(4) } : { artifact: x })
   return (
     <div className="artifact-pane">
       <div className="artifact-top">
-        {target && 'app' in target
-          ? <span className="artifact-url">{appSession(target.app)?.apps?.find((x) => x.id === target.app)?.name ?? 'App'}</span>
-          : target && 'url' in target
+        {target && 'url' in target
           ? <span className="artifact-url" title={target.url}>{target.url}</span>
-          : <Picker label="Artifact" className="artifact-picker" value={a?.name ?? ''} onPick={(name) => showIn(sid, { artifact: name })}
-            choices={choices.map((x) => ({ value: x.name, label: x.title, sub: timeAgo(x.mtime), star: !!x.starred }))} />}
+          : <Picker label="Artifact" className="artifact-picker" value={appId ? `app:${appId}` : a?.name ?? ''} onPick={pick}
+            choices={[
+              ...choices.map((x, i) => ({ value: x.name, label: x.title, sub: timeAgo(x.mtime), star: !!x.starred, sep: i === choices.length - 1 })),
+              ...apps.map(({ s, a: x }) => ({ value: `app:${x.id}`, label: x.name, icon: <AppIcon size={12} />, sub: [labelOf(machineOf(s.id)), `port ${x.port}`, x.encryptedOnly && 'encrypted only', x.state !== 'open' && 'closed', s.id !== sid && s.title].filter(Boolean).join(' · ') })),
+            ]} />}
         {a && <><ArtifactStar a={a} /><ArtifactLock a={a} /></>}
         <span className="grow" />
         {/* The title at the left; the view's buttons, then the version and Publish together, at the right. */}
@@ -609,7 +670,7 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
 }
 
 // Whether a session has anything for its preview pane.
-export const hasPreview = (sid: string) => !!state.preview[sid] || state.artifacts.some((a) => a.edits.some((e) => e.sid === sid))
+export const hasPreview = (sid: string) => !!state.preview[sid] || appsFor(sid).some((x) => x.s.id === sid) || state.artifacts.some((a) => a.edits.some((e) => e.sid === sid))
 
 // Show an artifact on the Artifacts page from elsewhere (the command palette): on a phone, the
 // artifact itself, not the list.

@@ -12,7 +12,7 @@ import { browserLock, hears, levelSays, mfetch, msocket, mustPair, namesNow, nee
 import { applyAppearance, holdingAppearance } from './appearance.ts'
 import { isReaction } from './emoji.ts'
 import type { Artifact, ArtifactTouch, PreviewTarget, ProlificaState } from '../../shared/artifacts.ts'
-import { ARTIFACTS_DOOR } from '../../shared/apps.ts'
+import { ARTIFACTS_DOOR, type AppStatus } from '../../shared/apps.ts'
 import type { LineComment, Verdict } from '../../shared/review.ts'
 import type { Board, BoardReplyPart, Tick } from '../../shared/board.ts'
 import { DEFAULT_HUB, hubName } from '../../shared/hub.ts'
@@ -412,6 +412,14 @@ export function appSrc(id: string): string | null {
   }
   const door = doorOf(id, machine)
   return door && `${door}/`
+}
+
+// If an app runs, with no error on the page: it is asked again and again. Null: the machine does not say.
+export async function readApp(sid: string, id: string): Promise<AppStatus | null> {
+  try {
+    const r = await mfetch(urlOf(`/api/sessions/${localId(sid)}/app/${id}`, machineOf(sid)), { method: 'GET' })
+    return r.ok && r.headers.get('content-type')?.includes('json') ? await r.json() : null
+  } catch { return null }
 }
 
 // The hub's name in text ("web.codinger.app"): on the hub, this page's own; on a machine, the hub it

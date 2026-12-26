@@ -105,6 +105,9 @@ export function checkApi(who: Who, method: string, [a, id, b]: string[], notFoun
   if (plain(who)) {
     if (a === 'sessions' && id && seals(who, id)) throw needsLock('session')
     if (a === 'tasks' && id && seals(who, deps.tasks().find((x) => x.id === id)?.sid ?? '')) throw needsLock('session')
+    // The log of an app that is "encrypted only" can show the app's data.
+    const t = a === 'tasks' && id ? deps.tasks().find((x) => x.id === id) : undefined
+    if (t?.app && deps.session(t.sid)?.apps?.find((x) => x.id === t.app)?.encryptedOnly) throw needsLock('app')
     if (a === 'artifacts' && id && deps.sealed(id)) throw needsLock('artifact')
   }
   // The usage ledger goes to each of your machines whatever this machine shares, so that the cost

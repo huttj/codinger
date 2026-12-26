@@ -80,7 +80,7 @@ function check() {
   if (any) save()
 }
 
-export function startTask(sid: string, o: { title: string; command: string; cwd: string; notify?: TaskNotify; action?: TaskAction }): Task {
+export function startTask(sid: string, o: { title: string; command: string; cwd: string; notify?: TaskNotify; action?: TaskAction; app?: string }): Task {
   const id = randomUUID().slice(0, 8)
   // Not 'a': Git Bash's programs can't write to a handle opened for appending, and the log is new.
   const fd = fs.openSync(logPath(id), 'w')
@@ -98,7 +98,7 @@ export function startTask(sid: string, o: { title: string; command: string; cwd:
   if (!p.pid) throw new Error('The task did not start')
   p.unref()
   p.on('error', () => {})
-  const t: Task = { id, sid, title: o.title, command: o.command, cwd: o.cwd, pid: p.pid, started: Date.now(), notify: o.notify ?? 'next', ...(o.action ? { action: o.action } : {}) }
+  const t: Task = { id, sid, title: o.title, command: o.command, cwd: o.cwd, pid: p.pid, started: Date.now(), notify: o.notify ?? 'next', ...(o.action ? { action: o.action } : {}), ...(o.app ? { app: o.app } : {}) }
   tasks.push(t)
   save()
   return t
@@ -212,7 +212,8 @@ const span = (ms: number) => ms < 60_000 ? `${Math.round(ms / 1000)}s` : ms < 3_
 export function endText(t: Task): string {
   if (t.action) return actionText(t)
   const how = t.stopped === 'user' ? 'was stopped by the user' : t.stopped === 'agent' ? 'was stopped by you' : t.code == null ? 'ended (exit code unknown)' : `ended with exit code ${t.code}`
-  return `[Codinger] Your task \`${t.id}\` ("${t.title}") ${how}, after ${span((t.ended ?? Date.now()) - t.started)}. Log: ${logPath(t.id)}. Its last lines:\n~~~\n${tailLines(t.id)}\n~~~`
+  const what = t.app ? `The user started your app \`${t.app}\` with its start command, as task \`${t.id}\` ("${t.title}"). The task` : `Your task \`${t.id}\` ("${t.title}")`
+  return `[Codinger] ${what} ${how}, after ${span((t.ended ?? Date.now()) - t.started)}. Log: ${logPath(t.id)}. Its last lines:\n~~~\n${tailLines(t.id)}\n~~~`
 }
 
 // A run of an artifact page's action (server/actions.ts): the user started it from the page, not you.

@@ -2688,4 +2688,8 @@ a.blocker-age { color: var(--muted); text-decoration: none; }
 .locked-note { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 60px 24px; }
 .locked-note p { margin: 0; max-width: 46ch; }
 .app-program code { font-size: calc(11.5px * var(--fs, 1)); overflow-wrap: anywhere; }
+.artifact-version .primary { padding: 2px 10px; }
+.app-stopped { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 24px; text-align: center; }
+.app-stopped pre { margin: 0; max-width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 4px; background: rgba(127, 127, 127, .1); font: calc(12px * var(--fs, 1)) var(--mono); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-stopped-cmd { font-size: calc(11.5px * var(--fs, 1)); overflow-wrap: anywhere; }
 .app-only { display: flex; flex-direction: row; align-items: baseline; gap: 8px; margin: 4px 0; }
