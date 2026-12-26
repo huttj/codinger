@@ -796,7 +796,7 @@ function DoneProblem({ sid, itemKey }: { sid: string; itemKey: string }) {
   return (
     <div className="done-problem">
       <button className="done-mark pop-in" title="Undo" onClick={() => undismissItem(sid, itemKey)}><CheckIcon size={12} /> Done</button>
-      <RichInput value={d.text} onChange={(t) => setDoneText(sid, itemKey, t)} images={[]} onImages={() => {}} placeholder="Any problem?" minRows={1} onSubmit={sendFromComment(sid)} />
+      <RichInput machine={machineOf(sid)} value={d.text} onChange={(t) => setDoneText(sid, itemKey, t)} images={[]} onImages={() => {}} placeholder="Any problem?" minRows={1} onSubmit={sendFromComment(sid)} />
     </div>
   )
 }
@@ -905,7 +905,7 @@ function DraftCard({ c, ask, compact, block }: { c: Ctx; ask: Ask & { draft: str
       {head(status === 'open' ? <button className="icon-btn" title="Dismiss" onClick={() => dismissItem(c.sid, askKey, ask.question)}><XIcon size={13} /></button> : fold.aside && <AsideMark sid={c.sid} itemKey={askKey} status={status} />)}
       {/* An edit ends an approval: the edits are what goes back. */}
       <div className="draft-field">
-        <RichInput value={text} onChange={(t) => patch({ text: t, approved: false })} images={[]} onImages={() => {}} placeholder="Draft" minRows={2} onSubmit={sendFromComment(c.sid)} />
+        <RichInput machine={machineOf(c.sid)} value={text} onChange={(t) => patch({ text: t, approved: false })} images={[]} onImages={() => {}} placeholder="Draft" minRows={2} onSubmit={sendFromComment(c.sid)} />
         {edited && peek && <Original text={ask.draft} />}
       </div>
       <div className="draft-actions">

@@ -11,7 +11,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { SessionMeta } from '../../../shared/types.ts'
-import { currentMachine, idOn, labelOf, localId, machineOf, machineShown, state } from '../store.ts'
+import { currentMachine, idOn, LOCAL, labelOf, localId, machineOf, machineShown, state } from '../store.ts'
 import { CloudIcon } from './Icons.tsx'
 import { fatigue, timeAgo, visibleBox } from '../util.ts'
 import { Mascot } from './Mascot.tsx'
@@ -27,8 +27,10 @@ export const mentionText = (s: SessionMeta, machine = currentMachine()) => `[${s
 export function mentionMatches(q: string, machine = currentMachine()): SessionMeta[] {
   // Sessions on the field's machine first, then the other machines' ones that take a message at
   // once, then those where it waits for the user's OK (this machine may only read there: readOnly).
+  // A field of a session on another machine lists all machines, also while the workspace hides remote sessions.
+  const shown = (m: string) => m === machine || machine !== LOCAL || machineShown(m)
   const away = (s: SessionMeta) => machineOf(s.id) === machine ? 0 : s.readOnly ? 2 : 1
-  const all = state.sessions.filter((s) => s.kind === 'worker' && (machineOf(s.id) === machine || (machineShown(machineOf(s.id)) && !s.archived)))
+  const all = state.sessions.filter((s) => s.kind === 'worker' && shown(machineOf(s.id)) && (machineOf(s.id) === machine || !s.archived))
     .sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || away(a) - away(b) || b.lastActivity - a.lastActivity)
   const w = q.toLowerCase().trim(), words = w.split(/\s+/).filter(Boolean)
   if (!w) return all.slice(0, MAX)

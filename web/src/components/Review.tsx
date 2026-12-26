@@ -10,7 +10,7 @@
 import { useState } from 'react'
 import type { SessionMeta } from '../../../shared/types.ts'
 import type { Verdict } from '../../../shared/review.ts'
-import { changed, dismissItem, draftKey, draftsOf, state, undismissItem, useKey, useStore } from '../store.ts'
+import { machineOf, changed, dismissItem, draftKey, draftsOf, state, undismissItem, useKey, useStore } from '../store.ts'
 import { useItems, type ItemStatus } from '../items.ts'
 import { decide, decisionOf, groupsOf, resolve, reviewStatus, setDecisionText, setFileVerdict, uncommittedOf, verdictsOf, type Group } from '../review.ts'
 import { CheckIcon, ChevronIcon, UndoIcon, XIcon } from './Icons.tsx'
@@ -130,7 +130,7 @@ function Decision({ sid, g, rel, ro }: { sid: string; g: Review; rel(p: string):
       <div className="rv-decide">
         {/* A click on an image goes on to the page, which shows it full size (main.tsx). */}
         <div className="rv-text" onClick={(e) => { if (!(e.target as Element).closest('img.ri-img')) e.stopPropagation() }}>
-          <RichInput value={d?.text ?? ''} onChange={(t) => setDecisionText(sid, g.key, g.label, t)} images={[]} onImages={() => {}}
+          <RichInput machine={machineOf(sid)} value={d?.text ?? ''} onChange={(t) => setDecisionText(sid, g.key, g.label, t)} images={[]} onImages={() => {}}
             placeholder={v.verdict === 'reject' ? 'What is wrong' : 'Note for the agent'} minRows={1} onSubmit={sendFromComment(sid)} />
         </div>
         <VerdictButtons value={v.verdict} sent={v.sent} onSet={(x) => decide(sid, g, rel, x)} label big dim={reviewStatus(sid, g).mixed} />
