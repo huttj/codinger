@@ -3,10 +3,10 @@ import type { LocalApp } from '../../../shared/apps.ts'
 import type { E2eAsk, Mail, OutMail, SessionMeta, StartAsk } from '../../../shared/types.ts'
 import { api, globalId, select, workspaces, wsOf, here, useStore, idFrom, machineOf, labelOf } from '../store.ts'
 import { shortPath } from './DirPicker.tsx'
-import { kTokens, renderMd } from '../util.ts'
-import { cacheOf, moneyLong } from '../cache.ts'
+import { renderMd } from '../util.ts'
+import { cacheOf, minutes, money, toggleMoney, useNow } from '../cache.ts'
 import { showApp } from './Artifacts.tsx'
-import { AppIcon, CheckIcon, LockedIcon, MailIcon, XIcon } from './Icons.tsx'
+import { AppIcon, CacheIcon, CacheOffIcon, CheckIcon, LockedIcon, MailIcon, XIcon } from './Icons.tsx'
 
 // A message this session wants to send that waits for your yes or no (server/mail.ts, post()):
 // the receiver is archived, in another workspace, or has an expired cache. Or a read of a session
@@ -19,6 +19,16 @@ export const heldIdOf = (text = '') => /^Held for the user's OK as `([^`]+)`/.ex
 const reasonOf = (to: SessionMeta, x: Mail) =>
   x.cross ? `in workspace ${workspaces().find((w) => w.id === wsOf(to))?.name ?? ''}` : to.archived ? 'archived' : 'its prompt cache expired'
 
+// If the receiver's context is still in its prompt cache, and what a message costs for the context alone: a
+// read of the cache, or a new write of all of it. A click shows the cost in the next unit.
+function SendCost({ to }: { to: SessionMeta }) {
+  const c = cacheOf(to, useNow())
+  if (c.left == null) return null
+  const cost = money(c.cold ? c.dollars.cold : c.dollars.warm)
+  return <button className={`cache-pill hold-cache ${c.cold ? 'soon' : 'warm'}`} data-pid="hold-cache" onClick={toggleMoney} aria-label={c.cold ? `Cache expired, ${cost}` : `Cached for ${minutes(c.left)}, ${cost}`}>
+    {c.cold ? <><CacheOffIcon size={12} />{cost}</> : <><CacheIcon size={12} />{minutes(c.left)} · {cost}</>}</button>
+}
+
 // The block for a message that waits. A yes sends it (and takes an archived receiver out of
 // the archive); a no tells this session that the message did not go.
 export function HoldCard({ to, x }: { to: SessionMeta; x: Mail }) {
@@ -29,7 +39,6 @@ export function HoldCard({ to, x }: { to: SessionMeta; x: Mail }) {
 function MessageHold({ to, x }: { to: SessionMeta; x: Mail }) {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
-  const cache = cacheOf(to, Date.now())
   const answer = async (send: boolean) => {
     setBusy(true)
     try { await api(`/api/sessions/${to.id}/mail/${x.id}`, 'POST', { send, note }) } finally { setBusy(false) }
@@ -39,8 +48,8 @@ function MessageHold({ to, x }: { to: SessionMeta; x: Mail }) {
       <div className="ask-head">
         <span className="ask-tag"><MailIcon size={11} /> {x.idle ? 'Idle note' : 'Message'}</span>
         <span className="hold-to">to <button className="link" onClick={() => select(to.id)}>{to.title}</button> <span className="muted">· {reasonOf(to, x)}</span></span>
+        <SendCost to={to} />
       </div>
-      {cache.cold && <div className="hold-cost">It writes {kTokens(to.context.used)} tokens to its cache again: about {moneyLong(cache.dollars.cold)}.</div>}
       {x.text && <div className="mail-text">{x.text}</div>}
       <div className="perm-actions">
         <button className="primary" disabled={busy} onClick={() => answer(true)}>Send</button>
@@ -61,7 +70,6 @@ export function RemoteHold({ sid, x }: { sid: string; x: OutMail }) {
   const [busy, setBusy] = useState(false)
   const machine = x.to.slice(0, x.to.indexOf('~'))
   const target = sessions.find((s) => s.id === here(x.to))
-  const cache = x.reopens && target ? cacheOf(target, Date.now()) : undefined
   const answer = async (choice: 'once' | 'session' | 'all' | 'no') => {
     setBusy(true)
     try { await api(`/api/sessions/${sid}/outbox/${x.id}`, 'POST', { choice, note }) } finally { setBusy(false) }
@@ -71,8 +79,8 @@ export function RemoteHold({ sid, x }: { sid: string; x: OutMail }) {
       <div className="ask-head">
         <span className="ask-tag"><MailIcon size={11} /> Message</span>
         <span className="hold-to">to {target ? <button className="link" onClick={() => select(target.id)}>{target.title}</button> : <b>{x.toTitle ?? x.to}</b>} <span className="muted">· on {labelOf(machine)}, {x.reopens ? 'archived' : 'which does not let this machine write there'}</span></span>
+        {target && <SendCost to={target} />}
       </div>
-      {target && cache?.cold && <div className="hold-cost">It writes {kTokens(target.context.used)} tokens to its cache again: about {moneyLong(cache.dollars.cold)}.</div>}
       {x.text && <div className="mail-text">{x.text}</div>}
       <div className="perm-actions wrap">
         <button className="primary" disabled={busy} onClick={() => answer('once')}>{x.reopens ? 'Send' : 'Allow once'}</button>

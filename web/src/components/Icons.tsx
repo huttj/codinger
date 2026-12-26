@@ -83,6 +83,9 @@ export const TextSearchIcon = (p: P) => <Svg24 {...p}><path d="M21 6H3" /><path 
 export const PromptIcon = (p: P) => <Svg24 {...p}><path d="m4 17 6-6-6-6" /><path d="M12 19h8" /></Svg24>
 export const RecentIcon = (p: P) => <Svg24 {...p}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></Svg24>
 export const BestIcon = (p: P) => <Svg24 {...p}><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></Svg24>
+// A prompt cache that is warm, and one that expired (HoldCard.tsx): Lucide's timer and timer-off.
+export const CacheIcon = (p: P) => <Svg24 {...p}><line x1="10" x2="14" y1="2" y2="2" /><line x1="12" x2="15" y1="14" y2="11" /><circle cx="12" cy="14" r="8" /></Svg24>
+export const CacheOffIcon = (p: P) => <Svg24 {...p}><path d="M10 2h4" /><path d="M4.6 11a8 8 0 0 0 1.7 8.7 8 8 0 0 0 8.7 1.7" /><path d="M7.4 7.4a8 8 0 0 1 10.3 1 8 8 0 0 1 .9 10.2" /><path d="m2 2 20 20" /><path d="M12 12v-2" /></Svg24>
 // Archive an artifact, and take it out of the archive: Lucide's archive and archive-restore (shared/lucide.json, ISC), on their own 24px grid.
 export const ArchiveBoxIcon = ({ size = 14, className }: P) => (
   <svg className={`icon${className ? ' ' + className : ''}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></svg>

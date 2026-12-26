@@ -1505,6 +1505,15 @@ mark.hl-purple { --hl: #8e4ec6; }
 .ask-card.hold-card { border-left-color: var(--warn); }
 .hold-card .ask-tag { color: var(--warn); display: inline-flex; align-items: center; gap: 4px; }
 .hold-to { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.cache-pill.hold-cache { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; font-variant-numeric: tabular-nums; }
+.hold-card .perm-actions button { white-space: nowrap; }
+.hold-card .perm-actions input { min-width: 0; }
+/* On a phone the name of the receiver has its own line, under the tag and the cache. */
+@media (max-width: 720px) {
+  .hold-card .ask-head:has(> .hold-cache) { flex-wrap: wrap; row-gap: 6px; }
+  .ask-head > .hold-cache { margin-left: auto; }
+  .ask-head:has(> .hold-cache) > .hold-to { order: 1; flex-basis: 100%; white-space: normal; }
+}
 .hold-to .link { padding: 0; font-size: inherit; }
 .hold-card .mail-text { margin-top: 4px; }
 .hold-cost { margin-top: 4px; font-size: calc(12px * var(--fs, 1)); color: var(--warn); }
