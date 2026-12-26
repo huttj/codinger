@@ -11,13 +11,14 @@ import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { LOCAL, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, globalId, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
-import { AppIcon, ArtifactIcon, CloudIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
+import { AppIcon, ArtifactIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { usePageRun } from './PageRun.ts'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { money, usd } from '../cache.ts'
 import { Select } from './Select.tsx'
+import { FarMark } from './FarMark.tsx'
 import { sessionsOf, useArtifactMove } from './ArtifactMove.tsx'
 import { archiveMatch, type Archived, type MenuItem } from './Sidebar.tsx'
 import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
@@ -685,14 +686,6 @@ export function openArtifact(name: string) {
   if (a && !artifactIn(a)) state.workspace = workspaceIn(a.workspaces?.[0], workspaces())
   pickNext = true
   changed()
-}
-
-// In that list, a cloud after what is on another machine (id: an artifact's name or a session's id). On
-// the web no machine is this page's own, so there the line below names it.
-function FarMark({ id }: { id: string }) {
-  const m = machineOf(id)
-  if (!m || state.web) return null
-  return <span className="artifact-far" aria-label={`On ${labelOf(m)}`} data-tip={`On ${labelOf(m)}`} data-tip-at="right"><CloudIcon size={13} /></span>
 }
 
 // A section of the list on the Artifacts page: a click on its head closes it, and this browser keeps that.
