@@ -35,7 +35,7 @@ export function mentionMatches(q: string, machine = currentMachine(), remote?: b
   // remote: the choice of the chat (ChatRemote), which goes first.
   const shown = (m: string) => m === machine || (remote ?? (machine !== LOCAL || machineShown(m)))
   const away = (s: SessionMeta) => machineOf(s.id) === machine ? 0 : s.readOnly ? 2 : 1
-  const all = state.sessions.filter((s) => s.kind === 'worker' && shown(machineOf(s.id)) && (machineOf(s.id) === machine || !s.archived))
+  const all = state.sessions.filter((s) => s.kind === 'worker' && shown(machineOf(s.id)))
     .sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || away(a) - away(b) || b.lastActivity - a.lastActivity)
   const w = q.toLowerCase().trim(), words = w.split(/\s+/).filter(Boolean)
   if (!w) return all.slice(0, MAX)
