@@ -1,7 +1,9 @@
 // Local apps (server/apps.ts, shared/apps.ts). Run: npm test
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { framedBy, programFits } from '../server/apps.ts'
+import http from 'node:http'
+import { appRequest, dropAsks, framedBy, openApps, programFits, startApps } from '../server/apps.ts'
+import type { SessionMeta } from '../shared/types.ts'
 import { appOfHost, type LocalApp } from '../shared/apps.ts'
 
 test('only Codinger\'s page may frame an app, and its other rules stay', () => {
@@ -27,4 +29,25 @@ test('only the program you saw, or the one that the start command put there, may
   assert.equal(programFits(a, 'node b.mjs', true), false)          // only the first one
   assert.equal(programFits(a, '/bin/node a.mjs', false), true)
   assert.equal(programFits(a, 'node a.mjs', false), true)
+})
+
+test('an archive keeps the open apps, and drops what waits for an answer', async () => {
+  const app = http.createServer((_q, r) => r.end('the app'))
+  await new Promise<void>((ok) => app.listen(0, '127.0.0.1', ok))
+  const port = (app.address() as { port: number }).port
+  const one = (id: string, state: LocalApp['state']): LocalApp => ({ id, ts: 0, port, name: id, reason: '', state })
+  const m = { id: 's', archived: true, apps: [one('aaaaaaaaaaaa', 'open'), one('bbbbbbbbbbbb', 'asked'), one('cccccccccccc', 'closed')] } as unknown as SessionMeta
+  startApps({ metas: () => [m], meta: () => m, ownPorts: () => [], frames: () => [], changed() {}, push: async () => null, note() {}, show() {} })
+  dropAsks(m)
+  assert.deepEqual(m.apps!.map((a) => a.state), ['open', 'no', 'closed'])
+  assert.deepEqual(openApps(), ['aaaaaaaaaaaa'])
+  const door = http.createServer((q, r) => { appRequest(q.url!.slice(1), '/', q, r).catch((e) => r.writeHead(e.status ?? 500).end()) })
+  await new Promise<void>((ok) => door.listen(0, '127.0.0.1', ok))
+  const at = `http://127.0.0.1:${(door.address() as { port: number }).port}/`
+  try {
+    const open = await fetch(`${at}aaaaaaaaaaaa`)
+    assert.equal(open.status, 200)
+    assert.equal(await open.text(), 'the app')
+    for (const id of ['bbbbbbbbbbbb', 'cccccccccccc']) assert.equal((await fetch(at + id)).status, 404)
+  } finally { for (const x of [door, app]) { x.closeAllConnections(); x.close() } }
 })

@@ -9,6 +9,7 @@
 // - GET and HEAD only, unless the block said that it can change data.
 // - A caller who cannot see the session cannot see its app.
 // - The answer may show only in a frame of Codinger's page (frame-ancestors).
+// An open app stays open when its session is archived, until you close it.
 //
 // An app can have a start command, which the block shows, and your Open allows. When nothing listens on the
 // port, the page can start it: Codinger runs the command as a task of the session, with no agent turn.
@@ -47,7 +48,7 @@ export function appOf(id: string): { app: LocalApp; meta: SessionMeta } | null {
   for (const meta of ctx.metas()) { const app = meta.apps?.find((a) => a.id === id); if (app) return { app, meta } }
   return null
 }
-export const openApps = () => ctx.metas().filter((m) => !m.archived).flatMap((m) => (m.apps ?? []).filter((a) => a.state === 'open').map((a) => a.id)).slice(0, 80)
+export const openApps = () => ctx.metas().flatMap((m) => (m.apps ?? []).filter((a) => a.state === 'open').map((a) => a.id)).slice(0, 80)
 
 // ---- the program on a port -------------------------------------------------------------------
 
@@ -154,7 +155,7 @@ const BOTH = { autoSelectFamily: true } as http.RequestOptions
 const PASS = [...REQ_HEADERS, 'accept-language', 'x-requested-with']
 export async function appRequest(id: string, path: string, req: http.IncomingMessage, res: http.ServerResponse, readOnly = false) {
   const x = appOf(id)
-  if (!x || x.app.state !== 'open' || x.meta.archived) throw new AppError(404, 'This app is not open. Ask the session to open it again.')
+  if (!x || x.app.state !== 'open') throw new AppError(404, 'This app is not open. Ask the session to open it again.')
   const { app, meta } = x, method = req.method ?? 'GET'
   if ((!app.write || readOnly) && method !== 'GET' && method !== 'HEAD') throw new AppError(405, 'This app is open for reads only')
   if (ctx.ownPorts().includes(app.port)) throw new AppError(403, 'Not this port')
@@ -227,8 +228,9 @@ function close(m: SessionMeta, a: LocalApp, why?: string) {
   if (why) a.why = why
   ctx.changed()
 }
-export function closeAll(m: SessionMeta) {
-  for (const a of m.apps ?? []) if (a.state === 'open') a.state = 'closed'; else if (a.state === 'asked') a.state = 'no'
+// The session was archived: what it still asks for goes. Its open apps stay.
+export function dropAsks(m: SessionMeta) {
+  for (const a of m.apps ?? []) if (a.state === 'asked') a.state = 'no'
 }
 
 // Codinger on that port, this one or another: a request there would count as one from this machine.
@@ -324,5 +326,5 @@ export function answerApp(m: SessionMeta, id: string, yes: boolean, o: { encrypt
   ctx.changed()
   if (yes) ctx.show(m.id, a.id)
   const words = o.note?.trim() ? `\n\nThe user's note: ${o.note.trim()}` : ''
-  if (!m.archived) ctx.note(m.id, (yes ? `The user opened your app "${a.name}" (port ${a.port}, \`${a.id}\`).${a.encryptedOnly ? ' Through the hub, only browsers and machines with end-to-end encryption can open it.' : ''} ${a.start ? 'When it does not run, the user can start it with your start command.' : 'Keep it running.'} It closes when the session is archived, or when another program uses the port.` : `The user said no to opening your app "${a.name}" on port ${a.port}. Do not ask again unless the user asks.`) + words)
+  if (!m.archived) ctx.note(m.id, (yes ? `The user opened your app "${a.name}" (port ${a.port}, \`${a.id}\`).${a.encryptedOnly ? ' Through the hub, only browsers and machines with end-to-end encryption can open it.' : ''} ${a.start ? 'When it does not run, the user can start it with your start command.' : 'Keep it running.'} It stays open when the session is archived. It closes when the user closes it, or when another program uses the port.` : `The user said no to opening your app "${a.name}" on port ${a.port}. Do not ask again unless the user asks.`) + words)
 }

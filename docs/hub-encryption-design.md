@@ -335,7 +335,7 @@ another machine.
 
 - One app cannot read another app or Codinger. Codinger's own ports are refused.
 - An "encrypted only" app is refused in plain form. A paired browser's key for one app opens only that app.
-- An app closes when you close it, when its session is archived, or when a different program uses the port.
+- An app closes when you close it, or when a different program uses the port. It stays open when its session is archived.
 - On a machine's own page, each app gets a port of its own on `127.0.0.1`, as it has no hub address there.
 - All requests to the hub now go through its Worker first, also for the page's own files. Before, Cloudflare
   answered those by itself. An app can have any path, so the Worker must look at the host name first.

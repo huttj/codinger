@@ -141,11 +141,11 @@ export function AppWindow({ id }: { id: string }) {
 function appsFor(sid: string): { s: SessionMeta; a: LocalApp }[] {
   const me = state.sessions.find((s) => s.id === sid)
   if (!me) return []
-  return openIn([me, ...state.sessions.filter((s) => s !== me && !s.archived && wsOf(s) === wsOf(me))])
+  return openIn([me, ...state.sessions.filter((s) => s !== me && wsOf(s) === wsOf(me))])
 }
 const openIn = (list: SessionMeta[]) => list.flatMap((s) => (s.apps ?? []).filter((a) => a.state === 'open').map((a) => ({ s, a })))
-// Those of the workspace on view, for the Artifacts page.
-export const appsShown = () => openIn(state.sessions.filter((s) => !s.archived && wsOf(s) === currentWorkspace().id && machineShown(machineOf(s.id))))
+// Those of the workspace on view, for the Artifacts page. An app stays open when its session is archived.
+export const appsShown = () => openIn(state.sessions.filter((s) => wsOf(s) === currentWorkspace().id && machineShown(machineOf(s.id))))
 const appLine = (s: SessionMeta, a: LocalApp) => [labelOf(machineOf(s.id)), `port ${a.port}`, a.encryptedOnly && 'encrypted only', a.state !== 'open' && 'closed']
 export const showApp = (sid: string, id: string) => { showIn(sid, { app: id }); setPanelKeep(sid, 'preview'); changed() }
 
@@ -688,6 +688,13 @@ export function openArtifact(name: string) {
   changed()
 }
 
+// Close an open app, with a second click: only its session can ask to open it again.
+function CloseApp({ sid, id }: { sid: string; id: string }) {
+  const [sure, setSure] = useState(false)
+  useEffect(() => { if (!sure) return; const t = setTimeout(() => setSure(false), 4000); return () => clearTimeout(t) }, [sure])
+  return <button className={sure ? 'danger' : ''} data-pid="app-close" onClick={() => { if (sure) void api(`/api/sessions/${sid}/app/${id}`, 'POST', { open: false }); else setSure(true) }}>{sure ? 'Close it?' : 'Close app'}</button>
+}
+
 // A section of the list on the Artifacts page: a click on its head closes it, and this browser keeps that.
 // A closed one shows how many it has.
 const closedKey = (id: string) => `codinger.artifactsClosed.${id}`
@@ -832,6 +839,7 @@ export function ArtifactsView() {
             <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
             <div className="grow"><h2>{app.a.name}</h2></div>
             <button className="link app-session" onClick={() => select(app.s.id)}>{app.s.title}</button>
+            {!app.s.readOnly && <CloseApp key={app.a.id} sid={app.s.id} id={app.a.id} />}
             <a className="icon-btn" aria-label="Open in a new tab" href={appUrl(app.a.id)} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>
           </div>
           <div className="artifact-stage"><AppFrame key={app.a.id} id={app.a.id} /></div>

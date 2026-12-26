@@ -62,7 +62,7 @@ import { CLAUDE, authState, cancelLogin, childEnv, initAuth, needed as authNeede
 import { deviceType, findDevice } from './device.ts'
 import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote, APP_HEADER, appsChanged, farFetch, KEY_HEADER, onApps, TUNNEL_HEADER } from './remote.ts'
 import { e2eLevel, e2ePeers, e2eState, e2eSync, goPlain, grant, guestAnswer, guestCancel, guestStart, hostAnswer, hostOpen, keepSub, removeDevice, setLevel } from './e2e.ts'
-import { answerApp, AppError, appFail, appOf, appRequest, appStatus, appTool, closeAll, doorTo, openApps, startApp, startApps } from './apps.ts'
+import { answerApp, AppError, appFail, appOf, appRequest, appStatus, appTool, doorTo, dropAsks, openApps, startApp, startApps } from './apps.ts'
 import { APP_ID, APP_PATH, ARTIFACTS_DOOR, type LocalApp } from '../shared/apps.ts'
 import { answerE2e, e2eNote, e2eTool, startE2eTool } from './e2etool.ts'
 import { accessNote, artifactAllowed, artifactsFor, checkApi, Denied, filterMsg, filterTasks, levelIn, mustSeal, seals, sharingDeps, whoIs, type Who } from './sharing.ts'
@@ -1320,7 +1320,7 @@ function mayE2e(headers: http.IncomingHttpHeaders, who = whoIs(headers)): boolea
 // would answer this caller too.
 function appFor(m: SessionMeta, id: string, who: Who): LocalApp {
   const app = m.apps?.find((x) => x.id === id)
-  if (!app || app.state !== 'open' || m.archived) throw new HttpError(404, 'This app is not open. Ask the session to open it again.')
+  if (!app || app.state !== 'open') throw new HttpError(404, 'This app is not open. Ask the session to open it again.')
   if (who.remote && !who.encrypted && (app.encryptedOnly || m.encryptedOnly)) throw new HttpError(403, 'This app is "encrypted only". Pair this browser or machine in Settings → Remote access.')
   return app
 }
@@ -1920,7 +1920,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (body.encryptedOnly) for (const [ws, w] of sockets) if (w.remote && !w.encrypted) ws.close(1012, 'Encrypted only')
     }
     if (typeof body.starred === 'boolean' && s.meta.kind === 'worker') s.meta.starred = body.starred || undefined
-    if (typeof body.archived === 'boolean' && s.meta.kind === 'worker') { s.meta.archived = body.archived; if (body.archived) { s.stop(); closeAll(s.meta); appsChanged() } }
+    if (typeof body.archived === 'boolean' && s.meta.kind === 'worker') { s.meta.archived = body.archived; if (body.archived) { s.stop(); dropAsks(s.meta) } }
     // A thinking level mid-chat: only agents that take one (LIVE_EFFORT); Default is set at the start only.
     if (typeof body.effort === 'string') {
       if (!LIVE_EFFORT.includes(providerOf(s.meta))) throw new HttpError(400, `${PROVIDER_NAMES[providerOf(s.meta)].cli} takes its thinking level only when it starts`)
