@@ -16,6 +16,9 @@
 // for all sessions (settings.remoteMailAll), or Do not send. After a yes it goes at once, marked as
 // approved, and the receiver takes it. The page's Remote switch (which sessions the sidebar shows)
 // changes none of this.
+//
+// A message to an archived session always waits for your OK here, as on one machine, also when the other
+// machine lets this one write there: a yes takes the session out of the archive there.
 
 import { randomUUID } from 'node:crypto'
 import type { OutMail, SessionMeta, StartAsk } from '../shared/types.ts'
@@ -68,11 +71,11 @@ async function mayGo(s: Session, machine: string) {
 }
 
 // What the receiver's machine says before a message: whether it goes in without your OK.
-async function check(s: Session, to: string): Promise<{ may: boolean; title?: string }> {
+async function check(s: Session, to: string): Promise<{ may: boolean; title?: string; archived?: boolean }> {
   const t = splitId(to)
   const r = await hubFetch(`/m/${t.machine}/api/sessions/${encodeURIComponent(t.id)}/inbox?from=${encodeURIComponent(s.meta.id)}`)
-  const j = await r.json().catch(() => ({})) as { may?: boolean; title?: string; error?: string }
-  if (r.ok && typeof j.may === 'boolean') return { may: j.may, ...(j.title ? { title: j.title } : {}) }
+  const j = await r.json().catch(() => ({})) as { may?: boolean; title?: string; archived?: boolean; error?: string }
+  if (r.ok && typeof j.may === 'boolean') return { may: j.may, ...(j.title ? { title: j.title } : {}), ...(j.archived ? { archived: true } : {}) }
   // A machine from before this feature has no such route.
   if (r.status === 404 && !j.error?.startsWith('No session')) throw new Error(`${t.machine} does not take messages from other machines (${j.error ?? r.status}). It may run an older Codinger: update it there.`)
   throw new Error(j.error ? `${t.machine}: ${j.error}` : `${t.machine} answered ${r.status}`)
@@ -86,14 +89,15 @@ export async function sendRemote(s: Session, to: string, text: string, o: { repl
   if (!hubAuth()) throw new Error('This machine is not connected to the Codinger hub, so it cannot reach your other machines. The user can connect it in Settings → Remote access.')
   await mayGo(s, t.machine)
   const c = await check(s, to)
-  const out: OutMail = { id: `m${randomUUID().slice(0, 7)}`, ts: Date.now(), to, text, ...(c.title ? { toTitle: c.title } : {}), ...(o.replyTo ? { replyTo: o.replyTo } : {}) }
+  const out: OutMail = { id: `m${randomUUID().slice(0, 7)}`, ts: Date.now(), to, text, ...(c.title ? { toTitle: c.title } : {}), ...(c.archived ? { reopens: true } : {}), ...(o.replyTo ? { replyTo: o.replyTo } : {}) }
   // A copy of the files waits with the message (server/mailfiles.ts), as you may change yours.
   const files = stage((o.files ?? []).map((f) => ({ name: f.name, src: f.abs })))
   if (files.length) out.files = files
-  if (c.may || allowed(s.meta)) return deliver(s, out, !c.may)
+  if (!c.archived && (c.may || allowed(s.meta))) return deliver(s, out, !c.may)
   s.meta.outbox = [...s.meta.outbox ?? [], out]
   ctx.changed()
-  void ctx.push({ title: s.meta.title, body: `Asks to write to ${label(to, c.title)}: ${excerpt(text, 90)}`, session: s.meta.id })
+  void ctx.push({ title: s.meta.title, body: `Asks to write to ${c.archived ? 'archived ' : ''}${label(to, c.title)}: ${excerpt(text, 90)}`, session: s.meta.id })
+  if (c.archived) return `Held for the user's OK as \`${out.id}\`: ${label(to, c.title)} is archived. Nothing went to ${t.machine} yet. The user sees your message in your session and says yes or no. Do not send it again, and do not wait for the answer: go on with other work. After a yes, the session leaves the archive and gets it at once; you hear more only if it fails or the user adds a note. After a no, you get a message that says so.`
   return `Held for the user's OK as \`${out.id}\`: ${t.machine} does not let this machine write to ${label(to, c.title)}. Nothing went to ${t.machine} yet. The user sees your message in your session and chooses Allow once, Allow for this session, Allow for all sessions, or Do not send. Do not send it again, and do not wait for the answer: go on with other work. After a yes, it goes at once; you hear more only if it fails or the user adds a note. After a no, you get a message that says so.`
 }
 
@@ -109,7 +113,7 @@ async function deliver(s: Session, out: OutMail, approved: boolean): Promise<str
     const r = await hubFetch(`/m/${t.machine}/api/sessions/${encodeURIComponent(t.id)}/inbox`, {
       method: 'POST',
       body: {
-        from: s.meta.id, title: s.meta.title, text: out.text, ...(out.replyTo ? { replyTo: out.replyTo } : {}), ...(approved ? { approved: true } : {}),
+        from: s.meta.id, title: s.meta.title, text: out.text, ...(out.replyTo ? { replyTo: out.replyTo } : {}), ...(approved ? { approved: true, ...(out.reopens ? { reopen: true } : {}) } : {}),
         ...(out.files?.length ? { files: out.files.map((f) => ({ name: f.name, data: fs.readFileSync(f.path).toString('base64') })) } : {}),
       },
     })

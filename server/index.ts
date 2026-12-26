@@ -2055,7 +2055,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     const caller = callerOf(req.headers)
     if (!who.remote || !who.machine || caller?.kind !== 'machine') throw new HttpError(403, 'Only another of your machines asks this')
     const sees = !!levelIn(who, s.meta.workspace)
-    return send(res, 200, { may: mayWrite(who, s.meta, `${caller.name}~${url.searchParams.get('from') ?? ''}`), ...(sees ? { title: s.meta.title } : {}) })
+    return send(res, 200, { may: mayWrite(who, s.meta, `${caller.name}~${url.searchParams.get('from') ?? ''}`), ...(sees ? { title: s.meta.title } : {}), ...(s.meta.archived ? { archived: true } : {}) })
   }
   // The last turns as text, for read_session on another of your machines (server/remotemail.ts):
   // checkApi lets a caller in only when this machine shares the session's workspace with it.
@@ -2130,7 +2130,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (!mayWrite(who, s.meta, from) && body.approved !== true) throw new HttpError(403, `${remoteName()} does not let ${caller.name} write there without the user's OK on ${caller.name}`)
       const r = body.replyTo && typeof body.replyTo.id === 'string' ? { id: String(body.replyTo.id).slice(0, 40), text: String(body.replyTo.text ?? '').slice(0, 400) } : undefined
       try {
-        const text = postRemote(s, from, String(body.title ?? '').slice(0, 200), String(body.text ?? ''), { machine: { name: caller.name, key: caller.id }, replyTo: r, files: fromBody(body.files) })
+        const text = postRemote(s, from, String(body.title ?? '').slice(0, 200), String(body.text ?? ''), { machine: { name: caller.name, key: caller.id }, reopen: body.approved === true && body.reopen === true, replyTo: r, files: fromBody(body.files) })
         return send(res, 200, { text })
       } catch (e) { throw new HttpError(409, (e as Error).message) }
     }

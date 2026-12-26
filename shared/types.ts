@@ -179,7 +179,8 @@ export type Mail = {
 
 // A message to a session on another of your machines that waits for your OK in the sender's
 // session (server/remotemail.ts). to: "<machine>~<its id there>"; toTitle: its name there.
-export type OutMail = { id: string; ts: number; to: string; toTitle?: string; text: string; replyTo?: { id: string; text: string }; files?: MailFile[] }
+// reopens: the receiver is archived there, and your yes takes it out of the archive.
+export type OutMail = { id: string; ts: number; to: string; toTitle?: string; text: string; reopens?: boolean; replyTo?: { id: string; text: string }; files?: MailFile[] }
 
 // A file that came with a message from another session: its copy in the receiver's directory
 // (server/mailfiles.ts). Until the message goes in, the copy waits in the data folder of the

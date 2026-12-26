@@ -149,14 +149,16 @@ function post(to: Session, m: Omit<Mail, 'id' | 'ts'>, reply = false, remote = f
 
 // A message from a session on another machine (server/remotemail.ts): from is "<machine>~<its id>";
 // machine: its name and its key in the sharing settings. The route checked that it may go in.
+// reopen: you said yes there to a message to an archived session, so it leaves the archive.
 // What the sender hears of it; an error when the receiver does not take it.
-export function postRemote(to: Session, from: string, title: string, text: string, o: { machine: { name: string; key: string }; replyTo?: { id: string; text: string }; files?: { name: string; src: Buffer }[] }): string {
+export function postRemote(to: Session, from: string, title: string, text: string, o: { machine: { name: string; key: string }; reopen?: boolean; replyTo?: { id: string; text: string }; files?: { name: string; src: Buffer }[] }): string {
   if (to.meta.kind !== 'worker') throw new Error(`No session ${to.meta.id}`)
   if (!text.trim()) throw new Error('The message is empty')
-  if (to.meta.archived) throw new Error(`"${to.meta.title}" is archived. The user can take it out of the archive on that machine.`)
+  if (to.meta.archived && !o.reopen) throw new Error(`"${to.meta.title}" is archived. The user can take it out of the archive on that machine.`)
   const why = refusal({ id: from, parentId: null } as unknown as SessionMeta, to.meta)
   if (why) throw new Error(why)
   const files = stage(o.files ?? [])
+  if (to.meta.archived) to.meta.archived = false // post() saves it
   return sent(to, post(to, { from, title: title || o.machine.name, text, machine: o.machine, ...(o.replyTo ? { replyTo: o.replyTo } : {}), ...(files.length ? { files } : {}) }, true, true))
 }
 

@@ -61,6 +61,7 @@ export function RemoteHold({ sid, x }: { sid: string; x: OutMail }) {
   const [busy, setBusy] = useState(false)
   const machine = x.to.slice(0, x.to.indexOf('~'))
   const target = sessions.find((s) => s.id === here(x.to))
+  const cache = x.reopens && target ? cacheOf(target, Date.now()) : undefined
   const answer = async (choice: 'once' | 'session' | 'all' | 'no') => {
     setBusy(true)
     try { await api(`/api/sessions/${sid}/outbox/${x.id}`, 'POST', { choice, note }) } finally { setBusy(false) }
@@ -69,13 +70,14 @@ export function RemoteHold({ sid, x }: { sid: string; x: OutMail }) {
     <div className="ask-card hold-card" data-hold={x.id} data-pid="remote-hold">
       <div className="ask-head">
         <span className="ask-tag"><MailIcon size={11} /> Message</span>
-        <span className="hold-to">to {target ? <button className="link" onClick={() => select(target.id)}>{target.title}</button> : <b>{x.toTitle ?? x.to}</b>} <span className="muted">· on {labelOf(machine)}, which does not let this machine write there</span></span>
+        <span className="hold-to">to {target ? <button className="link" onClick={() => select(target.id)}>{target.title}</button> : <b>{x.toTitle ?? x.to}</b>} <span className="muted">· on {labelOf(machine)}, {x.reopens ? 'archived' : 'which does not let this machine write there'}</span></span>
       </div>
+      {target && cache?.cold && <div className="hold-cost">It writes {kTokens(target.context.used)} tokens to its cache again: about {moneyLong(cache.dollars.cold)}.</div>}
       {x.text && <div className="mail-text">{x.text}</div>}
       <div className="perm-actions wrap">
-        <button className="primary" disabled={busy} onClick={() => answer('once')}>Allow once</button>
-        <button disabled={busy} onClick={() => answer('session')}>Allow for this session</button>
-        <button disabled={busy} onClick={() => answer('all')}>Allow for all sessions</button>
+        <button className="primary" disabled={busy} onClick={() => answer('once')}>{x.reopens ? 'Send' : 'Allow once'}</button>
+        {!x.reopens && <button disabled={busy} onClick={() => answer('session')}>Allow for this session</button>}
+        {!x.reopens && <button disabled={busy} onClick={() => answer('all')}>Allow for all sessions</button>}
         <input placeholder="Note to this session" value={note} onChange={(e) => setNote(e.target.value)} />
         <button className="danger" disabled={busy} onClick={() => answer('no')}>Do not send</button>
       </div>

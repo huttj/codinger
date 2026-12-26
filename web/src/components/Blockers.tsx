@@ -201,7 +201,7 @@ function BlockerCard({ r, open }: { r: Row; open: (id: string, item?: string) =>
           <div className={`blocker-text${full ? ' full' : ''}`} onClick={() => setFull(!full)}>{r.x.text}</div>
         </>}
         {r.kind === 'outbox' && <>
-          <div className="muted">Message to {r.x.toTitle ?? r.x.to} (on {labelOf(r.x.to.slice(0, r.x.to.indexOf('~')))}, which does not let this machine write there)</div>
+          <div className="muted">Message to {r.x.toTitle ?? r.x.to} (on {labelOf(r.x.to.slice(0, r.x.to.indexOf('~')))}, {r.x.reopens ? 'archived' : 'which does not let this machine write there'})</div>
           <div className={`blocker-text${full ? ' full' : ''}`} onClick={() => setFull(!full)}>{r.x.text}</div>
         </>}
         {r.kind === 'start' && <>
@@ -227,7 +227,7 @@ function BlockerCard({ r, open }: { r: Row; open: (id: string, item?: string) =>
         {r.kind === 'outbox' && <>
           <input placeholder="Note to the sender" aria-label="Note" value={text} onChange={(e) => setText(e.target.value)} />
           <button className="danger" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/outbox/${r.x.id}`, { choice: 'no', note: text })}>Do not send</button>
-          <button className="primary" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/outbox/${r.x.id}`, { choice: 'once', note: text })}>Allow once</button>
+          <button className="primary" disabled={busy} onClick={() => go(`/api/sessions/${r.s.id}/outbox/${r.x.id}`, { choice: 'once', note: text })}>{r.x.reopens ? 'Send' : 'Allow once'}</button>
         </>}
         {r.kind === 'start' && <>
           <input placeholder="Note to the sender" aria-label="Note" value={text} onChange={(e) => setText(e.target.value)} />
