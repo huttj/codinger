@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { SessionGroup, SessionMeta } from '../../../shared/types.ts'
 import { LESSONS, MAIN, workspaceIn, type Workspace } from '../../../shared/workspaces.ts'
 import { IconPicker, WsIcon } from './WorkspaceIcons.tsx'
-import { changed, latestIn, currentWorkspace, groupToWorkspace, labelOf, machineOf, machineShown, moveToWorkspace, saveWorkspaces, state, useStore, workspaceReach, workspaces, wsOf } from '../store.ts'
+import { ALL, ALL_WS, changed, latestIn, currentWorkspace, groupToWorkspace, labelOf, machineOf, machineShown, moveToWorkspace, saveWorkspaces, state, useStore, workspaceReach, workspaces, wsOf } from '../store.ts'
 import { NEEDS_YOU } from '../favicon.tsx'
 import { useEscape } from '../escape.ts'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
@@ -16,14 +16,14 @@ import { Select } from './Select.tsx'
 // The sessions in a workspace that wait on you, as the tab's icon counts them: only those of the
 // machines the sidebar shows in that workspace (store.ts: machineShown).
 function needs(sessions: SessionMeta[], ws: string) {
-  return sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === ws && machineShown(machineOf(s.id), ws) && (NEEDS_YOU.includes(s.status) || s.status === 'error' || !!s.pendingCritical)).length
+  return sessions.filter((s) => s.kind === 'worker' && !s.archived && (ws === ALL || wsOf(s) === ws) && machineShown(machineOf(s.id), ws) && (NEEDS_YOU.includes(s.status) || s.status === 'error' || !!s.pendingCritical)).length
 }
 
 export function switchWorkspace(id: string) {
   state.workspace = id
   // The open session stays open if it is in that workspace; the Artifacts page stays.
   const sel = state.sessions.find((s) => s.id === state.selected)
-  if (sel && wsOf(sel) !== id) state.selected = latestIn(id)
+  if (sel && id !== ALL && wsOf(sel) !== id) state.selected = latestIn(id)
   changed()
 }
 
@@ -97,6 +97,8 @@ export function WorkspaceSelect() {
   }, [open])
   const list = workspaces()
   const cur = currentWorkspace()
+  // All of them at once, when there are two or more. You cannot drop a session on it.
+  const all = list.length > 1 ? [ALL_WS] : []
   const shown = open || dragOpen
   // Press, drag onto a workspace and release to pick it (pressMenu.ts); a click opens the list.
   const pressed = useRef(false)
@@ -109,15 +111,15 @@ export function WorkspaceSelect() {
       <button className={`ws-button${shown ? ' on' : ''}`} data-pid="workspace-select" aria-haspopup="listbox" aria-expanded={shown} onPointerDown={press} onClick={() => { if (!pressedClick(pressed)) setOpen(!open) }}>
         <WsIcon name={iconOf(cur)} size={15} />
         {/* As wide as the longest name: every name is in the same place, and only the current one shows. */}
-        <span className="ws-name">{list.map((w) => <span key={w.id} className={w.id === cur.id ? '' : 'ws-name-sizer'} aria-hidden={w.id !== cur.id || undefined}>{w.name}</span>)}</span>
+        <span className="ws-name">{[...all, ...list].map((w) => <span key={w.id} className={w.id === cur.id ? '' : 'ws-name-sizer'} aria-hidden={w.id !== cur.id || undefined}>{w.name}</span>)}</span>
         <ChevronIcon size={11} className="ws-chevron" />
       </button>
       {shown && (
         <div className="menu ws-menu" role="listbox">
-          {list.map((w) => {
+          {[...(dragOpen ? [] : all), ...list].map((w) => {
             const n = needs(st.sessions, w.id)
             return (
-              <button key={w.id} role="option" aria-selected={w.id === cur.id} data-ws-drop={w.id} className={`${w.id === cur.id ? 'on' : ''}${dragOver === w.id ? ' drop' : ''}`}
+              <button key={w.id} role="option" aria-selected={w.id === cur.id} data-ws-drop={w.id === ALL ? undefined : w.id} className={`${w.id === cur.id ? 'on' : ''}${dragOver === w.id ? ' drop' : ''}`}
                 onClick={() => { setOpen(false); switchWorkspace(w.id) }}>
                 <WsIcon name={iconOf(w)} size={15} />
                 <span className="ws-item-name">{w.name}</span>

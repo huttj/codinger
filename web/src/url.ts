@@ -13,7 +13,7 @@
 // and on a phone every change does: there the back swipe opens the sessions (main.tsx).
 
 import type { SessionMeta } from '../../shared/types.ts'
-import { changed, onChanged, opened, panelOf, quiet, select, setPanel, sideHidden, state, wsOf } from './store.ts'
+import { ALL, changed, onChanged, opened, panelOf, quiet, select, setPanel, sideHidden, state, wsOf } from './store.ts'
 
 // A link can open the New session dialog with its fields filled in, for another app to hand work
 // over (Prolifica's Ask): ?new&cwd=…&title=…&prompt=…. It never starts a session by itself, since
@@ -117,7 +117,7 @@ function sync() {
 export function sessionUrl(id: string, meta?: SessionMeta): string {
   const s = meta ?? state.sessions.find((x) => x.id === id)
   const q = new URLSearchParams({ s: id })
-  if (s?.kind === 'worker') q.set('ws', wsOf(s))
+  if (s?.kind === 'worker') q.set('ws', state.workspace === ALL ? ALL : wsOf(s))
   return `${location.pathname}?${q}`
 }
 export const newTab = (e: { metaKey: boolean; ctrlKey: boolean; button?: number }) => e.metaKey || e.ctrlKey || e.button === 1

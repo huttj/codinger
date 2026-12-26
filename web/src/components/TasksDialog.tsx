@@ -12,7 +12,7 @@ import { api, labelOf, localId, machineOf, machineList, select, tasksShown, useS
 import { fatigue } from '../util.ts'
 import { Mascot } from './Mascot.tsx'
 import { FarMark } from './FarMark.tsx'
-import { Select } from './Select.tsx'
+import { SessionFilter } from './SessionFilter.tsx'
 import { CheckIcon, DashIcon, SearchIcon, TrashIcon, XIcon } from './Icons.tsx'
 import { minutes, useNow } from '../cache.ts'
 import { highlight } from '../highlight.ts'
@@ -64,10 +64,10 @@ export function TasksDialog({ onClose, first }: { onClose(): void; first?: strin
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal tasks-modal">
         <div className="tasks-head"><h2>Tasks</h2>
-          {sids.length > 1 && <Select className="tasks-filter" pid="tasks-filter" label="Session" value={sid} onChange={setOnly}
-            options={[{ value: '', label: 'All sessions' }, ...sids.map((id) => ({ value: id, label: byId.get(id)?.title ?? `Closed session ${localId(id)}` }))]} />}
+          {sids.length > 1 && <SessionFilter value={sid} onChange={setOnly}
+            choices={sids.map((id) => ({ id, s: byId.get(id), title: byId.get(id)?.title ?? `Closed session ${localId(id)}`, n: all.filter((x) => x.sid === id).length }))} />}
           <span className="grow" /><button className="icon-btn" title="Close" onClick={onClose}><XIcon size={14} /></button></div>
-        {!tasks.length ? <p className="muted">No tasks in this workspace yet. An agent starts one for a dev server, a watcher or a long build.</p> : (
+        {!tasks.length ? <p className="muted">No tasks here yet. An agent starts one for a dev server, a watcher or a long build.</p> : (
           <div className="tasks-body">
             <div className="tasks-list">
               {/* Running is always there, so the list does not shift as tasks start and end. */}

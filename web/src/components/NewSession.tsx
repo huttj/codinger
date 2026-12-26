@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSegCorners } from '../segCorners.ts'
 import { useEscape } from '../escape.ts'
 import type { ImageRef, PermissionMode, SessionMeta } from '../../../shared/types.ts'
-import { api, currentMachine, currentWorkspace, folderWorkspace, globalId, localId, LOCAL, machineList, machineOf, select, setComposer, state, workspaces } from '../store.ts'
+import { api, currentMachine, folderWorkspace, globalId, groupWsOf, localId, LOCAL, machineList, machineOf, newThingWs, select, setComposer, state, workspaces } from '../store.ts'
 import { DirPicker } from './DirPicker.tsx'
 import { FlagPicker } from './FlagPicker.tsx'
 import { McpPicker } from './McpDialog.tsx'
@@ -25,7 +25,7 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   const [title, setTitle] = useState(initialTitle)
   // The folder's workspace (the one with most of its sessions), else the workspace on view, until you
   // pick one. The + on a group starts in the group's workspace, the one on view.
-  const start0 = currentWorkspace().id
+  const start0 = newThingWs(group ? groupWsOf(start, group) : undefined)
   const [workspace, setWorkspace] = useState(() => (!group && folderWorkspace(start, initial)) || start0)
   const [wsPicked, setWsPicked] = useState(!!group)
   useEffect(() => { if (!wsPicked) setWorkspace(folderWorkspace(machine, cwd) || start0) }, [cwd, machine, wsPicked])

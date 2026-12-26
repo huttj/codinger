@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { Part, SessionMeta } from '../../../shared/types.ts'
-import { anchorOn, api, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, loadEvents, machineOf, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
+import { anchorOn, newThingWs, api, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, loadEvents, machineOf, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { fatigue, kTokens, timeAgo } from '../util.ts'
@@ -110,7 +110,7 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
     if ((!text.trim() && !images.length && !early.length) || busy || !dir || !home) return
     setBusy(true); setErr(null)
     try {
-      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd: home, title: a.title, workspace: currentWorkspace().id }, machineOf(a.name))
+      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd: home, title: a.title, workspace: newThingWs(a.workspaces?.[0]) }, machineOf(a.name))
       const id = globalId(machineOf(a.name), meta.id)
       const ver = v != null && v !== a.latest ? `, version ${v}` : ''
       const notes: Part[] = early.map((d) => ({ kind: 'artifact', text: d.text, quote: d.quote, anchor: anchorOn(id, d.anchor), images: d.images }))

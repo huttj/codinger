@@ -283,7 +283,7 @@ export function machineList() {
 // In the workspace on view, if it has one.
 const fallback = () => latestIn(currentWorkspace().id) || (state.sessions.filter((s) => s.kind === 'worker' && !s.archived).sort((a, b) => b.lastActivity - a.lastActivity)[0]?.id ?? '')
 // The latest active session in a workspace.
-export const latestIn = (ws: string) => state.sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === ws).sort((a, b) => b.lastActivity - a.lastActivity)[0]?.id ?? ''
+export const latestIn = (ws: string) => state.sessions.filter((s) => s.kind === 'worker' && !s.archived && (ws === ALL || wsOf(s) === ws)).sort((a, b) => b.lastActivity - a.lastActivity)[0]?.id ?? ''
 
 // The machine of the selected session; what Settings and usage show.
 export function currentMachine(): string {
@@ -960,9 +960,9 @@ export async function loadEvents(id: string, force = false) {
 // hideSide: on a phone, a session you pick covers the sidebar; a close or a fallback leaves it as it is.
 export function select(id: string, hideSide = true) {
   state.selected = id
-  // A session opens in its own workspace.
+  // A session opens in its own workspace, or in all of them when they are on view.
   const s = state.sessions.find((x) => x.id === id)
-  if (s?.kind === 'worker') state.workspace = wsOf(s)
+  if (s?.kind === 'worker' && state.workspace !== ALL) state.workspace = wsOf(s)
   state.page = null
   if (hideSide) state.sideOpen = false
   changed()
@@ -1341,10 +1341,28 @@ export function folderWorkspace(machine: string, cwd: string): string | null {
   return [...tally].sort(([, a], [, b]) => b.n - a.n || b.at - a.at)[0]?.[0] ?? null
 }
 // The workspace on view: the one you chose, if it is still there.
-export const currentWorkspace = (): Workspace => workspaces().find((w) => w.id === state.workspace) ?? workspaces()[0]
+export const currentWorkspace = (): Workspace => state.workspace === ALL && workspaces().length > 1 ? ALL_WS : workspaces().find((w) => w.id === state.workspace) ?? workspaces()[0]
+// Not a workspace that a machine keeps: the choice, in this browser, to see all of them at once.
+export const ALL = '*'
+export const ALL_WS: Workspace = { id: ALL, name: 'All', icon: 'layout-grid' }
+// Whether a workspace is on view.
+export const wsShown = (id: string) => { const c = currentWorkspace().id; return c === ALL || c === id }
+// The workspace of a group of the sidebar; undefined when it is not there.
+export function groupWsOf(machine: string, id: string): string | undefined {
+  const g = state.machines[machine]?.settings.groups?.find((x) => x.id === id)
+  return g && workspaceIn(g.workspace, workspaces())
+}
+// Where a new thing goes: the workspace on view; with all of them on view, `near` (the workspace of what it
+// comes from), else that of the open session, else main.
+export function newThingWs(near?: string): string {
+  const c = currentWorkspace().id
+  if (c !== ALL) return c
+  const sel = state.sessions.find((s) => s.id === state.selected)
+  return near ?? (sel ? wsOf(sel) : MAIN)
+}
 // Whether an artifact shows in a workspace.
 export const artifactIn = (a: { workspaces?: string[] }, ws = currentWorkspace().id) =>
-  (a.workspaces?.length ? a.workspaces : [MAIN]).some((w) => workspaceIn(w, workspaces()) === ws)
+  ws === ALL || (a.workspaces?.length ? a.workspaces : [MAIN]).some((w) => workspaceIn(w, workspaces()) === ws)
 
 // The artifacts of the workspace on view, of the machines whose sessions the sidebar shows; and how many
 // more there are on the machines that it hides (remoteOn).
@@ -1352,8 +1370,8 @@ export const artifactsShown = () => state.artifacts.filter((a) => artifactIn(a) 
 export const artifactsHidden = () => state.artifacts.filter((a) => artifactIn(a) && !a.archived && !machineShown(machineOf(a.name))).length
 // The tasks of the workspace on view, of those machines. A task whose session is gone is in main.
 export function tasksShown(): Task[] {
-  const ws = new Map(state.sessions.map((s) => [s.id, wsOf(s)])), on = currentWorkspace().id
-  return state.tasks.filter((t) => (ws.get(t.sid) ?? MAIN) === on && machineShown(machineOf(t.id)))
+  const ws = new Map(state.sessions.map((s) => [s.id, wsOf(s)]))
+  return state.tasks.filter((t) => wsShown(ws.get(t.sid) ?? MAIN) && machineShown(machineOf(t.id)))
 }
 // A comment's place, with the artifact's name as the session that gets it knows it.
 export const anchorOn = (sid: string, a: ArtifactAnchor): ArtifactAnchor => ({ ...a, artifact: idOn(machineOf(sid), a.artifact) })
@@ -1389,7 +1407,7 @@ export function saveWorkspaces(list: Workspace[], moveTo?: Record<string, string
     if (moveTo) m.sessions = m.sessions.map((x) => x.workspace && moveTo[x.workspace] ? { ...x, workspace: moveTo[x.workspace] === MAIN ? undefined : moveTo[x.workspace], group: x.group } : x)
     putWorkspaces(m, change, moveTo)
   }
-  if (!listOf(mergeWs(before, change)).some((w) => w.id === state.workspace)) state.workspace = MAIN
+  if (state.workspace !== ALL && !listOf(mergeWs(before, change)).some((w) => w.id === state.workspace)) state.workspace = MAIN
   changed()
 }
 // The machines a change to the workspaces reaches from this page, and those it does not reach
@@ -1415,7 +1433,7 @@ export function groupToWorkspace(machine: string, gid: string, ws: string) {
   m.settings = { ...m.settings, groups: others }
   m.sessions = m.sessions.map((x) => x.kind === 'worker' && x.group === gid && wsOf(x) === from ? { ...x, workspace: ws === MAIN ? undefined : ws } : x)
   const sel = state.sessions.find((x) => x.id === state.selected)
-  if (sel && wsOf(sel) !== state.workspace) state.selected = latestIn(state.workspace)
+  if (sel && !wsShown(wsOf(sel))) state.selected = latestIn(state.workspace)
   changed()
   void api(`/api/groups/${encodeURIComponent(gid)}/workspace`, 'POST', { workspace: ws }, machine)
 }
@@ -1425,9 +1443,9 @@ export function moveToWorkspace(s: SessionMeta, ws: string) {
   if (!m || wsOf(s) === ws) return
   m.sessions = m.sessions.map((x) => x.id === s.id ? { ...x, workspace: ws === MAIN ? undefined : ws, group: undefined } : x)
   // The open session went away from the workspace on view: the latest one there shows instead.
-  if (state.selected === s.id) state.selected = latestIn(state.workspace)
+  if (state.selected === s.id && !wsShown(ws)) state.selected = latestIn(state.workspace)
   changed()
-  void api(`/api/sessions/${s.id}`, 'PATCH', { workspace: ws })
+  return api(`/api/sessions/${s.id}`, 'PATCH', { workspace: ws })
 }
 
 // ---- boards (Board.tsx, shared/board.ts) ---------------------------------------------

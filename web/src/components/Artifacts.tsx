@@ -8,7 +8,7 @@ import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState 
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { AppStatus, LocalApp } from '../../../shared/apps.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
-import { LOCAL, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, globalId, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
+import { LOCAL, newThingWs, wsShown, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, globalId, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
 import { AppIcon, ArtifactIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
@@ -145,7 +145,7 @@ function appsFor(sid: string): { s: SessionMeta; a: LocalApp }[] {
 }
 const openIn = (list: SessionMeta[]) => list.flatMap((s) => (s.apps ?? []).filter((a) => a.state === 'open').map((a) => ({ s, a })))
 // Those of the workspace on view, for the Artifacts page. An app stays open when its session is archived.
-export const appsShown = () => openIn(state.sessions.filter((s) => wsOf(s) === currentWorkspace().id && machineShown(machineOf(s.id))))
+export const appsShown = () => openIn(state.sessions.filter((s) => wsShown(wsOf(s)) && machineShown(machineOf(s.id))))
 const appLine = (s: SessionMeta, a: LocalApp) => [labelOf(machineOf(s.id)), `port ${a.port}`, a.encryptedOnly && 'encrypted only', a.state !== 'open' && 'closed']
 export const showApp = (sid: string, id: string) => { showIn(sid, { app: id }); setPanelKeep(sid, 'preview'); changed() }
 
@@ -424,7 +424,7 @@ async function askAbout(a: Artifact, error: string) {
   if (!id) {
     const cwd = madeIn(a, state.sessions) || dir
     if (!cwd) return
-    id = globalId(machineOf(a.name), (await api<SessionMeta>('/api/sessions', 'POST', { cwd, title: a.title, workspace: currentWorkspace().id }, machineOf(a.name))).id)
+    id = globalId(machineOf(a.name), (await api<SessionMeta>('/api/sessions', 'POST', { cwd, title: a.title, workspace: newThingWs(a.workspaces?.[0]) }, machineOf(a.name))).id)
   }
   await api(`/api/sessions/${id}/send`, 'POST', { parts: [{ kind: 'text', text: `Codinger could not publish the artifact “${a.title}” (\`${dir}\`) to Prolifica:\n\n> ${error.replace(/\n/g, '\n> ')}\n\nFind the cause and fix it if you can. I will publish it again after that.`, images: [] }] })
   void api(`/api/artifacts/${encodeURIComponent(a.name)}/publishing`, 'DELETE')

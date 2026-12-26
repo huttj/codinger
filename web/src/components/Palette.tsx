@@ -20,7 +20,7 @@ import { useEscape } from '../escape.ts'
 import type { Event, HistoryItem, SessionMeta, Task } from '../../../shared/types.ts'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import { machineList } from '../store.ts'
-import { api, fromArtifacts, changed, currentMachine, currentWorkspace, globalId, hasRemotes, workspaces, wsOf, labelOf, LOCAL, localId, machineOf, machineShown, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
+import { api, newThingWs, fromArtifacts, changed, currentMachine, currentWorkspace, globalId, hasRemotes, workspaces, wsOf, labelOf, LOCAL, localId, machineOf, machineShown, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
 import { newTab, sessionUrl } from '../url.ts'
 import { SessionPreview, centerIn, markHits } from './SessionPreview.tsx'
 import { RemoteToggle } from './Sidebar.tsx'
@@ -319,7 +319,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       select(r.s.id)
     } else if (r.kind === 'history') {
       // Into Codinger with its transcript, in the workspace on view.
-      const ws = currentWorkspace().id
+      const ws = newThingWs()
       void api<SessionMeta>(`/api/history/${r.h.id}/resume`, 'POST', undefined, r.machine).then(async (m) => {
         const id = globalId(r.machine, m.id)
         if (ws !== 'main') await api(`/api/sessions/${id}`, 'PATCH', { workspace: ws })
