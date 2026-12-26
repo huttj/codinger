@@ -2002,6 +2002,16 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     const seen = metas().filter((m) => m.kind === 'worker' && !seals(who, m.id) && levelIn(who, m.workspace) != null)
     return send(res, 200, dir ? await editorsOf(dir, seen) : [])
   }
+  // The ids of the open apps whose files this session changed, of those that this caller sees.
+  if (b === 'edited-apps' && method === 'GET') {
+    const out: string[] = []
+    for (const m of metas()) for (const app of m.apps ?? []) {
+      if (app.state !== 'open' || !app.start || levelIn(who, m.workspace) == null) continue
+      if (who.remote && !who.encrypted && (app.encryptedOnly || m.encryptedOnly)) continue
+      if ((await editorsOf(app.start.cwd, [s.meta])).length) out.push(app.id)
+    }
+    return send(res, 200, out)
+  }
   if (b === 'board' && method === 'GET') return send(res, 200, boardOf(s.meta.id))
   if (b === 'uncommitted' && method === 'GET') return send(res, 200, { files: await uncommitted(s.meta.cwd) })
   if (b === 'diff' && method === 'GET') {

@@ -441,6 +441,18 @@ export async function readAppEditors(sid: string, id: string): Promise<string[]>
   } catch { return [] }
 }
 
+// The open apps whose files a session changed: the ids, by session. Its panel shows them (Artifacts.tsx).
+const editedApps = new Map<string, string[]>()
+export const editedAppsOf = (sid: string) => editedApps.get(sid) ?? []
+export async function loadEditedApps(sid: string) {
+  try {
+    const r = await mfetch(urlOf(`/api/sessions/${localId(sid)}/edited-apps`, machineOf(sid)), { method: 'GET' })
+    if (!r.ok || !r.headers.get('content-type')?.includes('json')) return
+    const ids = await r.json() as string[]
+    if (ids.join() !== editedAppsOf(sid).join()) { editedApps.set(sid, ids); changed() }
+  } catch { /* asked again after the next turn */ }
+}
+
 // The hub's name in text ("web.codinger.app"): on the hub, this page's own; on a machine, the hub it
 // reaches (shared/hub.ts).
 export const hubLabel = () => hubName(state.web ? location.origin : state.machines[LOCAL]?.remote?.hub ?? DEFAULT_HUB)

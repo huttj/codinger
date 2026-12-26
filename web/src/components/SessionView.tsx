@@ -14,7 +14,7 @@ import { dragToGroup, RemoteMark } from './Sidebar.tsx'
 import { commentSends, RichInput } from './Inputs.tsx'
 import { Transcript } from './Transcript.tsx'
 import { ItemCount } from './AttentionPanel.tsx'
-import { hasPreview } from './Artifacts.tsx'
+import { hasPreview, useEditedApps } from './Artifacts.tsx'
 import { SidePanel } from './SidePanel.tsx'
 import { revealItem, useItems } from '../items.ts'
 import { confirmDialog } from './ConfirmDialog.tsx'
@@ -793,6 +793,7 @@ export function SessionView({ id, extra }: { id: string; extra?: React.ReactNode
   // shows something, and Files whenever you click a path in a reply. A tab this session has
   // nothing for does not show. Each session has its own tab, wide and width; the tab and wide of
   // the selected one are in the page's address (url.ts).
+  useEditedApps(id, m?.status === 'working')
   const canPreview = hasPreview(id)
   // Every session has a board (Board.tsx); an empty one offers to ask the agent for one.
   const tabs = (['board', 'items', 'files', 'preview'] as const).filter((t) => t === 'files' || t === 'board' || (t === 'preview' ? canPreview : items.length > 0))

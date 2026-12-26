@@ -8,7 +8,7 @@ import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState 
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import { canReopen, sameApp, type AppStatus, type LocalApp } from '../../../shared/apps.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
-import { LOCAL, newThingWs, wsShown, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, globalId, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
+import { LOCAL, newThingWs, wsShown, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, editedAppsOf, globalId, loadEditedApps, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
 import { AppIcon, ArtifactIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
@@ -160,12 +160,20 @@ export function AppWindow({ id }: { id: string }) {
   useEffect(() => { document.title = a?.name ?? 'App' }, [a?.name])
   return <div className="artifact-window">{s ? <AppBody s={s} id={id} onOpen={(n, v) => location.assign(windowUrl(n, v))} /> : <AppFrame id={id} />}</div>
 }
-// The open apps that a session's preview pane lists: its own first, then those of the other sessions in
-// its workspace.
+// The open apps that a session's preview pane lists: its own first, then those whose files it changed, then
+// those of the other sessions in its workspace.
 function appsFor(sid: string): { s: SessionMeta; a: LocalApp }[] {
   const me = state.sessions.find((s) => s.id === sid)
   if (!me) return []
-  return openIn([me, ...state.sessions.filter((s) => s !== me && wsOf(s) === wsOf(me))])
+  const edited = editedAppsOf(sid), others = openIn(state.sessions.filter((s) => s !== me)), did = (x: AppEntry) => edited.includes(x.a.id)
+  return [...openIn([me]), ...others.filter(did), ...others.filter((x) => !did(x) && wsOf(x.s) === wsOf(me))]
+}
+// If the session worked on the app: it opened it, or changed its files.
+const isMine = (sid: string, x: AppEntry) => x.s.id === sid || editedAppsOf(sid).includes(x.a.id)
+// Asks which open apps the session changed: when it shows, after each of its turns, and when an app opens or closes.
+export function useEditedApps(sid: string, working: boolean) {
+  const open = openIn(state.sessions.filter((s) => machineOf(s.id) === machineOf(sid))).map((x) => x.a.id).join()
+  useEffect(() => { if (open && !working) void loadEditedApps(sid) }, [sid, working, open])
 }
 const openIn = (list: SessionMeta[]) => list.flatMap((s) => (s.apps ?? []).filter((a) => a.state === 'open').map((a) => ({ s, a })))
 // Those of the workspace on view, for the Artifacts page, then the closed ones that you can open again: one
@@ -671,7 +679,7 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
   const st = useStore()
   const mine = st.artifacts.filter((a) => a.edits.some((e) => e.sid === sid))
   const shown = st.preview[sid]
-  const ownApp = appsFor(sid).find((x) => x.s.id === sid)
+  const ownApp = appsFor(sid).find((x) => isMine(sid, x))
   const target: PreviewTarget | null = shown?.target ?? (mine[0] ? { artifact: mine[0].name } : ownApp ? { app: ownApp.a.id } : null)
   const a = target && 'artifact' in target ? artifactNamed(target.artifact, machineOf(sid)) : undefined
   const v = target && 'artifact' in target ? target.v : undefined
@@ -728,7 +736,7 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
 }
 
 // Whether a session has anything for its preview pane.
-export const hasPreview = (sid: string) => !!state.preview[sid] || appsFor(sid).some((x) => x.s.id === sid) || state.artifacts.some((a) => a.edits.some((e) => e.sid === sid))
+export const hasPreview = (sid: string) => !!state.preview[sid] || appsFor(sid).some((x) => isMine(sid, x)) || state.artifacts.some((a) => a.edits.some((e) => e.sid === sid))
 
 // Show an artifact on the Artifacts page from elsewhere (the command palette): on a phone, the
 // artifact itself, not the list.
