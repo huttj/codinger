@@ -1881,6 +1881,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .side-tasks { position: relative; top: 1px; }
 .side-foot > button.link:first-child .icon { position: relative; top: -1px; }
 .tasks-modal { width: min(1040px, 96vw); height: min(720px, 84vh); }
+.tasks-back, .tasks-h-one { display: none; }
 .tasks-head { display: flex; align-items: center; gap: 14px; }
 .tasks-head h2 { margin: 0; }
 .tasks-head .grow { flex: 1; }
@@ -2423,6 +2424,25 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   .more-open .artifact-more { color: var(--text); background: rgba(127, 127, 127, .15); }
   .artifacts-head { padding-left: 38px; }
   .modal { width: 94vw; max-height: 92vh; overflow-y: auto; }
+  /* Tasks take the whole screen: the list, or the task that you tapped (TasksDialog.tsx). */
+  .modal-back:has(> .tasks-modal) { padding: 0; }
+  .tasks-modal { width: 100%; height: 100%; max-height: none; border-radius: 0; overflow: hidden; padding: calc(12px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom)); }
+  .tasks-head { gap: 10px; }
+  .tasks-head .grow { display: none; }
+  .tasks-head > .icon-btn:last-child { margin-left: auto; padding: 6px; }
+  .tasks-head .session-filter { flex: 1; width: auto; }
+  .tasks-body { grid-template-columns: minmax(0, 1fr); }
+  .tasks-list { padding-right: 0; border-right: none; }
+  .tasks-modal:not(.picked) .task-view, .tasks-modal.picked .tasks-list, .tasks-modal.picked .session-filter { display: none; }
+  .tasks-modal.picked .tasks-back { display: inline-flex; padding: 6px; margin-left: -6px; }
+  .tasks-modal.picked .tasks-h { display: none; }
+  .tasks-modal.picked .tasks-h-one { display: inline; }
+  .tasks-modal.picked h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task-row { padding: 8px; }
+  /* 16px: iOS zooms the page into a smaller field. */
+  .session-filter input, .task-search input { font-size: 16px; }
+  .task-top { align-items: flex-start; }
+  .task-top > button { flex: none; }
   /* Settings: the tabs go in one row above the page, and a wide table scrolls sideways. */
   .settings-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
   .settings-tabs { flex-direction: row; overflow-x: auto; scrollbar-width: none; border-right: none; border-bottom: 1px solid var(--line); padding: 0 0 6px; }

@@ -13,7 +13,7 @@ import { fatigue } from '../util.ts'
 import { Mascot } from './Mascot.tsx'
 import { FarMark } from './FarMark.tsx'
 import { SessionFilter } from './SessionFilter.tsx'
-import { CheckIcon, DashIcon, SearchIcon, TrashIcon, XIcon } from './Icons.tsx'
+import { BackIcon, CheckIcon, DashIcon, SearchIcon, TrashIcon, XIcon } from './Icons.tsx'
 import { minutes, useNow } from '../cache.ts'
 import { highlight } from '../highlight.ts'
 
@@ -59,11 +59,15 @@ export function TasksDialog({ onClose, first }: { onClose(): void; first?: strin
   const tasks = sid ? all.filter((x) => x.sid === sid) : all
   const running = tasks.filter((x) => !x.ended), ended = tasks.filter((x) => x.ended)
   const [pick, setPick] = useState(first ?? tasks[0]?.id ?? null)
+  // On a phone the list and the task take turns: a tap shows the task, Back the list (styles.css).
+  const [picked, setPicked] = useState(!!first)
   const t = tasks.find((x) => x.id === pick) ?? tasks[0]
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="modal tasks-modal">
-        <div className="tasks-head"><h2>Tasks</h2>
+      <div className={`modal tasks-modal${picked && t ? ' picked' : ''}`}>
+        <div className="tasks-head">
+          <button className="icon-btn tasks-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
+          <h2><span className="tasks-h">Tasks</span><span className="tasks-h-one">{t?.title}</span></h2>
           {sids.length > 1 && <SessionFilter value={sid} onChange={setOnly}
             choices={sids.map((id) => ({ id, s: byId.get(id), title: byId.get(id)?.title ?? `Closed session ${localId(id)}`, n: all.filter((x) => x.sid === id).length }))} />}
           <span className="grow" /><button className="icon-btn" title="Close" onClick={onClose}><XIcon size={14} /></button></div>
@@ -78,7 +82,7 @@ export function TasksDialog({ onClose, first }: { onClose(): void; first?: strin
                   {list.map((x) => {
                     const s = byId.get(x.sid)
                     return (
-                      <button key={x.id} className={`task-row${x.id === t?.id ? ' on' : ''}`} onClick={() => setPick(x.id)}>
+                      <button key={x.id} className={`task-row${x.id === t?.id ? ' on' : ''}`} onClick={() => { setPick(x.id); setPicked(true) }}>
                         {s ? <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={22} child={!!s.parentId} starred={s.starred} /> : <span className="task-nobody" />}
                         <span className="task-main">
                           <span className="task-name"><span className="task-title">{x.title}</span><FarMark id={x.id} /></span>

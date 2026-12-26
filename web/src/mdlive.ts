@@ -331,7 +331,14 @@ function fence(lines: string[], closed: boolean): HTMLElement {
   return b
 }
 
+// The images in the field stay the same elements: a new one loads its image again, which takes a moment
+// on a phone, and until then the text beside it moves. One that did not load is made again.
 export function render(el: HTMLElement, value: string) {
+  const had = [...el.querySelectorAll<HTMLImageElement>('img.ri-img[data-url]')].filter((x) => !x.complete || x.naturalWidth > 0)
+  const image = (url: string) => {
+    const i = had.findIndex((x) => x.dataset.url === url)
+    return i < 0 ? imgNode(media(url), url) : had.splice(i, 1)[0]
+  }
   const nodes: Node[] = []
   // A list line (.md-hang) is a block as wide as the box. Until its line ends, what follows
   // it (an image, a pill, the text after one) goes inside it, so it stays on the same line.
@@ -345,7 +352,7 @@ export function render(el: HTMLElement, value: string) {
   for (const c of splitPastes(value)) {
     if ('paste' in c) { pill(pasteNode(c.paste)); continue }
     for (const r of splitImages(c.text)) {
-      if ('url' in r) { push(imgNode(media(r.url), r.url)); continue }
+      if ('url' in r) { push(image(r.url)); continue }
       for (const f of splitFiles(r.text)) {
         if ('file' in f) { pill(fileNode(f.file)); continue }
         let list = false
