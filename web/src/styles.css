@@ -2139,6 +2139,15 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifacts-conn { margin: 4px 0 10px; }
 .artifacts-empty { padding: 8px 2px; }
 /* Rows across the whole list, as the sessions in the sidebar: their text lines up with the list's title. */
+.artifacts-section { margin: 8px -12px 2px; }
+.artifacts-section button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 12px; border: none; border-radius: 0; background: none; font-size: calc(12px * var(--fs, 1)); font-weight: 600; color: var(--muted); text-align: left; }
+.artifacts-section button:hover { color: var(--text); }
+.artifacts-section .icon { flex: none; transition: transform .15s; }
+.artifacts-section .open .icon { transform: rotate(90deg); }
+.artifacts-section-n { font-weight: 400; }
+.artifact-app-title { display: inline-flex; align-items: center; gap: 6px; }
+.artifact-app-title .icon { flex: none; }
+.app-session { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-row { display: flex; align-items: stretch; margin: 0 -12px -4px; }
 .artifact-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: none; background: none; padding: 5px 12px; border-radius: 0; }
 .artifact-row:hover { background: rgba(127, 127, 127, .1); }

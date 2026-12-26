@@ -8,10 +8,10 @@ import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState 
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
 import type { AppStatus, LocalApp } from '../../../shared/apps.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
-import { LOCAL, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, globalId, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
+import { LOCAL, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, globalId, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
-import { AppIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
+import { AppIcon, ArtifactIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { usePageRun } from './PageRun.ts'
@@ -27,7 +27,7 @@ const ArtifactChat = lazy(() => import('./ArtifactChat.tsx').then((m) => ({ defa
 const Svg = ({ size = 14, children }: { size?: number; children: React.ReactNode }) => (
   <svg className="icon" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{children}</svg>
 )
-export const ArtifactIcon = ({ size }: { size?: number }) => <Svg size={size}><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 5.5h12M5 11V9M8 11V7.5M11 11V8.5" /></Svg>
+export { ArtifactIcon }
 // What Publish shows of the copy on Prolifica: who can see it, or that there is none.
 const LockIcon = ({ size }: { size?: number }) => <Svg size={size}><rect x="3.5" y="7" width="9" height="6.5" rx="1.2" /><path d="M5.5 7V5a2.5 2.5 0 015 0v2" /></Svg>
 const LinkIcon = ({ size }: { size?: number }) => <Svg size={size}><path d="M7 9a2.5 2.5 0 003.5 0l2-2a2.5 2.5 0 00-3.5-3.5l-.7.7" /><path d="M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7" /></Svg>
@@ -140,9 +140,12 @@ export function AppWindow({ id }: { id: string }) {
 function appsFor(sid: string): { s: SessionMeta; a: LocalApp }[] {
   const me = state.sessions.find((s) => s.id === sid)
   if (!me) return []
-  return [me, ...state.sessions.filter((s) => s !== me && !s.archived && wsOf(s) === wsOf(me))]
-    .flatMap((s) => (s.apps ?? []).filter((a) => a.state === 'open').map((a) => ({ s, a })))
+  return openIn([me, ...state.sessions.filter((s) => s !== me && !s.archived && wsOf(s) === wsOf(me))])
 }
+const openIn = (list: SessionMeta[]) => list.flatMap((s) => (s.apps ?? []).filter((a) => a.state === 'open').map((a) => ({ s, a })))
+// Those of the workspace on view, for the Artifacts page.
+export const appsShown = () => openIn(state.sessions.filter((s) => !s.archived && wsOf(s) === currentWorkspace().id && machineShown(machineOf(s.id))))
+const appLine = (s: SessionMeta, a: LocalApp) => [labelOf(machineOf(s.id)), `port ${a.port}`, a.encryptedOnly && 'encrypted only', a.state !== 'open' && 'closed']
 export const showApp = (sid: string, id: string) => { showIn(sid, { app: id }); setPanelKeep(sid, 'preview'); changed() }
 
 // No title attribute: the browser shows it as a tooltip over the whole page.
@@ -639,8 +642,8 @@ export function ArtifactPane({ sid, openChat }: { sid: string; openChat(): void 
           ? <span className="artifact-url" title={target.url}>{target.url}</span>
           : <Picker label="Artifact" className="artifact-picker" value={appId ? `app:${appId}` : a?.name ?? ''} onPick={pick}
             choices={[
-              ...choices.map((x, i) => ({ value: x.name, label: x.title, sub: timeAgo(x.mtime), star: !!x.starred, sep: i === choices.length - 1 })),
-              ...apps.map(({ s, a: x }) => ({ value: `app:${x.id}`, label: x.name, icon: <AppIcon size={12} />, sub: [labelOf(machineOf(s.id)), `port ${x.port}`, x.encryptedOnly && 'encrypted only', x.state !== 'open' && 'closed', s.id !== sid && s.title].filter(Boolean).join(' · ') })),
+              ...choices.map((x, i) => ({ value: x.name, label: x.title, icon: <ArtifactIcon size={12} />, sub: timeAgo(x.mtime), star: !!x.starred, sep: i === choices.length - 1 })),
+              ...apps.map(({ s, a: x }) => ({ value: `app:${x.id}`, label: x.name, icon: <AppIcon size={12} />, sub: [...appLine(s, x), s.id !== sid && s.title].filter(Boolean).join(' · ') })),
             ]} />}
         {a && <><ArtifactStar a={a} /><ArtifactLock a={a} /></>}
         <span className="grow" />
@@ -684,6 +687,17 @@ export function openArtifact(name: string) {
   changed()
 }
 
+// A section of the list on the Artifacts page: a click on its head closes it, and this browser keeps that.
+// A closed one shows how many it has.
+const closedKey = (id: string) => `codinger.artifactsClosed.${id}`
+function useSection(id: string) {
+  const [open, setOpen] = useState(() => localStorage.getItem(closedKey(id)) !== '1')
+  return [open, () => { setOpen(!open); if (open) localStorage.setItem(closedKey(id), '1'); else localStorage.removeItem(closedKey(id)) }] as const
+}
+function SectionHead({ label, n, open, toggle }: { label: string; n: number; open: boolean; toggle(): void }) {
+  return <h2 className="artifacts-section"><button className={open ? 'open' : ''} aria-expanded={open} data-pid="artifacts-section" onClick={toggle}><ChevronIcon size={11} />{label}{!open && <span className="artifacts-section-n">{n}</span>}</button></h2>
+}
+
 // Every artifact: what it is, whether it is published, and a chat with the sessions that made it.
 export function ArtifactsView() {
   const st = useStore()
@@ -712,7 +726,13 @@ export function ArtifactsView() {
   const list = starOnly ? shown.filter((x) => x.starred) : byStar(shown)
   // An archived artifact still shows when you open it (a link, a card); with none picked, the list's first.
   const picks = artifactNamed(st.artifact)
-  const a = (picks && artifactIn(picks) ? picks : undefined) ?? list[0]
+  // The open apps have a section of their own above the artifacts. One on view is "app:<id>" in state.artifact.
+  const apps = appsShown(), app = apps.find((x) => `app:${x.a.id}` === st.artifact)
+  const appRows = starOnly || st.showArchived ? [] : apps
+  const [appsOpen, toggleApps] = useSection('apps'), [artsOpen, toggleArts] = useSection('artifacts')
+  // With no apps there are no section heads, so the artifacts always show.
+  const listOpen = artsOpen || !appRows.length
+  const a = app ? undefined : (picks && artifactIn(picks) ? picks : undefined) ?? list[0]
   // On a phone the list and the artifact take turns: a tap shows the artifact, Back the list.
   // There the version and Publish wait behind a menu button.
   const [picked, setPicked] = useState(false)
@@ -759,14 +779,26 @@ export function ArtifactsView() {
           <button className={starOnly ? 'on' : ''} aria-pressed={starOnly} onClick={() => { filter(true); if (st.showArchived) showArchive(false) }}><StarIcon size={11} /> Starred</button>
           <button className={st.showArchived ? 'on' : ''} aria-pressed={st.showArchived} data-pid="artifacts-archived" onClick={() => { if (!st.showArchived) showArchive(true) }}><ArchiveBoxIcon size={11} /> Archived</button>
         </div>
-        {!list.length && <div className="muted artifacts-empty">{st.showArchived
+        {appRows.length > 0 && <>
+          <SectionHead label="Apps" n={appRows.length} open={appsOpen} toggle={toggleApps} />
+          {appsOpen && appRows.map(({ s, a: x }) => (
+            <div key={x.id} className={`artifact-row${x === app?.a ? ' active' : ''}`} data-pid="app-row">
+              <button className="artifact-row-main" onClick={() => choose(`app:${x.id}`)}>
+                <span className="artifact-title artifact-app-title"><AppIcon size={13} />{x.name}</span>
+                <span className="muted small artifact-row-sub">{[...appLine(s, x), s.title].filter(Boolean).join(' · ')}</span>
+              </button>
+            </div>
+          ))}
+          <SectionHead label="Artifacts" n={list.length} open={artsOpen} toggle={toggleArts} />
+        </>}
+        {listOpen && !list.length && <div className="muted artifacts-empty">{st.showArchived
           ? q && pool.length ? `No archived artifact matches “${st.archiveQuery.trim()}”.` : 'No archived artifacts in this workspace.'
           : starOnly && shown.length ? 'No starred artifacts in this workspace. A click on the star of an artifact puts it here.'
           : <>{st.artifacts.length ? 'No artifacts in this workspace yet.' : 'No artifacts yet.'} Ask an agent to make one, for example a chart of some data.</>}</div>}
-        {more > 0 && !st.showArchived && (
+        {listOpen && more > 0 && !st.showArchived && (
           <div className="artifacts-conn muted small">{more} more on your other machines <button className="link" onClick={() => setRemoteOn(true)}>Show</button></div>
         )}
-        {list.map((x) => {
+        {listOpen && list.map((x) => {
           const sids = new Set(x.edits.map((e) => e.sid))
           const Vis = x.published && VIS_ICON[x.published.visibility]
           return (
@@ -793,6 +825,17 @@ export function ArtifactsView() {
       {/* A click on the splitter hides the list, as on the sidebar's; the strip in its place shows it again. */}
       {full ? <Reveal side="left" label="Show the list" pid="artifacts-list-reveal" onClick={() => setFull(false)} />
         : <Splitter width={listW} setWidth={setListW} min={200} max={640} initial={300} tip="Drag to resize · click to hide" onClick={() => setFull(true)} />}
+      {app && (
+        <div className="artifact-detail">
+          <div className="artifact-detail-head">
+            <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
+            <div className="grow"><h2>{app.a.name}</h2></div>
+            <button className="link app-session" onClick={() => select(app.s.id)}>{app.s.title}</button>
+            <a className="icon-btn" aria-label="Open in a new tab" href={appUrl(app.a.id)} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>
+          </div>
+          <div className="artifact-stage"><AppFrame key={app.a.id} id={app.a.id} /></div>
+        </div>
+      )}
       {a && (
         <div className={`artifact-detail${tools ? ' more-open' : ''}`}>
           <div className="artifact-detail-head">
