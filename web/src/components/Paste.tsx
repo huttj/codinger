@@ -75,13 +75,13 @@ export function FileChip({ sid, name, path }: { sid?: string; name: string; path
 
 // Markdown with its pastes and attached files as pills, in the line where each was put. Each
 // becomes a mark in the markdown, then a slot in the HTML that gets its pill.
-export function WithPastes({ text, render, sid, className = 'md' }: { text: string; render(md: string): string; sid?: string; className?: string }) {
+export function WithPastes({ text, render, sid, className = 'md' }: { text: string; render(md: string, sid?: string): string; sid?: string; className?: string }) {
   const { html, chips } = useMemo(() => {
     const chips: ({ paste: string } | { file: string })[] = []
     const mark = (c: { paste: string } | { file: string }) => `\uE000${chips.push(c) - 1}\uE001`
     const md = splitPastes(text).map((c) => 'paste' in c ? mark(c) : splitFiles(c.text).map((f) => 'file' in f ? mark(f) : f.text).join('')).join('')
-    return { html: render(md).replace(/\uE000(\d+)\uE001/g, '<span class="paste-slot" data-i="$1"></span>'), chips }
-  }, [text, render])
+    return { html: render(md, sid).replace(/\uE000(\d+)\uE001/g, '<span class="paste-slot" data-i="$1"></span>'), chips }
+  }, [text, render, sid])
   const ref = useRef<HTMLDivElement>(null)
   const [slots, setSlots] = useState<HTMLElement[]>([])
   useLayoutEffect(() => { setSlots([...ref.current!.querySelectorAll<HTMLElement>('.paste-slot')]) }, [html])

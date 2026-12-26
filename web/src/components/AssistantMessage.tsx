@@ -73,7 +73,7 @@ type Piece =
   | { kind: 'review'; title: string; files: string[]; n: number; block: number; pieces: Piece[] }
   | SectionPiece
 
-function piecesOf(text: string): Piece[] {
+function piecesOf(text: string, sid?: string): Piece[] {
   // Block numbers run through the whole message; without sections they are the token indices.
   let base = 0, asks = 0, considers = 0, drafts = 0, reviews = 0
   const walk = (segs: Segment[]): Piece[] => segs.flatMap((s): Piece[] => {
@@ -96,7 +96,7 @@ function piecesOf(text: string): Piece[] {
         out.push({ kind: 'ask', block: base + i, ask: parseAskBody(c.lang ?? '', c.text, asks++) })
         return
       }
-      const html = (t: Token) => served(blockHtml(t, tokens.links))
+      const html = (t: Token) => served(blockHtml(t, tokens.links), sid)
       // One image alone in its paragraph. ![caption](artifact:<name>@<n>) is a card for the
       // artifact at that version (Artifacts.tsx).
       const one = (img: Tokens.Image, block: number): Piece => {
@@ -155,7 +155,7 @@ const NO_REACTS: Reaction[] = []
 export const AssistantMessage = memo(function AssistantMessage({ sid, msg, text, items = NO_ITEMS, sent = [], reacts = NO_REACTS, live = false }: Props) {
   useStore()
   const names = linkedNames(text)
-  const pieces = useMemo(() => piecesOf(live ? trimPartialTag(text) : text), [text, live, names])
+  const pieces = useMemo(() => piecesOf(live ? trimPartialTag(text) : text, sid), [text, live, names, sid])
   const root = useRef<HTMLDivElement>(null)
   // Comments and reactions to a selection are highlighted; reactions to a whole paragraph are not.
   const notes = live ? [] : draftsOf(sid).filter((d): d is NoteDraft => d.kind === 'note' && d.anchor.msg === msg && !(d.whole && d.reaction))
@@ -974,12 +974,12 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
         )}
         {/* Opened, the text you sent shows in a disabled field, where you wrote it. */}
         {can && open ? (
-          (answer.text.trim() || answer.images?.length) ? <div className="ask-answer ask-sent" aria-disabled="true"><WithPastes text={answer.text} render={renderText} sid={c.sid} /><Thumbs images={answer.images} /></div> : null
+          (answer.text.trim() || answer.images?.length) ? <div className="ask-answer ask-sent" aria-disabled="true"><WithPastes text={answer.text} render={renderText} sid={c.sid} /><Thumbs images={answer.images} sid={c.sid} /></div> : null
         ) : (
           <div className="ask-answer">
             <span className="muted ask-who">{state.share ? 'Answer:' : 'You:'}</span>{' '}
             {answer.choices?.length ? <b>{answer.choices.map(linkText).join('; ')}</b> : null} <WithPastes text={answer.text} render={renderText} sid={c.sid} />
-            <Thumbs images={answer.images} />
+            <Thumbs images={answer.images} sid={c.sid} />
           </div>
         )}
         {can && open && !state.share && (
@@ -1036,6 +1036,7 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
         onImages={(images) => patch({ images })}
         placeholder="Answer"
         minRows={1}
+        machine={machineOf(c.sid)}
         onSubmit={sendFromComment(c.sid)}
       />
     </div>

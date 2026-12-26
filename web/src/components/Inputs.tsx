@@ -11,7 +11,7 @@ import type { ImageRef } from '../../../shared/types.ts'
 import { htmlToMarkdown } from '../htmlmd.ts'
 import { activate, arrowKey, mentioned, deleteKey, enterKey, fenceKey, fromDom, gapKey, imageCaret, imgNode, nodeOffset, pasteText, pillText, rangeAt, rangeOffset, render, select, selectionOffsets, snapCaret, uploadNode, wrapKey } from '../mdlive.ts'
 import { imagesFrom, uploadImage } from '../util.ts'
-import { media, uploadFile } from '../store.ts'
+import { machineOf, media, uploadFile } from '../store.ts'
 import { MentionMenu, mentionMatches, mentionText } from './Mentions.tsx'
 import type { SessionMeta } from '../../../shared/types.ts'
 import { fileToken } from '../../../shared/files.ts'
@@ -55,9 +55,9 @@ function caretAt(x: number, y: number): Range | null {
 type Snap = { v: string; s: number; e: number; t: number }
 
 // Draw the text again, and keep the pills of files still on their way where they were.
-function draw(el: HTMLElement, v: string) {
+function draw(el: HTMLElement, v: string, machine?: string) {
   const keep = [...el.querySelectorAll<HTMLElement>('[data-uploading]')].map((p) => [p, nodeOffset(el, p)] as const)
-  render(el, v)
+  render(el, v, machine)
   for (const [p, at] of keep) rangeAt(el, Math.min(at, v.length)).insertNode(p)
 }
 
@@ -288,7 +288,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
   }
   const apply = (snap: Snap) => {
     const el = ed.current!
-    draw(el, snap.v)
+    draw(el, snap.v, machine)
     select(el, snap.s, snap.e)
     activate(el)
     reveal(el, snap.e === snap.v.length)
@@ -304,7 +304,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
     const v = fromDom(el)
     // An image still uploading is not in the text yet; drawing again would drop it.
     if (!composing.current && !el.querySelector('img.loading')) {
-      draw(el, v)
+      draw(el, v, machine)
       if (sel && document.activeElement === el) select(el, sel[0], sel[1])
     }
     activate(el)
@@ -317,7 +317,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
     const el = ed.current!
     if (value === last.current) return
     last.current = value
-    draw(el, value)
+    draw(el, value, machine)
     el.toggleAttribute('data-empty', !value)
     past.current = [{ v: value, s: value.length, e: value.length, t: 0 }]
     future.current = []
@@ -451,7 +451,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
       const d = deleteKey(el, fromDom(el), sel[0], sel[1], e.key === 'Backspace')
       if (!d) return false
       // Like typing: deletes within a moment of each other are one step to undo.
-      draw(el, d.value)
+      draw(el, d.value, machine)
       select(el, d.start)
       activate(el)
       reveal(el, d.start === d.value.length)
@@ -651,7 +651,8 @@ function endOf(el: HTMLElement): Range {
   return r
 }
 
-export function Thumbs({ images }: { images?: ImageRef[] }) {
+export function Thumbs({ images, sid }: { images?: ImageRef[]; sid?: string }) {
   if (!images?.length) return null
-  return <div className="thumbs sent">{images.map((im, i) => <a key={i} href={media(im.url)} target="_blank" rel="noreferrer"><img src={media(im.url)} alt="" /></a>)}</div>
+  const src = (im: ImageRef) => media(im.url, sid ? machineOf(sid) : undefined)
+  return <div className="thumbs sent">{images.map((im, i) => <a key={i} href={src(im)} target="_blank" rel="noreferrer"><img src={src(im)} alt="" /></a>)}</div>
 }

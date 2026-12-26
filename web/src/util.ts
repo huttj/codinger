@@ -4,7 +4,7 @@ import { highlight } from './highlight.ts'
 import DOMPurify from 'dompurify'
 import type { ImageRef } from '../../shared/types.ts'
 import { MEDIA_URL, embedOf, mediaKind } from '../../shared/media.ts'
-import { api, here, localId, media, pageSandbox, state } from './store.ts'
+import { api, here, localId, machineOf, media, pageSandbox, state } from './store.ts'
 import { mentioned } from './mdlive.ts'
 import { critterUrl } from './critterIcon.tsx'
 import { sessionUrl } from './url.ts'
@@ -191,17 +191,19 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 })
 
-// Images and files the server keeps (/api/images/…, /api/media/…) come from the current session's machine.
-export const served = (html: string) => html.replace(/(<(?:img|video|audio|iframe|a) [^>]*(?:src|href)=")(\/api\/(?:images|media)\/[^"]*)/g, (_, a: string, u: string) => a + media(u))
+// Images and files the server keeps (/api/images/…, /api/media/…) come from the machine of the
+// session that the text is in (sid; without it, the session on view): the chat beside an app or an artifact can show
+// a session on another machine than the one on view.
+export const served = (html: string, sid?: string) => html.replace(/(<(?:img|video|audio|iframe|a) [^>]*(?:src|href)=")(\/api\/(?:images|media)\/[^"]*)/g, (_, a: string, u: string) => a + media(u, sid ? machineOf(sid) : undefined))
   .replace(/<iframe [^>]*>/g, (t) => { const src = / src="([^"]*)"/.exec(t)?.[1]; return src?.startsWith('/m/') && !pageSandbox(src) ? t.replace(/ sandbox="[^"]*"/, '') : t })
 
 // The sanitized HTML of a text, kept for each text: a component renders the same titles and
 // labels again at each change of the page, and DOMPurify took most of that time. A text with a
 // session link or an @ mention is not kept, because its HTML shows the session's title and critter.
-// served() runs each time, because the address of a file depends on the session on view.
-function cachedHtml(make: (md: string) => string): (md: string) => string {
+// served() runs each time, because the address of a file depends on the session.
+function cachedHtml(make: (md: string) => string): (md: string, sid?: string) => string {
   const kept = new Map<string, string>()
-  return (md) => {
+  return (md, sid) => {
     let html = kept.get(md)
     if (html == null) {
       html = make(md)
@@ -210,7 +212,7 @@ function cachedHtml(make: (md: string) => string): (md: string) => string {
         kept.set(md, html)
       }
     }
-    return served(html)
+    return served(html, sid)
   }
 }
 

@@ -8,7 +8,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { rangesFor, setHighlights } from '../anchoring.ts'
-import { addDraft, draftKey, draftsOf, removeDraft, state, uid, updateDraft, useKey, useStore, type ArtDraft, type LineDraft, type NoteDraft } from '../store.ts'
+import { addDraft, draftKey, draftsOf, machineOf, removeDraft, state, uid, updateDraft, useKey, useStore, type ArtDraft, type LineDraft, type NoteDraft } from '../store.ts'
 import type { Anchor, Event, ImageRef } from '../../../shared/types.ts'
 import { isReaction, topEmoji, usedEmoji } from '../emoji.ts'
 import { holdKeyboard, renderMd, visibleBox } from '../util.ts'
@@ -413,7 +413,7 @@ export function SentCard({ sid, n, onHover = (on) => 'anchor' in n && focusPassa
     ro.observe(inner)
     return () => ro.disconnect()
   }, [open])
-  const text = <><WithPastes text={n.text} render={renderMd} sid={sid} /><Thumbs images={n.images} /></>
+  const text = <><WithPastes text={n.text} render={renderMd} sid={sid} /><Thumbs images={n.images} sid={sid} /></>
   return (
     <div data-id={n.id} className="note-card sent" onMouseEnter={() => onHover(true)} onMouseLeave={() => onHover(false)}>
       <div ref={body} className={`note-fold${size !== 'short' ? ' long' : ''}${open ? ' open' : ''}`}><div>{text}</div></div>
@@ -512,6 +512,7 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
       <button className="card-x" title="Discard" onMouseDown={(e) => e.preventDefault()} onClick={() => { onHover(false); removeDraft(sid, note.id) }}><XIcon size={12} /></button>
       <RichInput
         value={n.text}
+        machine={machineOf(sid)}
         onChange={(text) => updateDraft(sid, note.id, { text })}
         images={n.kind === 'line' ? [] : n.images}
         onImages={(images) => { if (n.kind !== 'line') updateDraft(sid, note.id, { images }) }}

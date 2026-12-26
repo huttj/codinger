@@ -333,11 +333,11 @@ function fence(lines: string[], closed: boolean): HTMLElement {
 
 // The images in the field stay the same elements: a new one loads its image again, which takes a moment
 // on a phone, and until then the text beside it moves. One that did not load is made again.
-export function render(el: HTMLElement, value: string) {
+export function render(el: HTMLElement, value: string, machine?: string) {
   const had = [...el.querySelectorAll<HTMLImageElement>('img.ri-img[data-url]')].filter((x) => !x.complete || x.naturalWidth > 0)
   const image = (url: string) => {
     const i = had.findIndex((x) => x.dataset.url === url)
-    return i < 0 ? imgNode(media(url), url) : had.splice(i, 1)[0]
+    return i < 0 ? imgNode(media(url, machine), url) : had.splice(i, 1)[0]
   }
   const nodes: Node[] = []
   // A list line (.md-hang) is a block as wide as the box. Until its line ends, what follows

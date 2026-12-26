@@ -660,10 +660,10 @@ function TaskFoot({ note, onOpen }: { note?: string; onOpen?(): void }) {
 
 function BlockView({ sid, b, msg, f, synthetic }: { sid: string; b: Block; msg: string; f: Folded; synthetic?: boolean }) {
   if (b.type === 'text') {
-    if (synthetic) return <div className="notice info md" dangerouslySetInnerHTML={{ __html: renderMd(b.text) }} />
+    if (synthetic) return <div className="notice info md" dangerouslySetInnerHTML={{ __html: renderMd(b.text, sid) }} />
     return <AssistantMessage sid={sid} msg={msg} text={b.text} items={f.items} sent={f.sent.get(msg) ?? []} reacts={f.reacts.get(msg)} />
   }
-  if (b.type === 'thinking') return <details className="thinking" open><summary>Thinking</summary><div className="md" dangerouslySetInnerHTML={{ __html: renderMd(b.text) }} /></details>
+  if (b.type === 'thinking') return <details className="thinking" open><summary>Thinking</summary><div className="md" dangerouslySetInnerHTML={{ __html: renderMd(b.text, sid) }} /></details>
   const perm = f.permOf.get(b.id)
   // Where an artifact was shown: a line of its own, which shows that version again.
   if (b.name === SHOW_ARTIFACT && !perm) return <ArtifactLine sid={sid} b={b} result={f.results.get(b.id)} />
@@ -804,7 +804,7 @@ function UserTurn({ sid, e }: { sid: string; e: Extract<Event, { t: 'user' }> })
             // A message from another session takes comments, as the agent's text does: its id is "<seq>.<part>", as one block.
             : p.kind === 'mail' && sid ? <MailText sid={sid} msg={`${e.seq}.${e.parts.indexOf(p)}`} text={p.text} />
             : <WithPastes text={p.text} render={renderText} sid={sid} />)}
-          <Thumbs images={p.images} />
+          <Thumbs images={p.images} sid={sid} />
           {/* The files that came with a message from another session: copies in this session's directory (server/mailfiles.ts). */}
           {p.kind === 'mail' && !!p.files?.length && <div className="mail-files">{p.files.map((f) => <FileChip key={f.path} sid={sid} name={f.name} path={f.path} />)}</div>}
         </div>
@@ -841,22 +841,22 @@ export function repliesSummary(parts: Part[]): string {
 
 // An image or a video in a quote (passageQuote) shows as a small picture of it.
 const QUOTED = /!\[\]\((\/api\/(?:images|media)\/[^)\s]+)\)/
-const withMedia = (text: string) => text.split(QUOTED).map((s, i) => {
+const withMedia = (text: string, sid?: string) => text.split(QUOTED).map((s, i) => {
   if (i % 2 === 0) return s
   const kind = mediaKind(s)
-  return kind === 'image' ? <img key={i} className="quote-media" src={media(s)} alt="" />
-    : kind === 'video' ? <video key={i} className="quote-media" src={media(s)} preload="metadata" muted />
+  return kind === 'image' ? <img key={i} className="quote-media" src={media(s, sid ? machineOf(sid) : undefined)} alt="" />
+    : kind === 'video' ? <video key={i} className="quote-media" src={media(s, sid ? machineOf(sid) : undefined)} preload="metadata" muted />
     : <span key={i}>{s.split('/').pop()}</span>
 })
 
 // Claude gets only the first words of a long quote; the "…" shows the rest, dimmed.
 // words: how many words of it go (formatArtifactNote sends more of a quote from an artifact).
-function SentQuote({ quote, words }: { quote: string; words?: number }) {
+function SentQuote({ quote, words, sid }: { quote: string; words?: number; sid?: string }) {
   const [open, setOpen] = useState(false)
   const { head, rest } = splitQuote(quote, words)
   return (
     <div className={`sent-quote${open ? ' open' : ''}`}>
-      {withMedia(head)}
+      {withMedia(head, sid)}
       {rest && (open
         ? <span className="quote-rest" title="Not sent to the agent">{rest}</span>
         : <button className="quote-more" title="Show the rest (not sent to the agent)" onClick={(ev) => { ev.stopPropagation(); setOpen(true) }}>…</button>)}
@@ -901,9 +901,9 @@ function MailText({ sid, msg, text }: { sid: string; msg: string; text: string }
 export function PartHead({ p, sid }: { p: Part; sid?: string }) {
   return <>
     {p.kind === 'mail' && <MailHead p={p} />}
-    {p.kind === 'note' && p.quote.trim() && <SentQuote quote={p.quote} />}
+    {p.kind === 'note' && p.quote.trim() && <SentQuote sid={sid} quote={p.quote} />}
     {p.kind === 'artifact' && <div className="art-where"><ArtifactIcon size={12} /> <b>{p.anchor.artifact}</b>{p.anchor.v != null && ` v${p.anchor.v}`}{(p.anchor.pid || p.anchor.path) && <code>{p.anchor.pid ?? p.anchor.path}</code>}</div>}
-    {p.kind === 'artifact' && p.quote.trim() && <SentQuote quote={p.quote} words={ARTIFACT_QUOTE_WORDS} />}
+    {p.kind === 'artifact' && p.quote.trim() && <SentQuote sid={sid} quote={p.quote} words={ARTIFACT_QUOTE_WORDS} />}
     {p.kind === 'dismiss' && <div className="sent-dismiss"><XIcon size={11} /> {p.items.map((i) => i.label).join(' · ')}</div>}
     {p.kind === 'pending' && <div className="sent-dismiss"><DashIcon size={11} /> Left open: {p.items.map((i) => i.label).join(' · ')}</div>}
     {p.kind === 'review' && <SentReview p={p} sid={sid} />}
@@ -949,7 +949,7 @@ function SentReview({ p, sid }: { p: Extract<Part, { kind: 'review' }>; sid?: st
           ? <button className="link sent-dismiss sent-board" onClick={() => { if (sid) { setPanel(sid, { tab: 'board' }); changed() } }}><BoardIcon size={11} /> Board</button>
           : <button className="link mono" onClick={() => sid && openFile(sid, `${c.path}:${c.line}`)}>{baseName(c.rel)}:{c.line}{c.end > c.line ? `–${c.end}` : ''}</button>}
         {c.reaction ? <span className="sent-react">{c.text.trim()}</span> : null}
-        <SentQuote quote={c.quote} />
+        <SentQuote sid={sid} quote={c.quote} />
         {!c.reaction && <WithPastes text={c.text} render={renderText} sid={sid} className="md sent-reply" />}
       </div>
     ) : (
@@ -983,7 +983,7 @@ function UserEdit({ sid, e, onDone }: { sid: string; e: Extract<Event, { t: 'use
           {p.kind !== 'dismiss' && p.kind !== 'pending' && p.kind !== 'done' && p.kind !== 'review' && (
             <RichInput value={p.text} onChange={(text) => set(i, { text })} images={p.images ?? []} onImages={(images) => set(i, { images })}
               placeholder={p.kind === 'note' ? 'Comment' : p.kind === 'answer' ? 'Answer' : 'Message Claude'}
-              autoFocus={i === parts.length - 1} minRows={1} onSubmit={submit} onEscape={onDone} />
+              autoFocus={i === parts.length - 1} minRows={1} machine={machineOf(sid)} onSubmit={submit} onEscape={onDone} />
           )}
         </div>
       ))}
@@ -1186,7 +1186,7 @@ function AgentTool({ sid, msg, b, result, f }: { sid: string; msg: string; b: Ex
                 {stepsOpen && (
                   <div className="activity-items">
                     {shown.map((s, k) => s.type === 'text'
-                      ? <div key={k} className="agent-say md" dangerouslySetInnerHTML={{ __html: renderMd(s.text) }} />
+                      ? <div key={k} className="agent-say md" dangerouslySetInnerHTML={{ __html: renderMd(s.text, sid) }} />
                       : <AnyTool key={s.id} b={{ type: 'tool_use', id: s.id, name: s.name, input: s.input }}
                           result={s.result != null ? { t: 'tool_result', toolUseId: s.id, text: s.result, isError: !!s.isError } as Extract<Event, { t: 'tool_result' }> : undefined} />)}
                     {running && <div className="agent-head muted">Running…</div>}
