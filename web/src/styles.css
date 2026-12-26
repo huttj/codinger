@@ -2159,14 +2159,17 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifacts-conn { margin: 4px 0 10px; }
 .artifacts-empty { padding: 8px 2px; }
 /* Rows across the whole list, as the sessions in the sidebar: their text lines up with the list's title. */
-.artifacts-section { margin: 8px -12px 2px; }
-.artifacts-section button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 12px; border: none; border-radius: 0; background: none; font-size: calc(12px * var(--fs, 1)); font-weight: 600; color: var(--muted); text-align: left; }
-.artifacts-section button:hover { color: var(--text); }
-.artifacts-section .icon { flex: none; transition: transform .15s; }
+/* A band across the list, in the colors of a machine's head in the sidebar. */
+.artifacts-section { margin: 6px -12px 2px; }
+/* Two in a row (the first is closed): a small gap only. */
+.artifacts-section + .artifacts-section { margin-top: -5px; }
+.artifacts-section button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 12px; border: none; border-radius: 0; background: color-mix(in srgb, var(--text) 6%, transparent); font-size: calc(12px * var(--fs, 1)); font-weight: 600; color: var(--text); text-align: left; }
+.artifacts-section button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.artifacts-section .icon { flex: none; color: var(--muted); transition: transform .15s; }
 .artifacts-section .open > .icon { transform: rotate(90deg); }
 /* top: centers the drawing on the capitals. */
 .artifacts-section-icon { display: inline-flex; position: relative; top: -0.04em; }
-.artifacts-section-n { font-weight: 400; }
+.artifacts-section-n { font-weight: 400; color: var(--muted); }
 .app-session { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-row { display: flex; align-items: stretch; margin: 0 -12px -4px; }
 .artifact-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: none; background: none; padding: 5px 12px; border-radius: 0; }
