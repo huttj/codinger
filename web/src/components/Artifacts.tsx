@@ -19,9 +19,10 @@ import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { money, usd } from '../cache.ts'
 import { Select } from './Select.tsx'
 import { FarMark } from './FarMark.tsx'
+import { Loading, PageFrame } from './PageFrame.tsx'
 import { sessionsOf, useArtifactMove } from './ArtifactMove.tsx'
 import { archiveMatch, type Archived, type MenuItem } from './Sidebar.tsx'
-import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
+import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useAppChatSession, useChatSession } from './ChatButton.tsx'
 // The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
 const ArtifactChat = lazy(() => import('./ArtifactChat.tsx').then((m) => ({ default: m.ArtifactChat })))
 const AppChat = lazy(() => import('./ArtifactChat.tsx').then((m) => ({ default: m.AppChat })))
@@ -131,15 +132,17 @@ function RunningApp({ s, a, at }: { s: SessionMeta; a: LocalApp; at: number }) {
   const off = a.off === 'stop'
   useEffect(() => { if (off) setShown(false); else if (status?.running) setShown(true) }, [status?.running, off])
   const src = appSrc(a.id)
-  if (!src) return <div className="artifact-missing muted">{st.web && !location.hostname.startsWith('web.') ? 'Local apps show only at the address of the hub that starts with “web.”. Open this page there.' : 'Loading…'}</div>
-  if (!status) return <div className="artifact-missing muted">Loading…</div>
+  if (!src && st.web && !location.hostname.startsWith('web.')) return <div className="artifact-missing muted">Local apps show only at the address of the hub that starts with “web.”. Open this page there.</div>
+  const m = machineOf(s.id)
+  if (!src || !status) return <Loading what={m ? `Connecting to ${labelOf(m)}` : `Looking for ${a.name}`} />
   const start = async () => { setBusy(true); try { setStatus(await api<AppStatus>(`/api/sessions/${s.id}/app/${a.id}`, 'POST', { start: true })) } catch { /* shown */ } finally { setBusy(false) } }
   const t = status.task, starts = !!t && !t.ended && !t.stopped
   const button = a.start && !s.readOnly && !starts && <button className="primary" disabled={busy} onClick={() => void start()}>Start</button>
   const say = starts ? `${a.name} starts…` : `${a.name} does not run.`
-  const frame = <iframe key={`${src}${at}`} className="artifact-frame" aria-label={a.name} sandbox={SANDBOX} src={src} />
+  const frame = <PageFrame key={`${src}${at}`} name={a.name} sandbox={SANDBOX} src={src} />
   if (status.running && !off) return frame
   if (shown && !off) return <><div className="artifact-version">{say}{button}</div>{frame}</>
+  if (starts) return <Loading what={`${a.name} starts`} since={m ? undefined : t.started} />
   return (
     <div className="app-stopped" data-pid="app-stopped">
       <b>{say}</b>
@@ -206,9 +209,10 @@ export function ArtifactFrame({ target, at = 0, hidden, inline, frameRef }: { ta
   }
   if (a?.locked) return hidden ? null : <LockedNote what="artifact" title={a.title} machine={machineOf(a.name)} />
   const src = srcOf(target, a, at)
-  if (!src && !st.web) return hidden ? null : <div className="artifact-missing muted">Loading…</div>
+  if (!src && !st.web) return hidden ? null : <Loading what={`Connecting to ${labelOf(machineOf(a?.name ?? ''))}`} />
   if (!src) return hidden ? null : <div className="artifact-missing muted">{hubLabel().startsWith('web.') ? `Artifacts show through ${hubLabel()} only. Open this page there.` : 'Artifacts show only at the address of the hub that starts with “web.”. Open this page there.'}</div>
-  return <iframe ref={frameRef} className={hidden ? 'artifact-check' : inline ? 'media-frame' : 'artifact-frame'} aria-label={a?.title ?? 'Preview'} sandbox={SANDBOX} src={src} aria-hidden={hidden} tabIndex={hidden ? -1 : undefined} />
+  if (!hidden && !inline) return <PageFrame frameRef={frameRef} name={a?.title ?? 'the page'} sandbox={SANDBOX} src={src} />
+  return <iframe ref={frameRef} className={hidden ? 'artifact-check' : 'media-frame'} aria-label={a?.title ?? 'Preview'} sandbox={SANDBOX} src={src} aria-hidden={hidden} tabIndex={hidden ? -1 : undefined} />
 }
 
 // ![caption](artifact:<name>@<n>) in a message: a card, not the page itself (a page in a
@@ -791,7 +795,7 @@ export function ArtifactsView() {
   const filter = (on: boolean) => { setOnlyStars(on); localStorage.setItem('codinger.artifactsFilter', on ? 'starred' : 'all') }
   const starOnly = onlyStars && !st.showArchived
   const list = starOnly ? shown.filter((x) => x.starred) : byStar(shown)
-  // An archived artifact still shows when you open it (a link, a card); with none picked, the list's first.
+  // An archived artifact still shows when you open it (a link, a card); with none chosen, the page shows only the list.
   const picks = artifactNamed(st.artifact)
   // The open apps have a section of their own above the artifacts. One on view is "app:<id>" in state.artifact.
   const everyApp = appEntries(), apps = everyApp.filter((x) => !!x.a.archived === st.showArchived), app = appOnView(everyApp, st.artifact)
@@ -801,7 +805,7 @@ export function ArtifactsView() {
   const [appsOpen, toggleApps] = useSection('apps'), [artsOpen, toggleArts] = useSection('artifacts')
   // With no apps there are no section heads, so the artifacts always show.
   const listOpen = artsOpen || !appRows.length
-  const a = app ? undefined : (picks && artifactIn(picks) ? picks : undefined) ?? list[0]
+  const a = app ? undefined : picks && artifactIn(picks) ? picks : undefined
   // On a phone the list and the artifact take turns: a tap shows the artifact, Back the list.
   // There the version and Publish wait behind a menu button.
   const [picked, setPicked] = useState(false)
@@ -895,6 +899,7 @@ export function ArtifactsView() {
       {/* A click on the splitter hides the list, as on the sidebar's; the strip in its place shows it again. */}
       {full ? <Reveal side="left" label="Show the list" pid="artifacts-list-reveal" onClick={() => setFull(false)} />
         : <Splitter width={listW} setWidth={setListW} min={200} max={640} initial={300} tip="Drag to resize · click to hide" onClick={() => setFull(true)} />}
+      {!app && !a && <div className="artifact-detail artifact-none muted">{appRows.length || list.length ? `Choose ${appRows.length ? 'an app or ' : ''}an artifact.` : ''}</div>}
       {app && (
         <div className="artifact-detail">
           <div className="artifact-detail-head">
@@ -963,22 +968,24 @@ export function ArtifactWindow({ name, v: first }: { name: string; v?: number })
   )
 }
 
-// An app and its chat (the Artifacts page, and the tab with only the app). The chat is the session that opened the app.
+// An app and its chat (the Artifacts page, and the tab with only the app). The chat starts on the session that opened the app.
 // onOpen: shows an artifact (a click on it in the chat).
 function AppBody({ s, id, onOpen }: { s: SessionMeta; id: string; onOpen(name: string, v?: number): void }) {
   const st = useStore()
-  const chat = chatOpen() && !st.share
+  const a = s.apps?.find((x) => x.id === id)
+  const [sid, pick] = useAppChatSession(s, a)
+  const chat = !!a && chatOpen() && !st.share
   // Set as it renders, so the chat's cards say so at once (as in ChatBody).
   const openHere = (n: string, ver?: number) => onOpen(n, ver !== artifactNamed(n)?.latest ? ver : undefined)
-  if (chat) hosts.set(s.id, openHere)
-  useEffect(() => { if (!chat) return; hosts.set(s.id, openHere); return () => { hosts.delete(s.id) } })
+  if (chat && sid) hosts.set(sid, openHere)
+  useEffect(() => { if (!chat || !sid) return; hosts.set(sid, openHere); return () => { hosts.delete(sid) } })
   return (
     <div className={`artifact-body${chat && chatLeft() ? ' chat-left' : ''}`}>
       <div className="artifact-stage">
         <AppFrame key={id} id={id} />
         {!chat && !st.share && <ChatButton what="app" onClick={() => setChatOpen(true)} />}
       </div>
-      {chat && <Suspense fallback={null}><AppChat key={s.id} m={s} onClose={() => setChatOpen(false)} /></Suspense>}
+      {chat && <Suspense fallback={null}><AppChat s={s} a={a} sid={sid} pick={pick} onClose={() => setChatOpen(false)} /></Suspense>}
     </div>
   )
 }

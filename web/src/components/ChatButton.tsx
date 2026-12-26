@@ -4,6 +4,8 @@
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { Artifact } from '../../../shared/artifacts.ts'
+import type { LocalApp } from '../../../shared/apps.ts'
+import type { SessionMeta } from '../../../shared/types.ts'
 import { changed, globalId, localId, machineOf, state } from '../store.ts'
 import { moveTip } from '../tooltip.ts'
 
@@ -35,6 +37,16 @@ export function useChatSession(name: string): [string, (id: string) => void] {
   useEffect(() => setSid(localStorage.getItem(chatKey(name)) ?? ''), [name])
   const pick = (id: string) => { setSid(id); if (id) localStorage.setItem(chatKey(name), id); else localStorage.removeItem(chatKey(name)) }
   return [sid, pick]
+}
+
+// The same for an app, by its name and port: each run of it has a new id. Until you pick one, its chat is the
+// session that opened it, s; NEW: you picked a new session.
+export const appChatName = (s: SessionMeta, a: LocalApp) => globalId(machineOf(s.id), `app:${a.name}:${a.port}`)
+const NEW = 'new'
+export function useAppChatSession(s: SessionMeta, a: LocalApp | undefined): [string, (id: string) => void] {
+  const [got, pick] = useChatSession(a ? appChatName(s, a) : '')
+  const known = got && got !== NEW && state.sessions.some((x) => x.id === got)
+  return [got === NEW ? '' : known ? got : s.id, (id) => pick(id || NEW)]
 }
 
 // Where the button shows: its distances in px from the right and the bottom of the page, one

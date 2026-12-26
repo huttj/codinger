@@ -271,9 +271,9 @@ a.row, .dock a.face, a.pal-row { color: inherit; text-decoration: none; cursor: 
 .count.pie { text-shadow: 0 0 2px rgba(0, 0, 0, .45); }
 .side-bottom { position: relative; }
 .side-foot { border-top: 1px solid var(--line); padding: 6px 8px; display: flex; justify-content: space-between; align-items: center; font-size: calc(12px * var(--fs, 1)); }
-.side-foot button.link { display: inline-flex; align-items: center; gap: 3px; padding: 4px; }
-.side-foot button.link + button.link { margin-left: 4px; }
-.side-foot button.link .icon { width: 16px; height: 16px; }
+.side-foot :is(button.link, .foot-link) { display: inline-flex; align-items: center; gap: 3px; padding: 4px; }
+.side-foot :is(button.link, .foot-link) + :is(button.link, .foot-link) { margin-left: 4px; }
+.side-foot :is(button.link, .foot-link) .icon { width: 16px; height: 16px; }
 /* The archived view: a strip across the top of the list, and the toggle shows it is on. */
 .tree.archived { padding-top: 4px; }
 .archive-filter { display: flex; align-items: center; gap: 8px; padding: 3px 10px 6px 6px; border-bottom: 1px solid var(--line); font-size: calc(12px * var(--fs, 1)); }
@@ -2129,7 +2129,16 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-notes { position: absolute; inset: 0; pointer-events: none; }
 .artifact-top .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
 .artifact-check { position: fixed; left: -10000px; top: 0; width: 1280px; height: 800px; border: none; visibility: hidden; }
+.artifact-none { align-items: center; justify-content: center; }
 .artifact-missing { padding: 24px; text-align: center; }
+/* What loads in an app's or an artifact's frame (PageFrame.tsx). Over the frame it takes no clicks, and it
+   waits a moment, so a page that loads at once shows no spinner. */
+.page-frame { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.page-loading { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; color: var(--muted); font-size: calc(13px * var(--fs, 1)); text-align: center; animation: page-loading-in .15s .3s both; }
+.page-loading.over { position: absolute; inset: 0; pointer-events: none; }
+.page-spin { width: 24px; height: 24px; border: 2.5px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: ri-spin .8s linear infinite; }
+.page-loading-s { min-height: 1.4em; font-variant-numeric: tabular-nums; }
+@keyframes page-loading-in { from { opacity: 0; } }
 .publish { position: relative; flex: none; display: inline-flex; align-items: center; }
 /* Publish, with an icon for who can see the copy on Prolifica (PublishControl). */
 .publish .publish-btn { display: inline-flex; align-items: center; gap: 6px; }
@@ -2151,7 +2160,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .publish-err { color: var(--bad); }
 .small { font-size: calc(12px * var(--fs, 1)); }
 .prolifica-conn { display: inline-flex; align-items: center; gap: 4px; font-size: calc(12.5px * var(--fs, 1)); }
-.side-artifacts.on { color: var(--accent); }
+a.side-artifacts { color: var(--muted); text-decoration: none; }
+a.side-artifacts:hover { color: var(--text); }
+a.side-artifacts.on { color: var(--accent); }
 .artifacts-view { display: flex; height: 100%; min-height: 0; }
 .artifacts-list { flex: none; width: 300px; min-width: 0; overflow-y: auto; border-right: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 4px; }
 .artifacts-head { display: flex; justify-content: space-between; align-items: center; }
@@ -2280,7 +2291,6 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-chat-head .picker-btn { padding-top: 2px; padding-bottom: 2px; }
 .artifact-chat-picker { flex: 0 1 auto; min-width: 0; }
 /* The session's name beside an app, where an artifact has the picker. */
-.artifact-chat-name { flex: 0 1 auto; min-width: 0; padding: 2px 4px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* .artifact-chat-head too: else the hover border of all buttons wins. */
 .artifact-chat-head .artifact-chat-picker .picker-btn { border-color: transparent; background: none; font-weight: 600; padding-left: 4px; }
 .artifact-chat-head .artifact-chat-picker .picker-btn:hover, .artifact-chat-head .artifact-chat-picker .picker-btn.on { background: rgba(127, 127, 127, .15); }
@@ -2365,9 +2375,9 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   .row-close { visibility: visible; }
   /* Footer buttons big enough for a finger, with room between them. */
   .side-foot { padding: 4px 8px; }
-  .side-foot button.link { padding: 9px; gap: 4px; }
-  .side-foot button.link + button.link { margin-left: 8px; }
-  .side-foot button.link .icon { width: 20px; height: 20px; }
+  .side-foot :is(button.link, .foot-link) { padding: 9px; gap: 4px; }
+  .side-foot :is(button.link, .foot-link) + :is(button.link, .foot-link) { margin-left: 8px; }
+  .side-foot :is(button.link, .foot-link) .icon { width: 20px; height: 20px; }
   main { padding-top: env(safe-area-inset-top); }
   /* A solid strip behind the status bar of an iPhone. With no element fixed at the top, iOS 26
      blurs the page under the status bar and a little below it, over the first line of a banner. */

@@ -4,7 +4,7 @@ import { modelLabel } from '../../../shared/models.ts'
 import type { SessionGroup, SessionMeta } from '../../../shared/types.ts'
 import { ALL, artifactsShown, groupWsOf, newThingWs, tasksShown, wsShown } from '../store.ts'
 import { api, sendAsksOf, changed, closeSession, here, showArchive, currentMachine, currentWorkspace, hubLabel, LOCAL, localId, machineList, machineOf, groupToWorkspace, moveToWorkspace, offline, select, state, useStore, workspaces, wsOf, type Machine, labelOf, hasRemotes, remoteOn, setRemoteOn } from '../store.ts'
-import { newTab, sessionUrl } from '../url.ts'
+import { artifactsUrl, newTab, sessionUrl } from '../url.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf, WorkspaceSelect, sendGroupItems, sendItems, workspaceAt, workspaceDragEnd, workspaceDragOpen } from './Workspaces.tsx'
@@ -360,7 +360,7 @@ export function Sidebar({ width }: { width: number }) {
           const running = tasksShown().filter((t) => !t.ended).length
           return <button className="link side-tasks" title={`Tasks: ${running} running`} onClick={() => setTasks(true)}><TerminalIcon size={14} />{running > 0 && <span>{running}</span>}</button>
         })()}
-        {(st.artifacts.length > 0 || appsShown().length > 0) && <button className={`link side-artifacts${st.page === 'artifacts' ? ' on' : ''}`} title={`Artifacts: ${artifactsShown().length}`} onClick={() => { state.page = state.page === 'artifacts' ? null : 'artifacts'; state.sideOpen = false; changed() }}><ArtifactIcon size={14} /></button>}
+        {(st.artifacts.length > 0 || appsShown().length > 0) && <a href={artifactsUrl()} draggable={false} className={`foot-link side-artifacts${st.page === 'artifacts' ? ' on' : ''}`} title={`Artifacts: ${artifactsShown().length}`} onClick={(e) => { if (newTab(e) || e.shiftKey) return; e.preventDefault(); state.page = state.page === 'artifacts' ? null : 'artifacts'; state.artifact = null; state.artifactV = undefined; state.sideOpen = false; changed() }}><ArtifactIcon size={14} /></a>}
       </div>
       </div>
       {newIn !== null && <NewSession cwd={newIn.cwd} machine={newIn.machine} group={newIn.group} onClose={() => setNewIn(null)} />}

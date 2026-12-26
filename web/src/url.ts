@@ -120,6 +120,8 @@ export function sessionUrl(id: string, meta?: SessionMeta): string {
   if (s?.kind === 'worker') q.set('ws', state.workspace === ALL ? ALL : wsOf(s))
   return `${location.pathname}?${q}`
 }
+// The Artifacts page in a new tab, in the workspace on view.
+export const artifactsUrl = () => `${location.pathname}?${new URLSearchParams({ page: 'artifacts', ws: state.workspace })}`
 export const newTab = (e: { metaKey: boolean; ctrlKey: boolean; button?: number }) => e.metaKey || e.ctrlKey || e.button === 1
 // Show a session here, or with newTab(e), in a new tab.
 export function openSession(id: string, e?: { metaKey: boolean; ctrlKey: boolean; button?: number }) {

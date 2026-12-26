@@ -525,7 +525,7 @@ function Critter({ id }: { id: string }) {
 }
 
 // A port that a task's command or title names, for a link to what it serves.
-function portOf(t: Task): number | null {
+export function portOf(t: Task): number | null {
   const m = /(?:--port[ =]|PORT=|localhost:|127\.0\.0\.1:|-p )(\d{2,5})\b/.exec(`${t.title} ${t.command}`)
   return m ? Number(m[1]) : null
 }

@@ -113,7 +113,7 @@ type State = {
   restarting: string | null         // the machine that restarts (Restart in the banner), until its hello comes
   loaded: boolean                    // the server's hello came: sessions and settings are real
   page: 'artifacts' | null           // a page in place of the selected session
-  artifact: string | null            // the artifact chosen on the Artifacts page
+  artifact: string | null            // the artifact chosen on the Artifacts page; none until you choose one
   artifactV?: number                 // and the version of it on view there (none: the latest)
   settingsPage: string | null        // Settings is open, on this page
   panels: Record<string, Panel>      // by session: the panel beside it (SidePanel.tsx)
@@ -201,7 +201,7 @@ export const state = {
   fileTick: {},
   restarting: null,
   page: null,
-  artifact: localStorage.getItem('codinger.artifact'),
+  artifact: null,
   settingsPage: null,
   panels,
   fileOpen: {},
@@ -596,7 +596,6 @@ function persistSoon() {
     localStorage.setItem('codinger.paneOrder', JSON.stringify(state.paneOrder))
     localStorage.setItem('codinger.paneSizesByWorkspace', JSON.stringify(state.paneSizes))
     localStorage.setItem('codinger.workspace', JSON.stringify(state.workspace))
-    if (state.artifact) localStorage.setItem('codinger.artifact', state.artifact)
     localStorage.setItem('codinger.panels', JSON.stringify(state.panels))
   }, 300)
 }

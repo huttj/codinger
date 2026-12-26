@@ -3,11 +3,13 @@
 // the folder of the session that made the artifact (madeIn; the artifact's own folder only when that is
 // not known), or picks an earlier one: a session that changed the artifact or that ran in its folder.
 // The panel shows the session's own Transcript and Composer (SessionView.tsx).
-// Beside an app (AppChat), it is always the session that opened the app.
+// Beside an app (AppChat) it starts on the session that opened the app; the others are those that opened
+// it before, ran it, or ran in its folder.
 
 import { useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
-import type { Part, SessionMeta } from '../../../shared/types.ts'
+import type { Part, SessionMeta, Task } from '../../../shared/types.ts'
+import { sameApp, type LocalApp } from '../../../shared/apps.ts'
 import { anchorOn, newThingWs, api, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, labelOf, loadEvents, machineOf, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
@@ -21,7 +23,8 @@ import { RichInput } from './Inputs.tsx'
 import { Transcript } from './Transcript.tsx'
 import { Picker } from './Artifacts.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
-import { chatLeft, folderOf, newChatKey, setChatLeft } from './ChatButton.tsx'
+import { portOf } from './Board.tsx'
+import { appChatName, chatLeft, folderOf, newChatKey, setChatLeft } from './ChatButton.tsx'
 import { appWindow, artifactWindow, newTab, sessionUrl } from '../url.ts'
 import { isReaction } from '../emoji.ts'
 import { dragToSide } from '../sideDrag.ts'
@@ -67,7 +70,50 @@ export function madeIn(a: Artifact, sessions: SessionMeta[]): string | undefined
 type Props = { a: Artifact; v?: number; sid: string; pick(id: string): void; commenting: boolean; setCommenting(on: boolean): void; commentButton?: boolean; versions?: React.ReactNode; onClose(): void }
 export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, commentButton = true, versions, onClose }: Props) {
   const st = useStore()
-  const related = relatedSessions(a, st.sessions)
+  const dir = folderOf(a), made = madeIn(a, st.sessions)
+  const ver = v != null && v !== a.latest ? `, version ${v}` : ''
+  // The folder of a new session: where the artifact was made (the folder is the artifact's place
+  // of work), else its own folder. There is no choice of folder.
+  const home = dir && (made || dir)
+  return <SubjectChat sid={sid} pick={pick} onClose={onClose} related={relatedSessions(a, st.sessions)}
+    subject={{
+      name: a.name, title: a.title, ws: a.workspaces?.[0], home, about: `About the artifact “${a.title}” (\`${dir}\`${ver})`,
+      place: home === made ? <>the folder where “{a.title}” was made</> : home === dir ? <>the folder of “{a.title}”</> : 'this folder',
+    }}
+    tools={<>
+      {commentButton && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
+      {versions}
+    </>} />
+}
+
+// The sessions that had something to do with an app, newest first: those that opened it, that ran it as a
+// task (its start command, or a task with the app's name or port), or that ran in its folder.
+export function appSessions(s0: SessionMeta, a: LocalApp, sessions: SessionMeta[], tasks: Task[]): { s: SessionMeta; why: string }[] {
+  const machine = machineOf(s0.id), dir = a.start?.cwd, name = a.name.toLowerCase()
+  const why = new Map<string, string>()
+  for (const s of sessions) {
+    if (s.id === s0.id || (machineOf(s.id) === machine && s.apps?.some((x) => (x.state === 'open' || x.state === 'closed') && sameApp(x, a, false)))) why.set(s.id, 'opened it')
+    else if (dir && machineOf(s.id) === machine && (s.cwd === dir || /^[\\/]/.test(s.cwd.slice(dir.length)) && s.cwd.startsWith(dir))) why.set(s.id, 'ran in its folder')
+  }
+  for (const t of tasks) if (!why.has(t.sid) && (t.title.toLowerCase().includes(name) || (machineOf(t.id) === machine && (t.cwd === dir || portOf(t) === a.port)))) why.set(t.sid, 'ran it')
+  return sessions.filter((s) => s.kind === 'worker' && why.has(s.id)).sort((x, y) => y.lastActivity - x.lastActivity).map((s) => ({ s, why: why.get(s.id)! }))
+}
+
+// The chat beside an app (the Artifacts page, and the tab with only the app). s: the session that opened it.
+export function AppChat({ s, a, sid, pick, onClose }: { s: SessionMeta; a: LocalApp; sid: string; pick(id: string): void; onClose(): void }) {
+  const st = useStore()
+  const how = a.start ? `, started with \`${a.start.command}\` in \`${a.start.cwd}\`` : ''
+  return <SubjectChat sid={sid} pick={pick} onClose={onClose} related={appSessions(s, a, st.sessions, st.tasks)}
+    subject={{ name: appChatName(s, a), title: a.name, ws: wsOf(s), home: s.cwd, about: `About the app “${a.name}” (port ${a.port}${how})`, place: <>the folder of the session that opened “{a.name}”</> }} />
+}
+
+// What a chat is about. name: as an artifact's, with its machine (it names the text that waits for a new
+// session). home: the folder of a new session, on that machine, and place says which one it is. about: how the
+// first message names it.
+type Subject = { name: string; title: string; ws?: string; home: string; place: React.ReactNode; about: string }
+function SubjectChat({ subject, related, sid, pick, tools, onClose }: { subject: Subject; related: { s: SessionMeta; why: string }[]; sid: string; pick(id: string): void; tools?: React.ReactNode; onClose(): void }) {
+  const st = useStore()
+  const { name, title, home } = subject, wait = newChatKey(name)
   // A session of another workspace names its workspace.
   const cur = currentWorkspace().id
   const elsewhere = (s: SessionMeta) => { const w = wsOf(s); return w === cur ? undefined : workspaces().find((x) => x.id === w) }
@@ -75,34 +121,28 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   useEffect(() => { if (m) void loadEvents(m.id) }, [m?.id])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const dir = folderOf(a)
-  const made = madeIn(a, st.sessions)
-  // The folder of a new session: where the artifact was made (the folder is the artifact's place
-  // of work), else its own folder. There is no choice of folder.
-  const home = made || dir
-  // The first message of a new session: the session starts when it goes, and the message names the artifact.
+  // The first message of a new session: the session starts when it goes, and the message names what it is about.
   // It is in the composer of newChatKey, so a page's prolifica.chat(text) can put text in it (ArtifactNotes.tsx).
   // The field is the session composer's RichInput, so a long paste becomes a pill and images and files go in the same way.
-  useKey(composerKey(newChatKey(a.name)))
-  const { text, images } = composerOf(newChatKey(a.name))
-  const setText = (t: string) => setComposer(newChatKey(a.name), { text: t })
+  useKey(composerKey(wait))
+  const { text, images } = composerOf(wait)
+  const setText = (t: string) => setComposer(wait, { text: t })
   // Comments on the page made before the session starts: they go with the first message.
-  const early = draftsOf(newChatKey(a.name)).filter((d): d is ArtDraft => d.kind === 'artifact' && hasContent(d))
+  const early = draftsOf(wait).filter((d): d is ArtDraft => d.kind === 'artifact' && hasContent(d))
   // Counted as the session composer's queue row counts them (SessionView.tsx: Composer).
   const reactions = early.filter((d) => isReaction(d.text) && !d.images.length).length
   const notes = early.length - reactions
   const start = async () => {
-    if ((!text.trim() && !images.length && !early.length) || busy || !dir || !home) return
+    if ((!text.trim() && !images.length && !early.length) || busy || !home) return
     setBusy(true); setErr(null)
     try {
-      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd: home, title: a.title, workspace: newThingWs(a.workspaces?.[0]) }, machineOf(a.name))
-      const id = globalId(machineOf(a.name), meta.id)
-      const ver = v != null && v !== a.latest ? `, version ${v}` : ''
+      const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd: home, title, workspace: newThingWs(subject.ws) }, machineOf(name))
+      const id = globalId(machineOf(name), meta.id)
       const notes: Part[] = early.map((d) => ({ kind: 'artifact', text: d.text, quote: d.quote, anchor: anchorOn(id, d.anchor), images: d.images }))
-      await api(`/api/sessions/${id}/send`, 'POST', { parts: [...notes, { kind: 'text', text: `About the artifact “${a.title}” (\`${dir}\`${ver})${text.trim() ? `:\n\n${text}` : '.'}`, images }] })
-      state.drafts[newChatKey(a.name)] = []
+      await api(`/api/sessions/${id}/send`, 'POST', { parts: [...notes, { kind: 'text', text: `${subject.about}${text.trim() ? `:\n\n${text}` : '.'}`, images }] })
+      state.drafts[wait] = []
       changed()
-      setComposer(newChatKey(a.name), { text: '', images: [] })
+      setComposer(wait, { text: '', images: [] })
       pick(id)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -118,18 +158,17 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
         <Picker label={m ? 'Session' : 'New session'} className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />
         {m && <SessionLink m={m} />}
         {m ? <ChatContext m={m} /> : <span className="chat-ctx-slot" />}
-        {commentButton && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
-        {versions}
+        {tools}
       </>}>
       {m
         ? <div className="artifact-chat-session session">
           <Transcript sid={m.id} />
-          <Composer m={m} />
+          {m.readOnly ? <p className="muted read-only-note">You can read this session. {labelOf(machineOf(m.id))} does not let you use it.</p> : <Composer m={m} />}
         </div>
         : <div className="artifact-chat-start">
         <div className="artifact-chat-new">
           {/* A send clears all of it: the session shows in its place. */}
-          {!busy && <p>A new session starts in {home === made ? <>the folder where “{a.title}” was made</> : home === dir ? <>the folder of “{a.title}”</> : 'this folder'}. It reads the CLAUDE.md files of that folder.</p>}
+          {!busy && <p>A new session starts in {subject.place}. It reads the CLAUDE.md files of that folder.</p>}
           {err && <p className="err small">{err}</p>}
           {related.length > 0 && !busy && <>
             <h3>Earlier sessions</h3>
@@ -152,32 +191,15 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
             </div>
           )}
           <div className="composer-row">
-            <RichInput value={text} onChange={setText} images={images} onImages={(imgs) => setComposer(newChatKey(a.name), { images: imgs })}
+            <RichInput value={text} onChange={setText} images={images} onImages={(imgs) => setComposer(wait, { images: imgs })}
               placeholder="Message a new session" autoFocus={!matchMedia('(pointer: coarse)').matches}
-              onSubmit={() => void start()} minRows={1} uploadDir={home} machine={machineOf(a.name)} />
-            <button className="primary send" disabled={busy || (!text.trim() && !images.length && !early.length) || !dir || !home} onClick={() => void start()} aria-label="Send">
+              onSubmit={() => void start()} minRows={1} uploadDir={home} machine={machineOf(name)} />
+            <button className="primary send" disabled={busy || (!text.trim() && !images.length && !early.length) || !home} onClick={() => void start()} aria-label="Send">
               {busy ? 'Starting…' : <><SendIcon className="send-icon" size={15} /><span className="not-narrow">Send</span></>}
             </button>
           </div>
         </div>
         </div>}
-    </ChatPanel>
-  )
-}
-
-// The chat beside an app (the Artifacts page, and the tab with only the app): the session that opened the app.
-export function AppChat({ m, onClose }: { m: SessionMeta; onClose(): void }) {
-  useEffect(() => { void loadEvents(m.id) }, [m.id])
-  return (
-    <ChatPanel onClose={onClose} head={<>
-      <span className="artifact-chat-name">{m.title}</span>
-      <SessionLink m={m} />
-      <ChatContext m={m} />
-    </>}>
-      <div className="artifact-chat-session session">
-        <Transcript sid={m.id} />
-        {m.readOnly ? <p className="muted read-only-note">You can read this session. {labelOf(machineOf(m.id))} does not let you use it.</p> : <Composer m={m} />}
-      </div>
     </ChatPanel>
   )
 }
