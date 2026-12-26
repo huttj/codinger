@@ -260,9 +260,10 @@ function DiffLines({ hunks, me, all, names, lang: l, wrap, notes, link }: { hunk
   // the id of the session whose git command wrote the lines (authorKey).
   const nameOf = (id: string) => id === me ? 'this session' : id === 'you' ? 'you' : names.get(id)?.title ?? 'another session'
   const label = (key: string | null | undefined) => key?.startsWith('git:') ? `From git: a checkout, merge or similar command of ${nameOf(key.slice(4))} wrote these lines`
+    : key?.startsWith('program:') ? `From a program: a command of ${nameOf(key.slice(8))} wrote these lines with a program (a generator, a copy or a download)`
     : key?.startsWith('?') ? `Not sure who changed these lines: maybe ${nameOf(key.slice(1))}`
     : key ? names.get(key)?.title ?? 'Another session' : 'Codinger does not know who changed these lines'
-  const tone = (key: string | null | undefined) => key?.startsWith('git:') ? ' who-git' : key?.startsWith('?') ? ' who-unsure' : key === me ? ' who-me' : key === 'you' ? ' who-you' : key ? ` who-${(names.get(key)?.n ?? 0) % 6}` : ''
+  const tone = (key: string | null | undefined) => key?.startsWith('git:') || key?.startsWith('program:') ? ' who-git' : key?.startsWith('?') ? ' who-unsure' : key === me ? ' who-me' : key === 'you' ? ' who-you' : key ? ` who-${(names.get(key)?.n ?? 0) % 6}` : ''
   for (const h of hunks) {
     rows.push({ cls: 'hunk', nums: ['', ''], html: escapeHtml(h.head) })
     let prev: string | null | undefined = undefined
@@ -278,7 +279,7 @@ function DiffLines({ hunks, me, all, names, lang: l, wrap, notes, link }: { hunk
       }
       folded = null
       const key = authorKey(r)
-      if (all && key !== prev) rows.push({ cls: `who${tone(key)}`, nums: ['', ''], html: escapeHtml(label(key)), session: r.who ? link(r.who) : r.git ? link(r.git) : r.maybe ? link(r.maybe) : undefined })
+      if (all && key !== prev) rows.push({ cls: `who${tone(key)}`, nums: ['', ''], html: escapeHtml(label(key)), session: r.who ? link(r.who) : r.git ? link(r.git) : r.program ? link(r.program) : r.maybe ? link(r.maybe) : undefined })
       prev = key
       const t = all ? tone(key) : ''
       if (r.kind === 'add') rows.push({ cls: `add${t}`, nums: ['', r.n], html: hl(r.text), ln: r.n, text: r.text })
