@@ -50,6 +50,9 @@ function App() {
   const [welcome, setWelcome] = useState(false)
   useEffect(() => { if (st.loaded && !st.settings.appearance) setWelcome(true) }, [st.loaded])
 
+  // The image that a click shows full size: in the page, and in the chat of a tab with only an app or an artifact.
+  const viewer = st.lightbox && <Lightbox items={st.lightbox.items} start={st.lightbox.start} onClose={() => { state.lightbox = null; changed() }} />
+
   // A tab with only an artifact and its chat.
   if (artifactWindow || appWindow) return (
     <div className="app artifact-window-app">
@@ -58,6 +61,7 @@ function App() {
         <EncryptionBanner />
         {appWindow ? <AppWindow id={appWindow} /> : <ArtifactWindow name={artifactWindow!.name} v={artifactWindow!.v} />}
       </main>
+      {viewer}
       <PairDialogs />
       <ConfirmDialog />
       <div className="toasts">
@@ -92,7 +96,7 @@ function App() {
       {welcome && <AppearanceDialog welcome onClose={() => setWelcome(false)} />}
       {linkedNew && st.loaded && <NewSession cwd={linkedNew.cwd} title={linkedNew.title} prompt={linkedNew.prompt} onClose={closeLinkedNew} />}
       <Palette />
-      {st.lightbox && <Lightbox items={st.lightbox.items} start={st.lightbox.start} onClose={() => { state.lightbox = null; changed() }} />}
+      {viewer}
       <PairDialogs />
       <ConfirmDialog />
       {/* Notices stack in the bottom left corner. */}
