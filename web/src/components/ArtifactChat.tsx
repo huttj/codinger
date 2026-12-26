@@ -3,11 +3,12 @@
 // the folder of the session that made the artifact (madeIn; the artifact's own folder only when that is
 // not known), or picks an earlier one: a session that changed the artifact or that ran in its folder.
 // The panel shows the session's own Transcript and Composer (SessionView.tsx).
+// Beside an app (AppChat), it is always the session that opened the app.
 
 import { useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { Part, SessionMeta } from '../../../shared/types.ts'
-import { anchorOn, newThingWs, api, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, loadEvents, machineOf, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
+import { anchorOn, newThingWs, api, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, labelOf, loadEvents, machineOf, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { fatigue, kTokens, timeAgo } from '../util.ts'
@@ -21,7 +22,7 @@ import { Transcript } from './Transcript.tsx'
 import { Picker } from './Artifacts.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { chatLeft, folderOf, newChatKey, setChatLeft } from './ChatButton.tsx'
-import { artifactWindow, newTab, sessionUrl } from '../url.ts'
+import { appWindow, artifactWindow, newTab, sessionUrl } from '../url.ts'
 import { isReaction } from '../emoji.ts'
 import { dragToSide } from '../sideDrag.ts'
 
@@ -72,22 +73,6 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
   const elsewhere = (s: SessionMeta) => { const w = wsOf(s); return w === cur ? undefined : workspaces().find((x) => x.id === w) }
   const m = sid ? st.sessions.find((s) => s.id === sid) : undefined
   useEffect(() => { if (m) void loadEvents(m.id) }, [m?.id])
-  const [w, setW] = useWidth('artifactChat', 380)
-  const left = chatLeft()
-  // A drag on the head moves the chat to the other side (sideDrag.ts).
-  const aside = useRef<HTMLElement>(null)
-  const grab = (e: React.PointerEvent<HTMLDivElement>) => {
-    const body = aside.current?.parentElement
-    dragToSide(e, { col: aside.current, other: body?.querySelector<HTMLElement>(':scope > .artifact-stage') ?? null, split: body?.querySelector<HTMLElement>(':scope > .splitter'), right: !left, swap: () => setChatLeft(!left) })
-  }
-  // The link (the session's critter, as on a session link in a message) shows the session in this
-  // tab: here without a load, in the tab with only the artifact as a new page. Cmd+click, Ctrl+click
-  // and a middle click open a new tab, as on any link.
-  const go = (e: React.MouseEvent) => {
-    if (!m || artifactWindow || newTab(e) || e.shiftKey || e.altKey) return
-    e.preventDefault()
-    select(m.id)
-  }
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const dir = folderOf(a)
@@ -128,18 +113,14 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
     { value: '', label: 'New session', icon: <PlusIcon size={13} />, sep: true },
     ...related.map(({ s, why }) => ({ value: s.id, label: s.title, sub: [why, timeAgo(s.lastActivity), s.archived && 'archived', elsewhere(s)?.name].filter(Boolean).join(' · ') })),
   ]
-  return <>
-    {/* A click on the splitter closes the chat, as on the sidebar's; the chat button shows it again. */}
-    <Splitter width={w} setWidth={setW} min={300} max={900} initial={380} reverse={!left} tip="Drag to resize · click to close" onClick={onClose} />
-    <aside ref={aside} className={`artifact-chat${left ? ' left' : ''}`} style={{ width: w }} data-pid="artifact-chat">
-      <div className="artifact-chat-head" onPointerDown={grab}>
+  return (
+    <ChatPanel onClose={onClose} head={<>
         <Picker label={m ? 'Session' : 'New session'} className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />
-        {m && <a className="icon-btn" href={sessionUrl(m.id, m)} data-pid="chat-open-session" data-tip="Show the session in this tab" aria-label="Show the session in this tab" onClick={go}><img className="chat-go-critter" src={critterUrl(m.look)} width={18} height={18} alt="" /></a>}
+        {m && <SessionLink m={m} />}
         {m ? <ChatContext m={m} /> : <span className="chat-ctx-slot" />}
         {commentButton && <button className={`icon-btn${commenting ? ' on' : ''}`} aria-pressed={commenting} data-tip={commenting ? 'Stop commenting (tap Option)' : 'Comment on what you click in the page (tap Option)'} aria-label="Comment on the page" onClick={() => setCommenting(!commenting)}><CommentIcon size={14} /></button>}
         {versions}
-        <button className="icon-btn" data-tip="Close the chat" aria-label="Close the chat" onClick={onClose}><XIcon size={13} /></button>
-      </div>
+      </>}>
       {m
         ? <div className="artifact-chat-session session">
           <Transcript sid={m.id} />
@@ -180,8 +161,60 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
           </div>
         </div>
         </div>}
+    </ChatPanel>
+  )
+}
+
+// The chat beside an app (the Artifacts page, and the tab with only the app): the session that opened the app.
+export function AppChat({ m, onClose }: { m: SessionMeta; onClose(): void }) {
+  useEffect(() => { void loadEvents(m.id) }, [m.id])
+  return (
+    <ChatPanel onClose={onClose} head={<>
+      <span className="artifact-chat-name">{m.title}</span>
+      <SessionLink m={m} />
+      <ChatContext m={m} />
+    </>}>
+      <div className="artifact-chat-session session">
+        <Transcript sid={m.id} />
+        {m.readOnly ? <p className="muted read-only-note">You can read this session. {labelOf(machineOf(m.id))} does not let you use it.</p> : <Composer m={m} />}
+      </div>
+    </ChatPanel>
+  )
+}
+
+// The panel of a chat, with its splitter. head: what its head shows before the Close button.
+function ChatPanel({ head, onClose, children }: { head: React.ReactNode; onClose(): void; children: React.ReactNode }) {
+  const [w, setW] = useWidth('artifactChat', 380)
+  const left = chatLeft()
+  // A drag on the head moves the chat to the other side (sideDrag.ts).
+  const aside = useRef<HTMLElement>(null)
+  const grab = (e: React.PointerEvent<HTMLDivElement>) => {
+    const body = aside.current?.parentElement
+    dragToSide(e, { col: aside.current, other: body?.querySelector<HTMLElement>(':scope > .artifact-stage') ?? null, split: body?.querySelector<HTMLElement>(':scope > .splitter'), right: !left, swap: () => setChatLeft(!left) })
+  }
+  return <>
+    {/* A click on the splitter closes the chat, as on the sidebar's; the chat button shows it again. */}
+    <Splitter width={w} setWidth={setW} min={300} max={900} initial={380} reverse={!left} tip="Drag to resize · click to close" onClick={onClose} />
+    <aside ref={aside} className={`artifact-chat${left ? ' left' : ''}`} style={{ width: w }} data-pid="artifact-chat">
+      <div className="artifact-chat-head" onPointerDown={grab}>
+        {head}
+        <button className="icon-btn" data-tip="Close the chat" aria-label="Close the chat" onClick={onClose}><XIcon size={13} /></button>
+      </div>
+      {children}
     </aside>
   </>
+}
+
+// The link (the session's critter, as on a session link in a message) shows the session in this
+// tab: here without a load, in the tab with only the artifact or the app as a new page. Cmd+click, Ctrl+click
+// and a middle click open a new tab, as on any link.
+function SessionLink({ m }: { m: SessionMeta }) {
+  const go = (e: React.MouseEvent) => {
+    if (artifactWindow || appWindow || newTab(e) || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    select(m.id)
+  }
+  return <a className="icon-btn" href={sessionUrl(m.id, m)} data-pid="chat-open-session" data-tip="Show the session in this tab" aria-label="Show the session in this tab" onClick={go}><img className="chat-go-critter" src={critterUrl(m.look)} width={18} height={18} alt="" /></a>
 }
 
 // How full the context of the chat's session is: a small bar in the middle of the head, with a

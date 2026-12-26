@@ -2276,6 +2276,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-chat-head .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 7px; margin: -2px; }
 .artifact-chat-head .picker-btn { padding-top: 2px; padding-bottom: 2px; }
 .artifact-chat-picker { flex: 0 1 auto; min-width: 0; }
+/* The session's name beside an app, where an artifact has the picker. */
+.artifact-chat-name { flex: 0 1 auto; min-width: 0; padding: 2px 4px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* .artifact-chat-head too: else the hover border of all buttons wins. */
 .artifact-chat-head .artifact-chat-picker .picker-btn { border-color: transparent; background: none; font-weight: 600; padding-left: 4px; }
 .artifact-chat-head .artifact-chat-picker .picker-btn:hover, .artifact-chat-head .artifact-chat-picker .picker-btn.on { background: rgba(127, 127, 127, .15); }

@@ -282,7 +282,7 @@ and the page reads its data with `prolifica.data('<slot>')`.
   comments on the text. The agent gets `[artifact <name>, element <where>]` and what the
   element says, then your note.
 - **Chat:** each artifact has a chat button; the first message starts a session in the
-  artifact's folder.
+  artifact's folder. An open app has the same button, for the session that opened the app.
 - **In a message:** `![caption](artifact:<name>@<n>)` on a line of its own shows a card for
   that version.
 - **Stars** mark the artifacts you want at hand, in the list and in the pane.

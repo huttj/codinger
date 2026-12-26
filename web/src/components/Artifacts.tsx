@@ -24,6 +24,7 @@ import { archiveMatch, type Archived, type MenuItem } from './Sidebar.tsx'
 import { ChatButton, chatLeft, chatOpen, folderOf, newChatKey, setChatOpen, useChatSession } from './ChatButton.tsx'
 // The chat shows a session (SessionView.tsx), which imports this file: a static import makes a cycle.
 const ArtifactChat = lazy(() => import('./ArtifactChat.tsx').then((m) => ({ default: m.ArtifactChat })))
+const AppChat = lazy(() => import('./ArtifactChat.tsx').then((m) => ({ default: m.AppChat })))
 
 const Svg = ({ size = 14, children }: { size?: number; children: React.ReactNode }) => (
   <svg className="icon" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{children}</svg>
@@ -132,9 +133,9 @@ function RunningApp({ s, a, at }: { s: SessionMeta; a: LocalApp; at: number }) {
 export const appUrl = (id: string) => `${location.pathname}?window=app&a=${encodeURIComponent(id)}`
 export function AppWindow({ id }: { id: string }) {
   useStore()
-  const a = appSession(id)?.apps?.find((x) => x.id === id)
+  const s = appSession(id), a = s?.apps?.find((x) => x.id === id)
   useEffect(() => { document.title = a?.name ?? 'App' }, [a?.name])
-  return <div className="artifact-window"><AppFrame id={id} /></div>
+  return <div className="artifact-window">{s ? <AppBody s={s} id={id} onOpen={(n, v) => location.assign(windowUrl(n, v))} /> : <AppFrame id={id} />}</div>
 }
 // The open apps that a session's preview pane lists: its own first, then those of the other sessions in
 // its workspace.
@@ -842,7 +843,7 @@ export function ArtifactsView() {
             {!app.s.readOnly && <CloseApp key={app.a.id} sid={app.s.id} id={app.a.id} />}
             <a className="icon-btn" aria-label="Open in a new tab" href={appUrl(app.a.id)} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>
           </div>
-          <div className="artifact-stage"><AppFrame key={app.a.id} id={app.a.id} /></div>
+          <AppBody s={app.s} id={app.a.id} onOpen={(n, ver) => { state.artifact = n; state.artifactV = ver; changed() }} />
         </div>
       )}
       {a && (
@@ -897,6 +898,26 @@ export function ArtifactWindow({ name, v: first }: { name: string; v?: number })
       {a && v != null && <VersionBar a={a} v={v} onLatest={() => setV(undefined)} />}
       <ChatBody a={a} name={a?.name ?? name} v={v} onV={setV} versions={a && <VersionPicker a={a} v={v} onPick={setV} />}
         onOpen={(n, ver) => location.assign(windowUrl(n, ver))} />
+    </div>
+  )
+}
+
+// An app and its chat (the Artifacts page, and the tab with only the app). The chat is the session that opened the app.
+// onOpen: shows an artifact (a click on it in the chat).
+function AppBody({ s, id, onOpen }: { s: SessionMeta; id: string; onOpen(name: string, v?: number): void }) {
+  const st = useStore()
+  const chat = chatOpen() && !st.share
+  // Set as it renders, so the chat's cards say so at once (as in ChatBody).
+  const openHere = (n: string, ver?: number) => onOpen(n, ver !== artifactNamed(n)?.latest ? ver : undefined)
+  if (chat) hosts.set(s.id, openHere)
+  useEffect(() => { if (!chat) return; hosts.set(s.id, openHere); return () => { hosts.delete(s.id) } })
+  return (
+    <div className={`artifact-body${chat && chatLeft() ? ' chat-left' : ''}`}>
+      <div className="artifact-stage">
+        <AppFrame key={id} id={id} />
+        {!chat && !st.share && <ChatButton what="app" onClick={() => setChatOpen(true)} />}
+      </div>
+      {chat && <Suspense fallback={null}><AppChat key={s.id} m={s} onClose={() => setChatOpen(false)} /></Suspense>}
     </div>
   )
 }

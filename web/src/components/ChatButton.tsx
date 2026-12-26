@@ -1,4 +1,4 @@
-// The button that opens the chat beside an artifact (ArtifactChat.tsx), and what the chat needs
+// The button that opens the chat beside an artifact or an app (ArtifactChat.tsx), and what the chat needs
 // before it loads. ArtifactChat.tsx loads on its first use (Artifacts.tsx).
 
 import { useEffect, useState } from 'react'
@@ -18,7 +18,7 @@ export const folderOf = (a: Artifact) => { const dir = state.machines[machineOf(
 
 // The session the chat of each artifact showed last (none: the start of a new one).
 export const chatKey = (name: string) => `codinger.artifactChat.${name}`
-// Whether the chat shows: one choice for every artifact, kept in this browser.
+// Whether the chat shows: one choice for every artifact and app, kept in this browser.
 export const chatOpen = () => localStorage.getItem('codinger.artifactChat') === 'on'
 export const setChatOpen = (on: boolean) => { localStorage.setItem('codinger.artifactChat', on ? 'on' : 'off'); changed() }
 // Where the comments on the page wait while the chat has no session yet: they go with the
@@ -48,15 +48,15 @@ const readPos = (): Pos | null => {
 
 // The button at the bottom right of the page that opens the chat. A drag moves it, and its tip
 // with it (tooltip.ts flips the tip above or below it to keep it in the window); a click opens the chat.
-export function ChatButton({ onClick, className = '' }: { onClick(): void; className?: string }) {
+export function ChatButton({ onClick, className = '', what = 'artifact' }: { onClick(): void; className?: string; what?: 'artifact' | 'app' }) {
   const [pos, setPos] = useState<Pos | null>(readPos)
   const [moving, setMoving] = useState(false)
   return (
     <button
       className={`artifact-chat-btn${moving ? ' moving' : ''} ${className}`}
       style={pos ? ({ '--chat-btn-right': `${pos.right}px`, '--chat-btn-bottom': `${pos.bottom}px` } as React.CSSProperties) : undefined}
-      data-tip="Chat about this artifact · drag to move"
-      aria-label="Chat about this artifact"
+      data-tip={`Chat about this ${what} · drag to move`}
+      aria-label={`Chat about this ${what}`}
       onPointerDown={(e) => {
         if (e.button !== 0) return
         const el = e.currentTarget, page = el.offsetParent as HTMLElement | null
