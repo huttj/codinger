@@ -6,13 +6,13 @@
 // The text is markdown, drawn live (mdlive.ts): the field rebuilds itself from
 // the text after each change, so it keeps its own undo history.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ImageRef } from '../../../shared/types.ts'
 import { htmlToMarkdown } from '../htmlmd.ts'
 import { activate, arrowKey, mentioned, deleteKey, enterKey, fenceKey, fromDom, gapKey, imageCaret, imgNode, nodeOffset, pasteText, pillText, rangeAt, rangeOffset, render, select, selectionOffsets, snapCaret, uploadNode, wrapKey } from '../mdlive.ts'
 import { imagesFrom, uploadImage } from '../util.ts'
 import { machineOf, media, uploadFile } from '../store.ts'
-import { MentionMenu, mentionMatches, mentionText } from './Mentions.tsx'
+import { ChatRemote, MentionMenu, mentionMatches, mentionText } from './Mentions.tsx'
 import type { SessionMeta } from '../../../shared/types.ts'
 import { fileToken } from '../../../shared/files.ts'
 import { isFilePaste, isLongPaste, pasteToken } from '../../../shared/pastes.ts'
@@ -247,7 +247,8 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
       return { start, q: m[1], at: r.height ? r : el!.getBoundingClientRect() }
     })
   }
-  const menList = men ? mentionMatches(men.q, machine) : []
+  const remote = useContext(ChatRemote)
+  const menList = men ? mentionMatches(men.q, machine, remote) : []
   const pickMention = (x: SessionMeta) => {
     const el = ed.current!, sel = selectionOffsets(el)
     if (!men || !sel) return

@@ -124,6 +124,7 @@ type State = {
   web: boolean                       // this page is web.codinger.app
   email: string | null               // signed in there as
   self: string                       // this machine's name on web.codinger.app, once connected
+  chatRemote: Record<string, boolean>  // by session: does the @ menu of the chat beside an app or an artifact list the other machines' sessions (ArtifactChat.tsx)
   remoteIn: Record<string, boolean>  // for each workspace, on a machine's own page: do the sidebar and the search show the other machines' sessions too (remoteOn)
   sideOpen: boolean                  // on a phone the sidebar covers the page: is it showing
   sideHiddenIn: Record<string, boolean>  // for each workspace, on a wide screen: you hid the sidebar (a click on its splitter, main.tsx; sideHidden)
@@ -210,6 +211,7 @@ export const state = {
   web: false,
   email: null,
   self: '',
+  chatRemote: saved('codinger.chatRemote', {}),
   remoteIn: saved('codinger.remoteByWorkspace', {}),
   collapsed: saved('codinger.collapsed', []),
   sideAll: saved('codinger.sideAll', false),
@@ -586,6 +588,7 @@ function persistSoon() {
     localStorage.setItem('codinger.showSteps', JSON.stringify(state.showSteps))
     localStorage.setItem('codinger.touchPick', JSON.stringify(state.touchPick))
     localStorage.setItem('codinger.preview', JSON.stringify(state.preview))
+    localStorage.setItem('codinger.chatRemote', JSON.stringify(state.chatRemote))
     localStorage.setItem('codinger.remoteByWorkspace', JSON.stringify(state.remoteIn))
     localStorage.setItem('codinger.collapsed', JSON.stringify(state.collapsed))
     localStorage.setItem('codinger.sideAll', JSON.stringify(state.sideAll))

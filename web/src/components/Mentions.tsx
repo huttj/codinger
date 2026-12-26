@@ -6,9 +6,9 @@
 // with the session's critter and name (mdlive.ts: mention). The sessions are those of the field's
 // machine, and, while the sidebar shows remote sessions (the Remote switch), those of your other
 // machines, with a cloud: their link has the id "<machine>~<id>", which an agent can send messages
-// to (server/remotemail.ts). Archived ones come last.
+// to (server/remotemail.ts). The chat beside an app or an artifact has its own switch (ChatRemote). Archived ones come last.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { SessionMeta } from '../../../shared/types.ts'
 import { currentMachine, idOn, LOCAL, labelOf, localId, machineOf, machineShown, state } from '../store.ts'
@@ -19,16 +19,21 @@ import { baseName } from './FileView.tsx'
 
 const MAX = 8
 
+// Whether the fields of a chat list the sessions of other machines: the cloud in the head of the chat beside an
+// app or an artifact (ArtifactChat.tsx). undefined: elsewhere, where the Remote switch of the sidebar decides.
+export const ChatRemote = createContext<boolean | undefined>(undefined)
+
 // What the menu puts in the text for a session, for a field on `machine`. Brackets in the name would end the link text.
 export const mentionText = (s: SessionMeta, machine = currentMachine()) => `[${s.title.replace(/\[/g, '(').replace(/\]/g, ')').trim() || localId(s.id)}](session:${idOn(machine, s.id)})`
 
 // The sessions for what follows the @: a name that starts with it, then a word in the name that
 // does, then a name or folder that has it, then an id that starts with it. The most recent first in each.
-export function mentionMatches(q: string, machine = currentMachine()): SessionMeta[] {
+export function mentionMatches(q: string, machine = currentMachine(), remote?: boolean): SessionMeta[] {
   // Sessions on the field's machine first, then the other machines' ones that take a message at
   // once, then those where it waits for the user's OK (this machine may only read there: readOnly).
   // A field of a session on another machine lists all machines, also while the workspace hides remote sessions.
-  const shown = (m: string) => m === machine || machine !== LOCAL || machineShown(m)
+  // remote: the choice of the chat (ChatRemote), which goes first.
+  const shown = (m: string) => m === machine || (remote ?? (machine !== LOCAL || machineShown(m)))
   const away = (s: SessionMeta) => machineOf(s.id) === machine ? 0 : s.readOnly ? 2 : 1
   const all = state.sessions.filter((s) => s.kind === 'worker' && shown(machineOf(s.id)) && (machineOf(s.id) === machine || !s.archived))
     .sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || away(a) - away(b) || b.lastActivity - a.lastActivity)

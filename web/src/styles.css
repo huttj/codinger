@@ -2290,6 +2290,10 @@ a.side-artifacts.on { color: var(--accent); }
 /* A larger box than the head's height and width give: the negative margins let the boxes overlap
    the head's padding and each other, so the head is no taller or wider. */
 .artifact-chat-head .icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 7px; margin: -2px; }
+/* As the sidebar's cloud (.side-remote): a grey outline when off, filled in the accent colour when on. */
+.artifact-chat-head .chat-remote { color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.artifact-chat-head .chat-remote:hover { color: var(--muted); }
+.artifact-chat-head .chat-remote.on { color: var(--accent); }
 .artifact-chat-head .picker-btn { padding-top: 2px; padding-bottom: 2px; }
 .artifact-chat-picker { flex: 0 1 auto; min-width: 0; }
 /* The session's name beside an app, where an artifact has the picker. */

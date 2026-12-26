@@ -10,16 +10,17 @@ import { useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { Part, SessionMeta, Task } from '../../../shared/types.ts'
 import { sameApp, type LocalApp } from '../../../shared/apps.ts'
-import { anchorOn, newThingWs, api, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, labelOf, loadEvents, machineOf, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
+import { anchorOn, newThingWs, api, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, hasRemotes, labelOf, loadEvents, LOCAL, machineOf, remoteOn, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { fatigue, kTokens, timeAgo } from '../util.ts'
 import { usd } from '../cache.ts'
 import { effectiveRate, useCosts } from './CostPanel.tsx'
-import { CommentIcon, PlusIcon, SendIcon, XIcon } from './Icons.tsx'
+import { CloudIcon, CommentIcon, PlusIcon, SendIcon, XIcon } from './Icons.tsx'
 import { critterUrl } from '../critterIcon.tsx'
 import { Composer } from './SessionView.tsx'
 import { RichInput } from './Inputs.tsx'
+import { ChatRemote } from './Mentions.tsx'
 import { Transcript } from './Transcript.tsx'
 import { Picker } from './Artifacts.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
@@ -149,15 +150,22 @@ function SubjectChat({ subject, related, sid, pick, tools, onClose }: { subject:
       state.error = null
     } finally { setBusy(false) }
   }
+  // The cloud in the head: does the @ menu of this chat list the sessions of the other machines. On at the start when
+  // the chat's session is on another machine, else as the sidebar's Remote switch. Each session keeps its own choice.
+  const remoteKey = m ? m.id : wait
+  const remote = st.chatRemote[remoteKey] ?? (machineOf(m ? m.id : name) !== LOCAL || remoteOn())
   const choices = [
     { value: '', label: 'New session', icon: <PlusIcon size={13} />, sep: true },
     ...related.map(({ s, why }) => ({ value: s.id, label: s.title, sub: [why, timeAgo(s.lastActivity), s.archived && 'archived', elsewhere(s)?.name].filter(Boolean).join(' · ') })),
   ]
   return (
+    <ChatRemote.Provider value={hasRemotes() ? remote : undefined}>
     <ChatPanel onClose={onClose} head={<>
         <Picker label={m ? 'Session' : 'New session'} className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />
         {m && <SessionLink m={m} />}
         {m ? <ChatContext m={m} /> : <span className="chat-ctx-slot" />}
+        {hasRemotes() && <button className={`icon-btn chat-remote${remote ? ' on' : ''}`} data-pid="chat-remote-toggle" aria-pressed={remote} aria-label="List the sessions of other machines in the @ menu"
+          data-tip={`Sessions of other machines in the @ menu: ${remote ? 'shown' : 'hidden'}`} onClick={() => { state.chatRemote = { ...state.chatRemote, [remoteKey]: !remote }; changed() }}><CloudIcon size={15} filled={remote} /></button>}
         {tools}
       </>}>
       {m
@@ -201,6 +209,7 @@ function SubjectChat({ subject, related, sid, pick, tools, onClose }: { subject:
         </div>
         </div>}
     </ChatPanel>
+    </ChatRemote.Provider>
   )
 }
 
