@@ -2,9 +2,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { appRequest, dropAsks, framedBy, openApps, programFits, startApps } from '../server/apps.ts'
+import { answerApp, appRequest, appTool, dropAsks, framedBy, openApps, programFits, startApps } from '../server/apps.ts'
 import type { SessionMeta } from '../shared/types.ts'
-import { appOfHost, type LocalApp } from '../shared/apps.ts'
+import { appOfHost, canReopen, type LocalApp } from '../shared/apps.ts'
 
 test('only Codinger\'s page may frame an app, and its other rules stay', () => {
   const us = ['https://web.x.app'], rule = 'frame-ancestors https://web.x.app'
@@ -50,4 +50,26 @@ test('an archive keeps the open apps, and drops what waits for an answer', async
     assert.equal(await open.text(), 'the app')
     for (const id of ['bbbbbbbbbbbb', 'cccccccccccc']) assert.equal((await fetch(at + id)).status, 404)
   } finally { for (const x of [door, app]) { x.closeAllConnections(); x.close() } }
+})
+
+test('an app is its folder and start command: a new run on another port takes the place of the old one', async () => {
+  const servers = await Promise.all([0, 1, 2].map(async () => { const s = http.createServer((_q, r) => r.end('ok')); await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok)); return s }))
+  const [p1, p2, p3] = servers.map((s) => (s.address() as { port: number }).port)
+  const m = { id: 's', cwd: '/', title: 's' } as unknown as SessionMeta, m2 = { id: 't', cwd: '/', title: 't' } as unknown as SessionMeta
+  startApps({ metas: () => [m, m2], meta: (id) => id === 's' ? m : m2, ownPorts: () => [], frames: () => [], changed() {}, push: async () => null, note() {}, show() {} })
+  const ask = async (s: SessionMeta, o: object) => { await appTool(s.id).run({ name: 'x', reason: 'x', ...o } as never); const a = s.apps!.at(-1)!; answerApp(s, a.id, true, {}); return a }
+  try {
+    await assert.rejects(async () => appTool('s').run({ name: 'x', reason: 'x', port: p1 } as never), /Give start/)
+    const a = await ask(m, { port: p1, start: { command: 'run a' }, encrypted_only: true })
+    const other = await ask(m, { port: p2, start: { command: 'run b' } })
+    const again = await ask(m2, { port: p3, start: { command: 'run a' } })
+    assert.deepEqual([a.state, other.state, again.state], ['closed', 'open', 'open'])
+    assert.equal(again.encryptedOnly, true)
+    // Another app on the port of an open one: both keep an entry.
+    const c = await ask(m, { port: p2, start: { command: 'run c' } })
+    assert.deepEqual([other.state, canReopen(m.apps, other), c.state], ['closed', true, 'open'])
+    // Another start command for the same app: the old entry goes.
+    const d = await ask(m, { port: p2, start: { command: 'run c --fast' }, replaces: c.id })
+    assert.deepEqual([c.state, canReopen(m.apps, c), d.state], ['closed', false, 'open'])
+  } finally { for (const s of servers) { s.closeAllConnections(); s.close() } }
 })

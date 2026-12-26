@@ -2170,6 +2170,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 /* top: centers the drawing on the capitals. */
 .artifacts-section-icon { display: inline-flex; position: relative; top: -0.04em; }
 .artifacts-section-n { font-weight: 400; color: var(--muted); }
+/* As high as with its buttons, so a stop does not move the page. */
+.artifact-detail-head:has(> .app-session) { box-sizing: border-box; min-height: 49px; }
 .app-session { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-row { display: flex; align-items: stretch; margin: 0 -12px -4px; }
 .artifact-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: none; background: none; padding: 5px 12px; border-radius: 0; }
@@ -2405,6 +2407,8 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   .artifact-detail-head { flex: none; flex-wrap: wrap; align-items: center; gap: 0 4px; min-height: 48px; padding: 4px 8px 4px 42px; }
   .artifact-back, .artifact-more { display: inline-flex; padding: 6px; }
   .artifact-detail-head > .artifact-comment { margin: -2px; }
+  /* The room is for the app's name; its chat has the link to the session. */
+  .app-session { display: none; }
   .artifact-detail-head > .grow { min-height: 40px; display: flex; flex-direction: column; justify-content: center; }
   .artifact-detail-head h2 { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .artifact-detail-head .artifact-info-btn, .artifact-info { display: none; }
@@ -2727,5 +2731,7 @@ a.blocker-age { color: var(--muted); text-decoration: none; }
 .artifact-version .primary { padding: 2px 10px; }
 .app-stopped { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 24px; text-align: center; }
 .app-stopped pre { margin: 0; max-width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 4px; background: rgba(127, 127, 127, .1); font: calc(12px * var(--fs, 1)) var(--mono); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A closed app in the list. */
+.app-off .artifact-title { color: var(--muted); }
 .app-stopped-cmd { font-size: calc(11.5px * var(--fs, 1)); overflow-wrap: anywhere; }
 .app-only { display: flex; flex-direction: row; align-items: baseline; gap: 8px; margin: 4px 0; }

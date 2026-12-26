@@ -216,7 +216,7 @@ export function EncryptionAsk({ sid, a }: { sid: string; a: E2eAsk }) {
 // A local app that this session asks to open (open_app, server/apps.ts): what it is, your Open or Do not
 // open, and then its state, with Show and Close.
 export function AppAsk({ sid, a }: { sid: string; a: LocalApp }) {
-  const { machines } = useStore()
+  const { machines, sessions } = useStore()
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [only, setOnly] = useState(!!a.encryptedOnly)
@@ -235,7 +235,8 @@ export function AppAsk({ sid, a }: { sid: string; a: LocalApp }) {
       {!done && <>
         <div className="app-program muted">Program: {a.program ? <code>{a.program}</code> : 'this machine does not say'}</div>
         {a.start && <div className="app-program muted">Start command: <code>{a.start.command}</code> in <code>{shortPath(a.start.cwd, machine)}</code></div>}
-        <div className="muted">After Open, your browsers and machines that see this session can use this port. Nothing else on the machine opens.{a.start ? ' Those that can write to this session can also start the app with this command when it does not run, with no agent turn.' : ''}</div>
+        {a.replaces && <div className="muted">It takes the place of “{sessions.find((s) => s.id === sid)?.apps?.find((x) => x.id === a.replaces)?.name ?? 'an older app'}”.</div>}
+        <div className="muted">After Open, your browsers and machines that see this session can use this port. Nothing else on the machine opens.{a.start ? ' Those that can write to this session can also stop the app, and start it with this command, with no agent turn.' : ''}</div>
         <label className="toggle app-only"><input type="checkbox" checked={only} disabled={!e} onChange={(x) => setOnly(x.target.checked)} /> Encrypted only: through the hub, only paired browsers and machines can open it{e?.level === 'off' ? ' (encryption is off now)' : ''}</label>
         <div className="perm-actions">
           <button className="primary" disabled={busy} onClick={() => void answer(true)}>Open</button>

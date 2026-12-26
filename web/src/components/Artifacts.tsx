@@ -6,7 +6,7 @@
 import { LockedNote } from './Encryption.tsx'
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
-import type { AppStatus, LocalApp } from '../../../shared/apps.ts'
+import { canReopen, sameApp, type AppStatus, type LocalApp } from '../../../shared/apps.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { LOCAL, newThingWs, wsShown, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, globalId, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
@@ -79,16 +79,34 @@ export function AppFrame({ id, at = 0 }: { id: string; at?: number }) {
   const say = (t: string) => <div className="artifact-missing muted">{t}</div>
   if (!s || !a) return say('There is no such app now.')
   const m = machineOf(s.id)
+  if (canReopen(s.apps, a)) return <ClosedApp key={id} s={s} a={a} />
   if (a.state !== 'open') return say(a.why ? `${a.name} is closed: ${a.why}.` : `${a.name} is not open.`)
   if ((a.encryptedOnly || s.encryptedOnly) && m && lockOf(m)?.lock !== 'locked') return <LockedNote what="app" title={a.name} machine={m} />
   return <RunningApp key={id} s={s} a={a} at={at} />
 }
 
+// A closed app: what the block of its session said when it asked (HoldCard.tsx: AppAsk), and your Open.
+function ClosedApp({ s, a }: { s: SessionMeta; a: LocalApp }) {
+  const [busy, setBusy] = useState(false)
+  const open = async () => { setBusy(true); try { await api(`/api/sessions/${s.id}/app/${a.id}`, 'POST', { reopen: true }) } catch { /* shown */ } finally { setBusy(false) } }
+  return (
+    <div className="app-stopped" data-pid="app-closed">
+      <b>{a.name} is closed{a.why ? `: ${a.why}` : ''}.</b>
+      <span className="muted">{a.reason}</span>
+      <span className="muted">Port {a.port} · {a.write ? 'can also change data' : 'read only (GET)'}{a.encryptedOnly ? ' · encrypted only' : ''}</span>
+      {a.program && <span className="app-stopped-cmd muted">Program: <code>{a.program}</code></span>}
+      {a.start && <span className="app-stopped-cmd muted">Start command: <code>{a.start.command}</code> in <code>{a.start.cwd}</code></span>}
+      {!s.readOnly && <button className="primary" disabled={busy} onClick={() => void open()}>{busy ? 'Opening…' : 'Open'}</button>}
+    </div>
+  )
+}
+
 // If the app runs: asked when it shows, and again while the page is on view (each second during a start).
 // null: not known yet, and also when the machine does not answer: then the frame says what is wrong.
-function useAppStatus(sid: string, id: string) {
+// run: changes when the app stops or starts; then it asks at once.
+function useAppStatus(sid: string, id: string, run: string) {
   const [status, setStatus] = useState<AppStatus | null>(null)
-  const fast = !!status && !status.running && !!status.task && !status.task.ended
+  const fast = !!status && !status.running && !!status.task && !status.task.ended && !status.task.stopped
   useEffect(() => {
     let gone = false, timer = 0, first = true
     const ask = async () => {
@@ -98,7 +116,7 @@ function useAppStatus(sid: string, id: string) {
     }
     timer = window.setTimeout(ask, fast ? 1000 : 0)
     return () => { gone = true; clearTimeout(timer) }
-  }, [sid, id, fast])
+  }, [sid, id, fast, run])
   return [status, setStatus] as const
 }
 
@@ -106,20 +124,22 @@ function useAppStatus(sid: string, id: string) {
 // page, with the start in a line above it.
 function RunningApp({ s, a, at }: { s: SessionMeta; a: LocalApp; at: number }) {
   const st = useStore()
-  const [status, setStatus] = useAppStatus(s.id, a.id)
+  const [status, setStatus] = useAppStatus(s.id, a.id, `${a.task} ${a.off}`)
   const [busy, setBusy] = useState(false)
   const [shown, setShown] = useState(false)
-  useEffect(() => { if (status?.running) setShown(true) }, [status?.running])
+  // You stopped it: its page goes, and a start loads it again.
+  const off = a.off === 'stop'
+  useEffect(() => { if (off) setShown(false); else if (status?.running) setShown(true) }, [status?.running, off])
   const src = appSrc(a.id)
   if (!src) return <div className="artifact-missing muted">{st.web && !location.hostname.startsWith('web.') ? 'Local apps show only at the address of the hub that starts with “web.”. Open this page there.' : 'Loading…'}</div>
   if (!status) return <div className="artifact-missing muted">Loading…</div>
   const start = async () => { setBusy(true); try { setStatus(await api<AppStatus>(`/api/sessions/${s.id}/app/${a.id}`, 'POST', { start: true })) } catch { /* shown */ } finally { setBusy(false) } }
-  const t = status.task, starts = !!t && !t.ended
+  const t = status.task, starts = !!t && !t.ended && !t.stopped
   const button = a.start && !s.readOnly && !starts && <button className="primary" disabled={busy} onClick={() => void start()}>Start</button>
   const say = starts ? `${a.name} starts…` : `${a.name} does not run.`
   const frame = <iframe key={`${src}${at}`} className="artifact-frame" aria-label={a.name} sandbox={SANDBOX} src={src} />
-  if (status.running) return frame
-  if (shown) return <><div className="artifact-version">{say}{button}</div>{frame}</>
+  if (status.running && !off) return frame
+  if (shown && !off) return <><div className="artifact-version">{say}{button}</div>{frame}</>
   return (
     <div className="app-stopped" data-pid="app-stopped">
       <b>{say}</b>
@@ -145,9 +165,29 @@ function appsFor(sid: string): { s: SessionMeta; a: LocalApp }[] {
   return openIn([me, ...state.sessions.filter((s) => s !== me && wsOf(s) === wsOf(me))])
 }
 const openIn = (list: SessionMeta[]) => list.flatMap((s) => (s.apps ?? []).filter((a) => a.state === 'open').map((a) => ({ s, a })))
-// Those of the workspace on view, for the Artifacts page. An app stays open when its session is archived.
-export const appsShown = () => openIn(state.sessions.filter((s) => wsShown(wsOf(s)) && machineShown(machineOf(s.id))))
-const appLine = (s: SessionMeta, a: LocalApp) => [labelOf(machineOf(s.id)), `port ${a.port}`, a.encryptedOnly && 'encrypted only', a.state !== 'open' && 'closed']
+// Those of the workspace on view, for the Artifacts page, then the closed ones that you can open again: one
+// entry for each app (sameApp), its newest. An app stays open when its session is archived.
+export const appsShown = () => {
+  const list = state.sessions.filter((s) => wsShown(wsOf(s)) && machineShown(machineOf(s.id)))
+  const out = openIn(list)
+  const closed = list.flatMap((s) => (s.apps ?? []).filter((a) => canReopen(s.apps, a)).map((a) => ({ s, a }))).sort((x, y) => y.a.ts - x.a.ts)
+  for (const x of closed) if (!out.some((o) => isSame(o, x))) out.push(x)
+  return out
+}
+type AppEntry = { s: SessionMeta; a: LocalApp }
+const isSame = (x: AppEntry, y: AppEntry) => machineOf(x.s.id) === machineOf(y.s.id) && sameApp(x.a, y.a, x.s === y.s)
+// The entry on view. After a newer request took its place, that one.
+function appOnView(apps: AppEntry[], view: string | null | undefined): AppEntry | undefined {
+  if (!view?.startsWith('app:')) return
+  const id = view.slice(4), s = appSession(id), a = s?.apps?.find((x) => x.id === id)
+  return apps.find((x) => x.a.id === id) ?? (s && a && apps.find((x) => isSame(x, { s, a })))
+}
+// If the apps in the list run: asked when the page shows them (the answer sets "off").
+function useAppsOff(apps: AppEntry[]) {
+  const ids = apps.filter((x) => x.a.state === 'open').map((x) => x.a.id).join()
+  useEffect(() => { for (const x of apps) if (x.a.state === 'open') void readApp(x.s.id, x.a.id) }, [ids])
+}
+const appLine = (s: SessionMeta, a: LocalApp) => [labelOf(machineOf(s.id)), `port ${a.port}`, a.encryptedOnly && 'encrypted only', a.state !== 'open' ? 'closed' : a.off && 'stopped']
 export const showApp = (sid: string, id: string) => { showIn(sid, { app: id }); setPanelKeep(sid, 'preview'); changed() }
 
 // No title attribute: the browser shows it as a tooltip over the whole page.
@@ -689,11 +729,20 @@ export function openArtifact(name: string) {
   changed()
 }
 
-// Close an open app, with a second click: only its session can ask to open it again.
-function CloseApp({ sid, id }: { sid: string; id: string }) {
+// Stop and restart the program of an open app. The app stays in the list; when it does not run, its page
+// has Start (RunningApp). With no start command,
+// Stop takes a second click: only the session can start the app again.
+function AppControls({ s, a }: { s: SessionMeta; a: LocalApp }) {
   const [sure, setSure] = useState(false)
+  const [busy, setBusy] = useState('')
   useEffect(() => { if (!sure) return; const t = setTimeout(() => setSure(false), 4000); return () => clearTimeout(t) }, [sure])
-  return <button className={sure ? 'danger' : ''} data-pid="app-close" onClick={() => { if (sure) void api(`/api/sessions/${sid}/app/${id}`, 'POST', { open: false }); else setSure(true) }}>{sure ? 'Close it?' : 'Close app'}</button>
+  if (a.state !== 'open') return null
+  const send = async (what: 'stop' | 'restart') => { setSure(false); setBusy(what); try { await api(`/api/sessions/${s.id}/app/${a.id}`, 'POST', { [what]: true }) } catch { /* shown */ } finally { setBusy('') } }
+  if (a.off && !busy) return null
+  return <>
+    {a.start && <button data-pid="app-restart" disabled={!!busy} onClick={() => void send('restart')}>{busy === 'restart' ? 'Restarting…' : 'Restart'}</button>}
+    <button className={sure ? 'danger' : ''} data-pid="app-stop" disabled={!!busy} onClick={() => { if (a.start || sure) void send('stop'); else setSure(true) }}>{busy === 'stop' ? 'Stopping…' : sure ? 'Stop it? It has no start command' : 'Stop'}</button>
+  </>
 }
 
 // A section of the list on the Artifacts page: a click on its head closes it, and this browser keeps that.
@@ -736,7 +785,8 @@ export function ArtifactsView() {
   // An archived artifact still shows when you open it (a link, a card); with none picked, the list's first.
   const picks = artifactNamed(st.artifact)
   // The open apps have a section of their own above the artifacts. One on view is "app:<id>" in state.artifact.
-  const apps = appsShown(), app = apps.find((x) => `app:${x.a.id}` === st.artifact)
+  const apps = appsShown(), app = appOnView(apps, st.artifact)
+  useAppsOff(apps)
   const appRows = starOnly || st.showArchived ? [] : apps
   const [appsOpen, toggleApps] = useSection('apps'), [artsOpen, toggleArts] = useSection('artifacts')
   // With no apps there are no section heads, so the artifacts always show.
@@ -791,7 +841,7 @@ export function ArtifactsView() {
         {appRows.length > 0 && <>
           <SectionHead label="Apps" icon={<AppIcon size={13} />} n={appRows.length} open={appsOpen} toggle={toggleApps} />
           {appsOpen && appRows.map(({ s, a: x }) => (
-            <div key={x.id} className={`artifact-row${x === app?.a ? ' active' : ''}`} data-pid="app-row">
+            <div key={x.id} className={`artifact-row${x === app?.a ? ' active' : ''}${x.state === 'open' && !x.off ? '' : ' app-off'}`} data-pid="app-row">
               <button className="artifact-row-main" onClick={() => choose(`app:${x.id}`)}>
                 <span className="artifact-title">{x.name}<FarMark id={s.id} /></span>
                 <span className="muted small artifact-row-sub">{[...appLine(s, x).slice(st.web ? 0 : 1), s.title].filter(Boolean).join(' · ')}</span>
@@ -840,7 +890,7 @@ export function ArtifactsView() {
             <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
             <div className="grow"><h2>{app.a.name}</h2></div>
             <button className="link app-session" onClick={() => select(app.s.id)}>{app.s.title}</button>
-            {!app.s.readOnly && <CloseApp key={app.a.id} sid={app.s.id} id={app.a.id} />}
+            {!app.s.readOnly && <AppControls key={app.a.id} s={app.s} a={app.a} />}
             <a className="icon-btn" aria-label="Open in a new tab" href={appUrl(app.a.id)} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>
           </div>
           <AppBody s={app.s} id={app.a.id} onOpen={(n, ver) => { state.artifact = n; state.artifactV = ver; changed() }} />
