@@ -411,6 +411,7 @@ export type SlashCommand = { name: string; description: string; argumentHint: st
 export type HistoryItem = {
   id: string; cwd: string; title: string; firstPrompt: string; lastPrompt: string
   mtime: number; size: number; continuedIn: string | null; codingerId: string | null
+  script?: boolean   // a program ran it (server/history.ts)
 }
 export type RecentDir = { path: string; ts: number; source: 'codinger' | 'claude' | 'both' }
 // roots: the drives, on Windows.

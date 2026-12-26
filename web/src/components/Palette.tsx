@@ -11,6 +11,8 @@
 // With Full search on (off at first; kept for next time), a query of three or more letters also
 // searches the text of the transcripts (server/search.ts): a session found only there shows what it
 // said, and its preview opens at that message.
+// With Terminal on (off at first), Claude Code's conversations that are not in Codinger show with the
+// sessions: yours from a terminal, and those that a program ran (claude -p, the Agent SDK).
 // On a wide screen, with Preview on (off at first), a preview of the result marked shows at the right (PalPreview), with the places
 // that match the query marked. Cmd+Enter or Shift+Enter (Ctrl+Enter off a Mac), a Cmd+click or a
 // middle click opens a session or an artifact in a new tab, and the palette stays open for more.
@@ -29,7 +31,7 @@ import { onCircle } from '../../../shared/circle.ts'
 import { plainFor } from '../../../shared/plainmd.ts'
 import { Mascot } from './Mascot.tsx'
 import { ArtifactFrame, ArtifactIcon, openArtifact, windowUrl } from './Artifacts.tsx'
-import { FolderIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
+import { ArchiveBoxIcon, BestIcon, FolderIcon, PreviewIcon, PromptIcon, RecentIcon, SearchIcon, TextSearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
 import { StateMark, TasksDialog } from './TasksDialog.tsx'
 import { NewSession } from './NewSession.tsx'
 import { WsIcon } from './WorkspaceIcons.tsx'
@@ -122,6 +124,7 @@ const SORT_KEY = 'codinger.paletteSort'
 const ARCHIVED_KEY = 'codinger.paletteHideArchived'
 // Whether a query also searches the text of the transcripts. Kept for next time.
 const CONTENTS_KEY = 'codinger.paletteContents'
+const TERMINAL_KEY = 'codinger.paletteTerminal'
 // Whether the preview of the result marked shows (on a wide screen). Off at first; kept for next time.
 const PREVIEW_KEY = 'codinger.palettePreview'
 
@@ -187,6 +190,8 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
   const hideBy = (on: boolean) => { setHideArchived(on); localStorage.setItem(ARCHIVED_KEY, on ? '1' : '0') }
   const [contents, setContents] = useState(() => localStorage.getItem(CONTENTS_KEY) === '1')
   const contentsBy = (on: boolean) => { setContents(on); localStorage.setItem(CONTENTS_KEY, on ? '1' : '0') }
+  const [terminals, setTerminals] = useState(() => localStorage.getItem(TERMINAL_KEY) === '1')
+  const terminalsBy = (on: boolean) => { setTerminals(on); localStorage.setItem(TERMINAL_KEY, on ? '1' : '0') }
   const [preview, setPreview] = useState(() => localStorage.getItem(PREVIEW_KEY) === '1')
   const previewBy = (on: boolean) => { setPreview(on); localStorage.setItem(PREVIEW_KEY, on ? '1' : '0') }
   const [tab, setTab] = useState<Tab>('all')
@@ -219,8 +224,8 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
     return () => { gone = true; clearTimeout(t) }
   }, [query, contents])
 
-  // Claude Code's conversations on the current machine that are not in Codinger (run in a
-  // terminal): with the sessions, tagged "Terminal".
+  // Claude Code's conversations on the current machine that are not in Codinger: with the sessions,
+  // tagged "Terminal" or "Program", when Terminal is on.
   const [history, setHistory] = useState<{ items: HistoryItem[]; machine: string } | null>(null)
   useEffect(() => {
     const machine = currentMachine()
@@ -272,7 +277,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       ['Sessions', titles(f.sids)],
     ])
     const files = !sel ? [] : query ? found ?? [] : recentFiles(st.events[sel.id] ?? [])
-    const terminal = ranked(history && machineShown(history.machine) ? history.items : [], query, best, (h) => [['', h.title], ['', h.cwd], ['First prompt', h.firstPrompt], ['Last prompt', h.lastPrompt]])
+    const terminal = ranked(terminals && history && machineShown(history.machine) ? history.items : [], query, best, (h) => [['', h.title], ['', h.cwd], ['First prompt', h.firstPrompt], ['Last prompt', h.lastPrompt]])
     // Codinger's sessions and the terminal ones together, the most recent first (best matches: Codinger's first).
     const when = (r: Row) => r.kind === 'sessions' ? r.s.lastActivity : r.kind === 'history' ? r.h.mtime : 0
     const both = [
@@ -289,7 +294,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       files: files.map((p): Row => ({ kind: 'files', key: p, path: p })),
       folders: folders.sort((a, b) => away(a.x.machine) - away(b.x.machine)).map(({ x: f, why }): Row => ({ kind: 'folders', key: `${f.machine}\n${f.cwd}`, f, why })),
     }
-  }, [allSessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, history, st.remoteIn, st.workspace, tx])
+  }, [allSessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, terminals, history, st.remoteIn, st.workspace, tx])
   // The rows of a tab, in the order the keys move through them.
   const rowsOf = (t: Tab): Row[] => t === 'all' ? TABS.slice(1).flatMap((x) => rows[x.id as Exclude<Tab, 'all'>].slice(0, ALL_MAX)) : rows[t]
   const list = rowsOf(tab)
@@ -561,11 +566,13 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
           <input autoFocus value={q} placeholder="Search everything" data-pid="palette-search"
             onChange={(e) => { setQ(e.target.value); setInList(false) }} onKeyDown={onKey} spellCheck={false} autoComplete="off" />
           {/* Only a query has an order to change: with none, every tab shows the most recent first. */}
-          {query && <button className="pal-sort" data-pid="palette-sort" onClick={() => sortBy(!best)}>{best ? 'Best match' : 'Most recent'}</button>}
+          {query && <button className="pal-sort" data-pid="palette-sort" aria-label={best ? 'Best match' : 'Most recent'} onClick={() => sortBy(!best)}>
+            {best ? <BestIcon size={13} /> : <RecentIcon size={13} />}<span className="pal-label">{best ? 'Best match' : 'Most recent'}</span></button>}
+          <PalToggle on={contents} set={contentsBy} pid="palette-contents" icon={<TextSearchIcon size={13} />} label="Full search" />
+          {wide && <PalToggle on={preview} set={previewBy} pid="palette-preview-toggle" icon={<PreviewIcon size={13} />} label="Preview" />}
+          <PalToggle on={terminals} set={terminalsBy} pid="palette-terminal" icon={<PromptIcon size={13} />} label="Terminal" />
+          <PalToggle on={!hideArchived} set={(on) => hideBy(!on)} pid="palette-archived" icon={<ArchiveBoxIcon size={13} />} label="Archived" />
           {hasRemotes() && <RemoteToggle labeled />}
-          {wide && <button className={`pal-sort pal-toggle${preview ? ' on' : ''}`} data-pid="palette-preview-toggle" aria-pressed={preview} onClick={() => previewBy(!preview)}>Preview</button>}
-          <button className={`pal-sort pal-toggle${contents ? ' on' : ''}`} data-pid="palette-contents" aria-pressed={contents} onClick={() => contentsBy(!contents)}>Full search</button>
-          <button className={`pal-sort pal-toggle${hideArchived ? ' on' : ''}`} data-pid="palette-hide-archived" aria-pressed={hideArchived} onClick={() => hideBy(!hideArchived)}>Hide archived</button>
           {/* On a phone the palette fills the screen, with no Esc key and nothing outside it to tap. */}
           <button className="icon-btn pal-close" aria-label="Close" onClick={onClose}><XIcon size={16} /></button>
         </div>
@@ -594,6 +601,11 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       </div>
     </div>
   )
+}
+
+// A button of the head. Where the palette is narrow, only its icon shows (.pal-label).
+function PalToggle({ on, set, pid, icon, label }: { on: boolean; set(on: boolean): void; pid: string; icon: React.ReactNode; label: string }) {
+  return <button className={`pal-sort pal-toggle${on ? ' on' : ''}`} data-pid={pid} aria-pressed={on} aria-label={label} onClick={() => set(!on)}>{icon}<span className="pal-label">{label}</span></button>
 }
 
 // A session's time, and under it the name of its workspace if that is not the one on view.
@@ -631,7 +643,7 @@ const PalRow = memo(function PalRow({ r, i, on, marked, query, home: homeDir, se
       <button {...props}>
         <span className="pal-icon"><TerminalIcon size={15} /></span>
         <span className="pal-main"><span className="pal-title">{r.h.title}</span>{sub(r, ltr(home(r.h.cwd)))}</span>
-        <span className="pal-meta"><span className="pal-tag">Terminal</span>{timeAgo(r.h.mtime)}</span>
+        <span className="pal-meta"><span className="pal-tag">{r.h.script ? 'Program' : 'Terminal'}</span>{timeAgo(r.h.mtime)}</span>
       </button>
     )
     case 'artifacts': return (
@@ -708,7 +720,7 @@ function HistoryPreview({ h, q }: { h: HistoryItem; q: string }) {
   return (
     <div className="pv">
       <div className="pv-head"><span className="pal-icon"><TerminalIcon size={18} /></span><div className="pv-names">
-        <div className="pv-title">{h.title}</div><div className="pv-sub">{ltr(h.cwd)}</div><div className="pv-sub">A conversation from a terminal · {timeAgo(h.mtime)}</div>
+        <div className="pv-title">{h.title}</div><div className="pv-sub">{ltr(h.cwd)}</div><div className="pv-sub">{h.script ? 'A conversation that a program ran' : 'A conversation from a terminal'} · {timeAgo(h.mtime)}</div>
       </div></div>
       <div className="pv-body" ref={body} key={`${h.id}\n${q}`}>
         <div className="pv-msg"><div className="pv-who">First prompt</div><div className="user-turn pv-plain">{h.firstPrompt}</div></div>

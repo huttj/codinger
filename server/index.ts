@@ -1747,10 +1747,13 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     const byClaude = new Map(metas().map((m) => [m.claudeSessionId, m.id]))
     const sidOf = (h: { id: string; title: string }) => byClaude.get(h.id) ?? /^codinger-([0-9a-f]{8})$/.exec(h.title)?.[1] ?? ''
     const q = (url.searchParams.get('q') ?? '').toLowerCase()
+    // The newest 300 that a person had in a terminal, and the newest 300 that a program ran (script), but not
+    // Codinger's own runs.
+    let own = 0, runs = 0
     const items = listHistory()
-      .filter((h) => !h.script && !h.continuedIn && !h.cwd.startsWith(DATA) && !seals(who, sidOf(h)))
+      .filter((h) => !(h.script && sidOf(h)) && !h.continuedIn && !h.cwd.startsWith(DATA) && !seals(who, sidOf(h)))
       .filter((h) => !q || `${h.title} ${h.cwd} ${h.firstPrompt} ${h.lastPrompt}`.toLowerCase().includes(q))
-      .slice(0, 300)
+      .filter((h) => (h.script ? ++runs : ++own) <= 300)
       // Codinger names each Claude Code run it starts after its session (claudeName). A session
       // can have older conversations, and a deleted session leaves its conversations: they all
       // come from Codinger, not from a terminal.

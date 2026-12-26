@@ -378,9 +378,9 @@ export function RemoteToggle({ labeled = false }: { labeled?: boolean }) {
   useStore()
   const on = remoteOn()
   return (
-    <button className={`${labeled ? 'pal-sort pal-toggle pal-remote' : 'icon-btn side-remote'}${on ? ' on' : ''}`} data-pid="remote-toggle" aria-pressed={on} aria-label="Show remote sessions"
+    <button className={`${labeled ? 'pal-sort pal-toggle' : 'icon-btn side-remote'}${on ? ' on' : ''}`} data-pid="remote-toggle" aria-pressed={on} aria-label="Show remote sessions"
       data-tip={labeled ? undefined : on ? 'Remote sessions: shown' : 'Remote sessions: hidden'} onClick={() => setRemoteOn(!on)}>
-      <CloudIcon size={labeled ? 13 : 16} filled={on} />{labeled && 'Remote'}
+      <CloudIcon size={labeled ? 13 : 16} filled={on} />{labeled && <span className="pal-label">Remote</span>}
     </button>
   )
 }
