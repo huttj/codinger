@@ -52,7 +52,7 @@ export type Machine = {
   sessions: SessionMeta[]  // ids made global (globalId)
   settings: Settings
   usage: Usage
-  tasks: Task[]
+  tasks: Task[]            // ids made global too (ownTask)
   artifacts: Artifact[]    // names made global, as session ids are (globalId)
   artifactsPort: number    // where the server that runs its artifacts listens, there
   artifactsDir: string     // the folder of its artifacts, there
@@ -105,7 +105,7 @@ type State = {
   touchPick: boolean          // on a touch screen with the keyboard up, a held finger picks message text (Transcript.tsx)
   money: 'usd' | 'eff' | 'tokens' | 'pct' | 'week'   // how costs show: dollars at API prices, at your effective rate, tokens, or a share of the 5-hour or weekly limit (web/src/cache.ts)
   runs: Record<string, Run>
-  tasks: Task[]   // long-running commands agents started (server/tasks.ts)
+  tasks: Task[]   // long-running commands agents started (server/tasks.ts), of all the machines
   fileTick: Record<string, number>   // bumped when a tracked file gets a new version
   stale: boolean                     // the server's code on disk is newer than the server
   staleAt?: number
@@ -285,7 +285,7 @@ const fallback = () => latestIn(currentWorkspace().id) || (state.sessions.filter
 // The latest active session in a workspace.
 export const latestIn = (ws: string) => state.sessions.filter((s) => s.kind === 'worker' && !s.archived && wsOf(s) === ws).sort((a, b) => b.lastActivity - a.lastActivity)[0]?.id ?? ''
 
-// The machine of the selected session; what Settings, usage and tasks show.
+// The machine of the selected session; what Settings and usage show.
 export function currentMachine(): string {
   const m = machineOf(state.selected)
   return state.machines[m] ? m : machineList()[0]?.name ?? LOCAL
@@ -327,6 +327,14 @@ function artifactsNow() {
   if (from.length !== allArtifacts.from.length || from.some((l, i) => l !== allArtifacts.from[i])) allArtifacts = { from, list: from.length === 1 ? from[0] : from.flat().sort((a, b) => b.mtime - a.mtime) }
   return allArtifacts.list
 }
+let allTasks: { from: Task[][]; list: Task[] } = { from: [], list: [] }
+function tasksNow() {
+  const from = machineList().map((m) => m.tasks)
+  if (from.length !== allTasks.from.length || from.some((l, i) => l !== allTasks.from[i])) allTasks = { from, list: from.length === 1 ? from[0] : from.flat() }
+  return allTasks.list
+}
+// A task as its machine sent it, with its id and its session's as this page names them.
+const ownTask = (machine: string, t: Task): Task => machine ? { ...t, id: globalId(machine, t.id), sid: idFrom(machine, t.sid) } : t
 // An artifact as its machine sent it, with its name and its sessions as this page names them.
 function ownArtifact(machine: string, a: Artifact): Artifact {
   const touch = (t: ArtifactTouch) => ({ ...t, sid: idFrom(machine, t.sid) })
@@ -353,7 +361,7 @@ Object.defineProperties(state, {
   loaded: { get: () => cur().loaded },
   settings: { get: () => cur().settings, set: (v: Settings) => { cur().settings = v } },
   usage: { get: () => cur().usage },
-  tasks: { get: () => cur().tasks },
+  tasks: { get: tasksNow },
   platform: { get: () => cur().platform },
   home: { get: () => cur().home },
   auth: { get: () => cur().auth },
@@ -618,8 +626,8 @@ export async function api<T = any>(path: string, method = 'POST', body?: unknown
     else if (machine == null && !state.web) machine = LOCAL
     else if (machine == null && import.meta.env.DEV) console.warn(`${method} ${path}: a session id with no machine`)
   }
-  // An artifact's name says its machine in the same way (ownArtifact).
-  const art = /^\/api\/artifacts\/([^/?]+)/.exec(path)?.[1]
+  // An artifact's name and a task's id say their machine in the same way (ownArtifact, ownTask).
+  const art = /^\/api\/(?:artifacts|tasks)\/([^/?]+)/.exec(path)?.[1]
   if (art) {
     if (art.includes(SEP)) { machine = machineOf(art); path = path.replace(art, localId(art)) }
     else if (!state.web) machine = LOCAL
@@ -829,8 +837,8 @@ function onServer(m: ServerMsg, machine: string) {
       queueMicrotask(syncWorkspaces)
       break
     case 'usage': M.usage = m.usage; noFiveHour(); break
-    case 'tasks': M.tasks = m.tasks; break
-    case 'tasksPatch': M.tasks = patched(M.tasks, m, (t) => t.id); break
+    case 'tasks': M.tasks = m.tasks.map((t) => ownTask(machine, t)); break
+    case 'tasksPatch': M.tasks = patched(M.tasks, { ...m, changed: m.changed.map((t) => ownTask(machine, t)), removed: m.removed.map(g), ...(m.order ? { order: m.order.map(g) } : {}) }, (t) => t.id); break
     case 'artifacts': Object.assign(M, { artifacts: m.artifacts.map((a) => ownArtifact(machine, a)), artifactsPort: m.port, artifactsDir: m.dir ?? '', prolifica: m.prolifica }); break
     case 'board': state.boards = { ...state.boards, [g(m.sessionId)]: m.board }; break
     case 'artifactsPatch': {
@@ -1342,6 +1350,11 @@ export const artifactIn = (a: { workspaces?: string[] }, ws = currentWorkspace()
 // more there are on the machines that it hides (remoteOn).
 export const artifactsShown = () => state.artifacts.filter((a) => artifactIn(a) && machineShown(machineOf(a.name)))
 export const artifactsHidden = () => state.artifacts.filter((a) => artifactIn(a) && !a.archived && !machineShown(machineOf(a.name))).length
+// The tasks of the workspace on view, of those machines. A task whose session is gone is in main.
+export function tasksShown(): Task[] {
+  const ws = new Map(state.sessions.map((s) => [s.id, wsOf(s)])), on = currentWorkspace().id
+  return state.tasks.filter((t) => (ws.get(t.sid) ?? MAIN) === on && machineShown(machineOf(t.id)))
+}
 // A comment's place, with the artifact's name as the session that gets it knows it.
 export const anchorOn = (sid: string, a: ArtifactAnchor): ArtifactAnchor => ({ ...a, artifact: idOn(machineOf(sid), a.artifact) })
 

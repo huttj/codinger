@@ -1880,7 +1880,10 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .side-tasks { position: relative; top: 1px; }
 .side-foot > button.link:first-child .icon { position: relative; top: -1px; }
 .tasks-modal { width: min(1040px, 96vw); height: min(720px, 84vh); }
-.tasks-head { display: flex; justify-content: space-between; align-items: center; }
+.tasks-head { display: flex; align-items: center; gap: 14px; }
+.tasks-head h2 { margin: 0; }
+.tasks-head .grow { flex: 1; }
+.tasks-filter { min-width: 0; max-width: 320px; }
 .tasks-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px 1fr; gap: 14px; }
 .tasks-list { overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 12px; border-right: 1px solid var(--line); }
 .tasks-group { display: flex; flex-direction: column; gap: 2px; }

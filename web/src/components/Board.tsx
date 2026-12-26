@@ -9,7 +9,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, boardDraft, changed, composerOf, media, draftsOf, dropBoardDraft, hasContent, loadBoard, localId, removeDraft, requestSend, select, setBoardDraft, setPanel, tickStep, useStore, type BoardDraft, type LineDraft } from '../store.ts'
+import { api, boardDraft, changed, composerOf, media, draftsOf, dropBoardDraft, hasContent, loadBoard, localId, machineOf, removeDraft, requestSend, select, setBoardDraft, setPanel, tickStep, useStore, type BoardDraft, type LineDraft } from '../store.ts'
 import { BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, type BoardItem, type BoardSection, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
 import { renderInline, renderText, timeAgo } from '../util.ts'
 import { addLine } from '../review.ts'
@@ -568,7 +568,8 @@ function Live({ sid }: { sid: string }) {
       {open && (
         <div className="board-card">
           {running.map((t) => {
-            const port = portOf(t)
+            // Another machine's port is not at this browser's localhost.
+            const port = machineOf(t.id) ? null : portOf(t)
             return (
               <div key={t.id} className="bl-row">
                 <div className="bl-label">{t.sid !== sid ? <span dangerouslySetInnerHTML={{ __html: session(t.sid) }} /> : 'This session'}</div>

@@ -581,7 +581,7 @@ function CodingerText({ text }: { text: string }) {
 
 // Why Codinger sent a message of its own: what the agent asked for when it started the task.
 function viaCodinger(e: Extract<Event, { t: 'user' }>, tasks: Task[]): string {
-  const ids = taskIdsOf(e)
+  const ids = new Set([...taskIdsOf(e)].map(here))
   const t = tasks.find((x) => ids.has(x.id))
   return t?.notify === 'interrupt' ? 'The agent asked to be interrupted with a message when this task ended.'
     : t?.notify === 'next' ? 'Codinger told the agent with a message when this task ended.'
@@ -593,7 +593,7 @@ function TaskEnd({ id, text }: { id: string; text: string }) {
   const { tasks } = useStore()
   const [open, setOpen] = useState(false)
   const [log, setLog] = useState(false)
-  const t = tasks.find((x) => x.id === id)
+  const t = tasks.find((x) => x.id === here(id))
   return (
     <div className="tool codinger-line">
       <button className="tool-line" onClick={() => setOpen(!open)}>
@@ -621,7 +621,7 @@ function TaskStart({ b, result }: { b: Extract<Block, { type: 'tool_use' }>; res
   const [open, setOpen] = useState(false)
   const [log, setLog] = useState(false)
   const id = result?.text.match(/^Started task `([^`]+)`/)?.[1]
-  const t = id ? tasks.find((x) => x.id === id) : undefined
+  const t = id ? tasks.find((x) => x.id === here(id)) : undefined
   const notify = b.input?.notify ?? 'next'
   return (
     <div className={`tool codinger-line${result?.isError || (result && !id) ? ' err' : ''}${result ? '' : ' running'}`}>

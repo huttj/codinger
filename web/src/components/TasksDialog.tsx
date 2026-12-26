@@ -1,4 +1,5 @@
-// Long-running commands agents started with start_task (server/tasks.ts), running
+// Long-running commands agents started with start_task (server/tasks.ts), of the workspace on view
+// and the machines that the sidebar shows, or of one session (the filter at the top). Running
 // ones first, then those that ended: each with its agent's critter and session,
 // how long it ran, and its log, which follows the end while the task runs. Search
 // shows the log's matching lines. Stop (two clicks) ends a running task. Ended
@@ -7,10 +8,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
 import type { Task } from '../../../shared/types.ts'
-import { api, select, useStore, here } from '../store.ts'
+import { api, labelOf, localId, machineOf, machineList, select, tasksShown, useStore } from '../store.ts'
 import { fatigue } from '../util.ts'
 import { Mascot } from './Mascot.tsx'
 import { FarMark } from './FarMark.tsx'
+import { Select } from './Select.tsx'
 import { CheckIcon, DashIcon, SearchIcon, TrashIcon, XIcon } from './Icons.tsx'
 import { minutes, useNow } from '../cache.ts'
 import { highlight } from '../highlight.ts'
@@ -46,15 +48,26 @@ export function TasksDialog({ onClose, first }: { onClose(): void; first?: strin
   useEscape(onClose)
   const st = useStore()
   useNow(1000)
-  const tasks = [...st.tasks].sort((a, b) => Number(!!a.ended) - Number(!!b.ended) || (b.ended ?? b.started) - (a.ended ?? a.started))
+  // The task it opened on is in the list too when it is of another workspace (a pick in the palette).
+  const shown = tasksShown(), extra = first && !shown.some((x) => x.id === first) ? st.tasks.filter((x) => x.id === first) : []
+  const all = [...shown, ...extra].sort((a, b) => Number(!!a.ended) - Number(!!b.ended) || (b.ended ?? b.started) - (a.ended ?? a.started))
+  // The sessions that have tasks, in the order of the list. A session whose last task goes leaves the filter.
+  const byId = new Map(st.sessions.map((s) => [s.id, s]))
+  const sids = [...new Set(all.map((x) => x.sid))]
+  const [only, setOnly] = useState('')
+  const sid = sids.includes(only) ? only : ''
+  const tasks = sid ? all.filter((x) => x.sid === sid) : all
   const running = tasks.filter((x) => !x.ended), ended = tasks.filter((x) => x.ended)
   const [pick, setPick] = useState(first ?? tasks[0]?.id ?? null)
   const t = tasks.find((x) => x.id === pick) ?? tasks[0]
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal tasks-modal">
-        <div className="tasks-head"><h2>Tasks</h2><button className="icon-btn" title="Close" onClick={onClose}><XIcon size={14} /></button></div>
-        {!tasks.length ? <p className="muted">No tasks yet. An agent starts one for a dev server, a watcher or a long build.</p> : (
+        <div className="tasks-head"><h2>Tasks</h2>
+          {sids.length > 1 && <Select className="tasks-filter" pid="tasks-filter" label="Session" value={sid} onChange={setOnly}
+            options={[{ value: '', label: 'All sessions' }, ...sids.map((id) => ({ value: id, label: byId.get(id)?.title ?? `Closed session ${localId(id)}` }))]} />}
+          <span className="grow" /><button className="icon-btn" title="Close" onClick={onClose}><XIcon size={14} /></button></div>
+        {!tasks.length ? <p className="muted">No tasks in this workspace yet. An agent starts one for a dev server, a watcher or a long build.</p> : (
           <div className="tasks-body">
             <div className="tasks-list">
               {/* Running is always there, so the list does not shift as tasks start and end. */}
@@ -63,12 +76,12 @@ export function TasksDialog({ onClose, first }: { onClose(): void; first?: strin
                   <div className="tasks-group-head">{name}</div>
                   {!list.length && <div className="tasks-none">No running tasks</div>}
                   {list.map((x) => {
-                    const s = st.sessions.find((m) => m.id === here(x.sid))
+                    const s = byId.get(x.sid)
                     return (
                       <button key={x.id} className={`task-row${x.id === t?.id ? ' on' : ''}`} onClick={() => setPick(x.id)}>
                         {s ? <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={22} child={!!s.parentId} starred={s.starred} /> : <span className="task-nobody" />}
                         <span className="task-main">
-                          <span className="task-name"><span className="task-title">{x.title}</span><FarMark id={here(x.sid)} /></span>
+                          <span className="task-name"><span className="task-title">{x.title}</span><FarMark id={x.id} /></span>
                           <span className="task-sub">{s?.title ?? 'Closed session'} · {minutes((x.ended ?? Date.now()) - x.started)}</span>
                         </span>
                         <StateMark t={x} />
@@ -95,7 +108,7 @@ function TaskView({ t, onClose }: { t: Task; onClose(): void }) {
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<{ n: number; line: string }[] | null>(null)
   const [confirm, setConfirm] = useState(false)
-  const s = st.sessions.find((m) => m.id === here(t.sid))
+  const s = st.sessions.find((m) => m.id === t.sid)
   const shown = useMemo(() => log.split('\n').map(lastDraw).join('\n'), [log])
 
   // The log's end at first, then what is added, every second while it runs (and once more after).
@@ -135,8 +148,10 @@ function TaskView({ t, onClose }: { t: Task; onClose(): void }) {
       <div className="task-info">
         <div className="task-top">
           <span className="task-meta muted">
-            <StateMark t={t} /> {stateLabel(t)} · {s ? <button className="link" onClick={() => { select(s.id); onClose() }}>{s.title}</button> : 'closed session'} · <span title="Task id, in its log file name and in ps as codinger-task">task <span className="mono">{t.id}</span></span>
+            <StateMark t={t} /> {stateLabel(t)} · {s ? <button className="link" onClick={() => { select(s.id); onClose() }}>{s.title}</button> : 'closed session'} · <span title="Task id, in its log file name and in ps as codinger-task">task <span className="mono">{localId(t.id)}</span></span>
             {!t.ended && <> · pid {t.pid}</>}
+            {/* With one machine there is nothing to tell apart. */}
+            {machineList().length > 1 && <> · on {machineOf(t.id) ? labelOf(machineOf(t.id)) : 'this machine'}</>}
           </span>
           {!t.ended ? (
             <button className={confirm ? 'danger' : ''} onClick={() => { if (!confirm) { setConfirm(true); setTimeout(() => setConfirm(false), 4000); return } void api(`/api/tasks/${t.id}/stop`, 'POST') }}>

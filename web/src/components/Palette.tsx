@@ -20,7 +20,7 @@ import { useEscape } from '../escape.ts'
 import type { Event, HistoryItem, SessionMeta, Task } from '../../../shared/types.ts'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import { machineList } from '../store.ts'
-import { api, fromArtifacts, changed, currentMachine, currentWorkspace, globalId, hasRemotes, workspaces, wsOf, here, labelOf, LOCAL, localId, machineOf, machineShown, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
+import { api, fromArtifacts, changed, currentMachine, currentWorkspace, globalId, hasRemotes, workspaces, wsOf, labelOf, LOCAL, localId, machineOf, machineShown, media, select, showArchive, state, urlOf, useStore } from '../store.ts'
 import { newTab, sessionUrl } from '../url.ts'
 import { SessionPreview, centerIn, markHits } from './SessionPreview.tsx'
 import { RemoteToggle } from './Sidebar.tsx'
@@ -257,8 +257,8 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       ]
     })
     // A running task is active now, so it counts as the most recent.
-    const tasks = ranked([...st.tasks].sort((a, b) => Number(!!a.ended) - Number(!!b.ended) || (b.ended ?? b.started) - (a.ended ?? a.started)), query, best, (t) => [
-      ['', t.title], ['', t.command], ['Folder', t.cwd], ['Session', byId.get(here(t.sid))?.title],
+    const tasks = ranked(st.tasks.filter((t) => machineShown(machineOf(t.id))).sort((a, b) => Number(!!a.ended) - Number(!!b.ended) || (b.ended ?? b.started) - (a.ended ?? a.started)), query, best, (t) => [
+      ['', t.title], ['', t.command], ['Folder', t.cwd], ['Session', byId.get(t.sid)?.title], ['Machine', machineOf(t.id) ? labelOf(machineOf(t.id)) : undefined],
     ])
     const byDir = new Map<string, Folder & { sids: string[] }>()
     for (const s of workers) {
@@ -645,7 +645,7 @@ const PalRow = memo(function PalRow({ r, i, on, marked, query, home: homeDir, se
       <button {...props}>
         <span className="pal-icon"><TerminalIcon size={15} /></span>
         <span className="pal-main"><span className="pal-title">{r.t.title}</span>{r.why ? sub(r) : <span className="pal-sub mono">{r.t.command}</span>}</span>
-        <span className="pal-meta"><StateMark t={r.t} /></span>
+        <span className="pal-meta">{machineOf(r.t.id) && <span className="pal-tag">{labelOf(machineOf(r.t.id))}</span>}<StateMark t={r.t} /></span>
       </button>
     )
     case 'files': return (
