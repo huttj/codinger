@@ -82,7 +82,14 @@ export class Slides {
   private target: string | null = null
   private keep = false
   private stop: (() => void) | null = null
-  constructor(private layer: () => HTMLElement | null, private scroller: () => HTMLElement | null | undefined, private after: () => void) {}
+  private layer: () => HTMLElement | null
+  private scroller: () => HTMLElement | null | undefined
+  private after: () => void
+  constructor(layer: () => HTMLElement | null, scroller: () => HTMLElement | null | undefined, after: () => void) {
+    this.layer = layer
+    this.scroller = scroller
+    this.after = after
+  }
 
   prepare(target: string, keep = false) {
     this.stop?.()
