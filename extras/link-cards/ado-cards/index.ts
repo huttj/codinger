@@ -218,6 +218,10 @@ async function adoWorkItemMore(m: RegExpExecArray, _url: string): Promise<Previe
 
 const VOTES: Record<string, string> = { '10': 'approved', '5': 'approved with suggestions', '-5': 'waiting for author', '-10': 'rejected' }
 
+// The policy type "Require a merge strategy". Azure rejects it until someone chooses the merge type,
+// when they complete the PR or set auto-complete. Its own page does not show that as a failure.
+const MERGE_STRATEGY = 'fa4e907d-c16b-4a4c-9dfa-4916e5d171ab'
+
 async function adoPullRequest(m: RegExpExecArray, _url: string): Promise<LinkPreview | null> {
   const base = adoBase(m), id = m[5]
   const pr = await ado(base, `git/pullrequests/${id}?api-version=7.1`)
@@ -239,7 +243,8 @@ async function adoPullRequest(m: RegExpExecArray, _url: string): Promise<LinkPre
   const ev = project ? await ado(base, `policy/evaluations?artifactId=${encodeURIComponent(`vstfs:///CodeReview/CodeReviewId/${project}/${id}`)}&api-version=7.1-preview.1`) : null
   // A closed PR waits for nothing: a check that still waits there does not show.
   const waits = (e: any) => e.status === 'running' || e.status === 'queued'
-  const checks: any[] = (ev?.value ?? []).filter((e: any) => e.status && e.status !== 'notApplicable' && (pr.status === 'active' || !waits(e)))
+  const noStrategyYet = (e: any) => e.configuration?.type?.id === MERGE_STRATEGY && e.status === 'rejected' && !pr.completionOptions?.mergeStrategy
+  const checks: any[] = (ev?.value ?? []).filter((e: any) => e.status && e.status !== 'notApplicable' && !noStrategyYet(e) && (pr.status === 'active' || !waits(e)))
   if (checks.length) {
     const name = (e: any) => e.configuration?.settings?.displayName ?? e.configuration?.type?.displayName ?? 'Check'
     const failed = checks.filter((e) => e.status === 'rejected' || e.status === 'broken')
