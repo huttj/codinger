@@ -11,7 +11,7 @@ import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { LOCAL, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, globalId, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
-import { AppIcon, ArtifactIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
+import { AppIcon, ArtifactIcon, CloudIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { usePageRun } from './PageRun.ts'
@@ -687,6 +687,14 @@ export function openArtifact(name: string) {
   changed()
 }
 
+// In that list, a cloud after what is on another machine (id: an artifact's name or a session's id). On
+// the web no machine is this page's own, so there the line below names it.
+function FarMark({ id }: { id: string }) {
+  const m = machineOf(id)
+  if (!m || state.web) return null
+  return <span className="artifact-far" aria-label={`On ${labelOf(m)}`} data-tip={`On ${labelOf(m)}`} data-tip-at="right"><CloudIcon size={13} /></span>
+}
+
 // A section of the list on the Artifacts page: a click on its head closes it, and this browser keeps that.
 // A closed one shows how many it has.
 const closedKey = (id: string) => `codinger.artifactsClosed.${id}`
@@ -694,8 +702,8 @@ function useSection(id: string) {
   const [open, setOpen] = useState(() => localStorage.getItem(closedKey(id)) !== '1')
   return [open, () => { setOpen(!open); if (open) localStorage.setItem(closedKey(id), '1'); else localStorage.removeItem(closedKey(id)) }] as const
 }
-function SectionHead({ label, n, open, toggle }: { label: string; n: number; open: boolean; toggle(): void }) {
-  return <h2 className="artifacts-section"><button className={open ? 'open' : ''} aria-expanded={open} data-pid="artifacts-section" onClick={toggle}><ChevronIcon size={11} />{label}{!open && <span className="artifacts-section-n">{n}</span>}</button></h2>
+function SectionHead({ label, icon, n, open, toggle }: { label: string; icon: React.ReactNode; n: number; open: boolean; toggle(): void }) {
+  return <h2 className="artifacts-section"><button className={open ? 'open' : ''} aria-expanded={open} data-pid="artifacts-section" onClick={toggle}><ChevronIcon size={11} /><span className="artifacts-section-icon">{icon}</span>{label}{!open && <span className="artifacts-section-n">{n}</span>}</button></h2>
 }
 
 // Every artifact: what it is, whether it is published, and a chat with the sessions that made it.
@@ -706,8 +714,8 @@ export function ArtifactsView() {
   const setV = (n?: number) => { state.artifactV = n; changed() }
   // Only the artifacts of the workspace on view.
   const inWs = artifactsShown(), more = artifactsHidden()
-  // Each row names its machine when there are artifacts of two or more (this page's own needs no name).
-  const many = new Set(inWs.map((x) => machineOf(x.name))).size > 1
+  // On the web each row names its machine, when there are artifacts of two or more (else FarMark).
+  const many = st.web && new Set(inWs.map((x) => machineOf(x.name))).size > 1
   // In archive mode (the sidebar's archive button), only the archived ones, and only those that match
   // the sidebar's filter: by their title, or by the folders of the sessions that made them (an
   // artifact's own folder is in the artifacts folder, which no session has).
@@ -780,16 +788,16 @@ export function ArtifactsView() {
           <button className={st.showArchived ? 'on' : ''} aria-pressed={st.showArchived} data-pid="artifacts-archived" onClick={() => { if (!st.showArchived) showArchive(true) }}><ArchiveBoxIcon size={11} /> Archived</button>
         </div>
         {appRows.length > 0 && <>
-          <SectionHead label="Apps" n={appRows.length} open={appsOpen} toggle={toggleApps} />
+          <SectionHead label="Apps" icon={<AppIcon size={13} />} n={appRows.length} open={appsOpen} toggle={toggleApps} />
           {appsOpen && appRows.map(({ s, a: x }) => (
             <div key={x.id} className={`artifact-row${x === app?.a ? ' active' : ''}`} data-pid="app-row">
               <button className="artifact-row-main" onClick={() => choose(`app:${x.id}`)}>
-                <span className="artifact-title artifact-app-title"><AppIcon size={13} />{x.name}</span>
-                <span className="muted small artifact-row-sub">{[...appLine(s, x), s.title].filter(Boolean).join(' · ')}</span>
+                <span className="artifact-title">{x.name}<FarMark id={s.id} /></span>
+                <span className="muted small artifact-row-sub">{[...appLine(s, x).slice(st.web ? 0 : 1), s.title].filter(Boolean).join(' · ')}</span>
               </button>
             </div>
           ))}
-          <SectionHead label="Artifacts" n={list.length} open={artsOpen} toggle={toggleArts} />
+          <SectionHead label="Artifacts" icon={<ArtifactIcon size={13} />} n={list.length} open={artsOpen} toggle={toggleArts} />
         </>}
         {listOpen && !list.length && <div className="muted artifacts-empty">{st.showArchived
           ? q && pool.length ? `No archived artifact matches “${st.archiveQuery.trim()}”.` : 'No archived artifacts in this workspace.'
@@ -804,10 +812,10 @@ export function ArtifactsView() {
           return (
             <div key={x.name} className={`artifact-row${x === a ? ' active' : ''}${x.starred ? ' starred' : ''}`} {...mover.rowProps(x)}>
               <button className="artifact-row-main" onClick={() => choose(x.name)}>
-                <span className="artifact-title">{x.title}{x.latest != null && <span className="artifact-vpill">v{x.latest}</span>}{x.protected && <span className="artifact-protected" aria-label="Protected"><ShieldIcon size={12} /></span>}</span>
+                <span className="artifact-title">{x.title}{x.latest != null && <span className="artifact-vpill">v{x.latest}</span>}<FarMark id={x.name} />{x.protected && <span className="artifact-protected" aria-label="Protected"><ShieldIcon size={12} /></span>}</span>
                 {/* Not published is the usual case, so it says nothing; published: who can see it, and its version on Prolifica. */}
                 <span className="muted small artifact-row-sub">
-                  {many && machineOf(x.name) && `${labelOf(machineOf(x.name))} · `}{timeAgo(x.mtime)}{sids.size > 0 && ` · ${sids.size} ${sids.size === 1 ? 'session' : 'sessions'}`}
+                  {many && `${labelOf(machineOf(x.name))} · `}{timeAgo(x.mtime)}{sids.size > 0 && ` · ${sids.size} ${sids.size === 1 ? 'session' : 'sessions'}`}
                   {Vis && <> · <span className="artifact-row-pub" aria-label={`Published, ${x.published!.visibility}, version ${x.published!.version}`}><Vis size={11} />v{x.published!.version}</span></>}
                   {x.cost && ` · ${costLabel(x.cost)}`}
                 </span>

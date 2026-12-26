@@ -2143,10 +2143,10 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifacts-section button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 12px; border: none; border-radius: 0; background: none; font-size: calc(12px * var(--fs, 1)); font-weight: 600; color: var(--muted); text-align: left; }
 .artifacts-section button:hover { color: var(--text); }
 .artifacts-section .icon { flex: none; transition: transform .15s; }
-.artifacts-section .open .icon { transform: rotate(90deg); }
+.artifacts-section .open > .icon { transform: rotate(90deg); }
+/* top: centers the drawing on the capitals. */
+.artifacts-section-icon { display: inline-flex; position: relative; top: -0.04em; }
 .artifacts-section-n { font-weight: 400; }
-.artifact-app-title { display: inline-flex; align-items: center; gap: 6px; }
-.artifact-app-title .icon { flex: none; }
 .app-session { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-row { display: flex; align-items: stretch; margin: 0 -12px -4px; }
 .artifact-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: none; background: none; padding: 5px 12px; border-radius: 0; }
@@ -2155,6 +2155,9 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .artifact-title { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 /* The newest version, after the title: light gray text. */
 .artifact-vpill { margin-left: 6px; color: var(--muted); opacity: .8; font-weight: 500; font-size: calc(11.5px * var(--fs, 1)); font-variant-numeric: tabular-nums; }
+/* On another machine: a cloud after the version, its drawing centered on the capitals too. */
+.artifact-far { margin-left: 5px; color: var(--muted); display: inline-block; position: relative; top: 0.08em; }
+.artifact-far .icon { display: block; }
 /* Protected (it cannot be published): a shield after the version. top: centers its drawing on the capitals. */
 .artifact-protected { margin-left: 5px; color: var(--muted); display: inline-block; position: relative; top: 0.08em; }
 .artifact-protected .icon { display: block; }
