@@ -65,6 +65,10 @@ export default {
 - `keep`: give a live object (a running build, an open item) a short time, and a finished object a
   long time. When a card is older than its `keep`, the user sees the old card at once, with a
   turning refresh icon, and the new card replaces it.
+- `signIn`: when the data needs a sign-in that the user does not have, return a card with the
+  command that signs in: `{ head, title: 'Sign in to see this preview', signIn: 'my-cli login',
+  keep: 5_000, fields: [] }`. The card shows a button that runs the command in Terminal. Build the
+  command from fixed text, not from the link.
 - An extra runs in the server with the user's rights. Fetch only what the card needs, and never
   send the user's details to a host that the link does not name.
 

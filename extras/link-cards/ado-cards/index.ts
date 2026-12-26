@@ -6,15 +6,17 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Extra, LinkPreview, PreviewField, PreviewMore, Tone } from '../../../shared/linkpreview.ts'
+import type { Extra, LinkHandler, LinkPreview, PreviewField, PreviewMore, Tone } from '../../../shared/linkpreview.ts'
 
 const SEC = 1000, MIN = 60 * SEC, DAY = 24 * 60 * MIN
 const cut = (s: string, n: number) => s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, '')}…`
 
 
 // A token from the Azure CLI's sign-in (az login), for the Azure DevOps API. It stays until it
-// ends; when az has no sign-in, the server asks again after a minute.
+// ends; when az gives none, the server asks again after a minute, or after 5 seconds when the user
+// must sign in (signIn), so that the cards come soon after the sign-in.
 const ADO_RESOURCE = '499b84ac-1321-427f-aa17-267ca6975798'
+let signIn: string | null = null   // the command that signs in, when az says that it needs one
 let token: { value: string | null; until: number } | null = null
 let asking: Promise<string | null> | null = null
 
@@ -25,7 +27,7 @@ function adoToken(): Promise<string | null> {
     const PATH = [process.env.PATH ?? '', '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean).join(path.delimiter)
     execFile('az', ['account', 'get-access-token', '--resource', ADO_RESOURCE, '-o', 'json'],
       { env: { ...process.env, PATH }, timeout: 20_000, windowsHide: true, shell: process.platform === 'win32' },
-      (err, out) => {
+      (err, out, stderr) => {
         let value: string | null = null, until = Date.now() + 60_000
         try {
           if (!err) {
@@ -35,12 +37,27 @@ function adoToken(): Promise<string | null> {
             if (value && ends) until = ends - 5 * 60_000
           }
         } catch { value = null }
+        signIn = value ? null : signInCommand(String(stderr))
+        if (signIn) until = Date.now() + 5 * SEC
         token = { value, until }
         asking = null
         resolve(value)
       })
   })
   return asking
+}
+
+// The command that signs in, from what az printed, or null when it failed for another reason (no
+// network, az not installed). A sign-in that ended needs the tenant that az names, and the scope.
+function signInCommand(stderr: string): string | null {
+  if (!/\baz login\b/.test(stderr)) return null
+  const tenant = /--tenant\s+"?([\w.-]+)/.exec(stderr)?.[1]
+  return tenant ? `az login --tenant ${tenant} --scope ${ADO_RESOURCE}/.default` : 'az login'
+}
+// The card of a link; with no Azure sign-in, a card that asks for it.
+const orSignIn = (head: (m: RegExpExecArray) => string, resolve: LinkHandler['resolve']): LinkHandler['resolve'] => async (m, url) => {
+  if (!await adoToken() && signIn) return { keep: 5 * SEC, head: head(m), title: 'Sign in to Azure to see this preview', signIn, fields: [] }
+  return resolve(m, url)
 }
 
 async function ado(base: string, api: string): Promise<any> {
@@ -291,9 +308,9 @@ const ADO = String.raw`^https://(?:dev\.azure\.com/([^/?#]+)|([\w-]+)\.visualstu
 
 export default {
   linkHandlers: [
-    { id: 'workitem', title: 'Work items', match: new RegExp(ADO + String.raw`_workitems/edit/(\d+)(?:[/?#]|$)`, 'i'), resolve: adoWorkItem, more: adoWorkItemMore, keep: '30 seconds; 10 minutes when closed' },
-    { id: 'pr', title: 'Pull requests', match: new RegExp(ADO + String.raw`_git/([^/?#]+)/pullrequest/(\d+)(?:[/?#]|$)`, 'i'), resolve: adoPullRequest, keep: '15 seconds while active; a day when closed' },
-    { id: 'build', title: 'Pipeline runs', match: new RegExp(ADO + String.raw`_build/results\?(?:[^#]*&)?buildId=(\d+)(?:[&#]|$)`, 'i'), resolve: adoBuild, keep: '15 seconds while it runs; a day when done' },
+    { id: 'workitem', title: 'Work items', match: new RegExp(ADO + String.raw`_workitems/edit/(\d+)(?:[/?#]|$)`, 'i'), resolve: orSignIn((m) => `Work item ${m[4]}`, adoWorkItem), more: adoWorkItemMore, keep: '30 seconds; 10 minutes when closed' },
+    { id: 'pr', title: 'Pull requests', match: new RegExp(ADO + String.raw`_git/([^/?#]+)/pullrequest/(\d+)(?:[/?#]|$)`, 'i'), resolve: orSignIn((m) => `Pull request ${m[5]} · ${decodeURIComponent(m[4])}`, adoPullRequest), keep: '15 seconds while active; a day when closed' },
+    { id: 'build', title: 'Pipeline runs', match: new RegExp(ADO + String.raw`_build/results\?(?:[^#]*&)?buildId=(\d+)(?:[&#]|$)`, 'i'), resolve: orSignIn((m) => `Run ${m[4]}`, adoBuild), keep: '15 seconds while it runs; a day when done' },
   ],
   prefetchHosts: ['dev.azure.com', 'visualstudio.com'],
   status: async () => await adoToken() ? null : 'Needs a sign-in with az login',

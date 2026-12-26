@@ -13,6 +13,7 @@ export type LinkPreview = {
   image?: string           // a page's own preview image (og:image), an https URL
   fields: PreviewField[]
   keep?: number            // how long the card stays current, in ms: a handler sets it from the state (a running build: short)
+  signIn?: string          // the card's data needs a sign-in: the command that does it ("az login"); the card shows a button that runs it in Terminal
   more?: string[]          // the labels of rows that load only when the card shows (LinkHandler.more): "Pull requests"
 }
 // The rows that load only when the card shows: data that costs too much to get for each link in a message.

@@ -1765,6 +1765,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 @media (prefers-reduced-motion: reduce) { .link-card .lc-refresh svg { animation-duration: 3s; } }
 .link-card .lc-title { font-weight: 600; margin-top: 1px; overflow-wrap: anywhere; }
 .link-card .lc-text { margin-top: 4px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.link-card .lc-signin { display: flex; align-items: center; gap: 8px; margin: 7px 0 2px; color: var(--muted); overflow-wrap: anywhere; }
+.link-card .lc-signin button { flex: none; padding: 2px 9px; border-radius: 4px; }
 .link-card.has-image { width: min(320px, calc(100vw - 36px)); }
 /* The image goes to the edges of the card: its corners follow the card's (5px), inside its 1px border. */
 .link-card .lc-image { position: relative; margin: calc(-1 * var(--pad-y)) calc(-1 * var(--pad-x)) 8px; }

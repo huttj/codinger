@@ -77,6 +77,35 @@ export function withMore(p: LinkPreview, rows: PreviewMore | null | undefined): 
 // Lucide refresh-cw: it turns on the card while the server makes the card again.
 const REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>'
 
+// The end of a card that needs a sign-in: a button that runs the command in a Terminal window on the
+// session's machine, as a <run> block does. Where Terminal cannot open, the command to run by hand.
+function signInRow(command: string): HTMLElement {
+  const row = document.createElement('div')
+  row.className = 'lc-signin'
+  const sid = state.selected
+  if (!sid || (state.platform !== 'darwin' && state.platform !== 'win32')) {
+    const code = document.createElement('code')
+    code.textContent = command
+    row.append('Run ', code)
+    return row
+  }
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'primary'
+  b.textContent = 'Sign in'
+  const note = document.createElement('span')
+  note.textContent = `Runs ${command.split(' --')[0]} in Terminal`
+  b.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    b.disabled = true
+    api(`/api/sessions/${sid}/run`, 'POST', { command })
+      .then(() => { note.textContent = 'Continue in Terminal' }, () => { b.disabled = false; note.textContent = 'Terminal did not open' })
+  })
+  row.append(b, note)
+  return row
+}
+
 // The card, as the content of the tooltip, for the link at url, or null when it has nothing to
 // show. changed: a part of the card went (an image that did not load, or an X that hid a part for
 // the host); empty: nothing is left, and the card must close. old: the card is not current, and a
@@ -142,6 +171,7 @@ export function previewCard(p: LinkPreview, url: string, changed: (empty: boolea
       grid.append(el('span', 'lc-label', f.label), value)
     }
     if (grid.childElementCount) body.append(grid)
+    if (p.signIn) body.append(signInRow(p.signIn))
   }
   return card.childElementCount ? card : null
 }

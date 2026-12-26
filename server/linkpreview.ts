@@ -1,7 +1,7 @@
 // The content of the preview card for a link (shared/linkpreview.ts). The handlers of the extras
 // that are on (server/extras.ts) go first; any other web link gets the card of its page. A handler
-// that cannot get the data (no sign-in, no access, a network error, a sign-in page) gives null, and
-// the link shows no card. Results stay in a cache for the time the card says (keep), else a day for
+// that cannot get the data (no access, a network error, a sign-in page) gives null, and the link
+// shows no card. A handler that needs a sign-in can give a card that asks for it (signIn). Results stay in a cache for the time the card says (keep), else a day for
 // a web page (also on disk) and a minute for a card from an extra.
 
 import crypto from 'node:crypto'
