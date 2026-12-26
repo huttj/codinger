@@ -20,6 +20,8 @@ export type HistoryItem = {
   mtime: number
   size: number
   continuedIn: string | null
+  // A program ran it (claude -p, the Agent SDK), and nobody continued it in a terminal since.
+  script: boolean
 }
 
 type Cached = { key: string; item: HistoryItem | null }
@@ -61,8 +63,10 @@ function summarize(file: string, id: string, st: fs.Stats): HistoryItem | null {
   const all = st.size > SLICE ? [...head, ...tail] : head
   const cwd = all.find((m) => typeof m.cwd === 'string')?.cwd
   if (!cwd) return null
+  let entry = ''
   let title = '', aiTitle = '', lastPrompt = '', continuedIn: string | null = null
   for (const m of all) {
+    if (typeof m.entrypoint === 'string') entry = m.entrypoint // the last one counts
     if (m.type === 'agent-name' && m.agentName) title = m.agentName
     if (m.type === 'ai-title' && m.aiTitle) aiTitle = m.aiTitle
     if (m.type === 'last-prompt' && m.lastPrompt) lastPrompt = m.lastPrompt
@@ -74,7 +78,7 @@ function summarize(file: string, id: string, st: fs.Stats): HistoryItem | null {
   return {
     id, cwd, title: title || aiTitle || (firstPrompt || lastPrompt).split('\n')[0].slice(0, 80),
     firstPrompt: firstPrompt.slice(0, 300), lastPrompt: lastPrompt.slice(0, 300),
-    mtime: st.mtimeMs, size: st.size, continuedIn,
+    mtime: st.mtimeMs, size: st.size, continuedIn, script: entry.startsWith('sdk'),
   }
 }
 

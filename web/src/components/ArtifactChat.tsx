@@ -4,13 +4,13 @@
 // not known), or picks an earlier one: a session that changed the artifact or that ran in its folder.
 // The panel shows the session's own Transcript and Composer (SessionView.tsx).
 // Beside an app (AppChat) it starts on the session that opened the app; the others are those that opened
-// it before, ran it, or ran in its folder.
+// it before, changed its files, ran it, or ran in its folder.
 
 import { useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { Part, SessionMeta, Task } from '../../../shared/types.ts'
 import { sameApp, type LocalApp } from '../../../shared/apps.ts'
-import { anchorOn, newThingWs, api, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, hasRemotes, labelOf, loadEvents, LOCAL, machineOf, remoteOn, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
+import { anchorOn, newThingWs, api, readAppEditors, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, hasRemotes, labelOf, loadEvents, LOCAL, machineOf, remoteOn, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { fatigue, kTokens, timeAgo } from '../util.ts'
@@ -87,13 +87,15 @@ export function ArtifactChat({ a, v, sid, pick, commenting, setCommenting, comme
     </>} />
 }
 
-// The sessions that had something to do with an app, newest first: those that opened it, that ran it as a
-// task (its start command, or a task with the app's name or port), or that ran in its folder.
-export function appSessions(s0: SessionMeta, a: LocalApp, sessions: SessionMeta[], tasks: Task[]): { s: SessionMeta; why: string }[] {
+// The sessions that had something to do with an app, newest first: those that opened it, that changed
+// files in its folder (editors: store.ts readAppEditors), that ran in its folder, or that ran it as a task (its
+// start command, or a task with the app's name or port).
+export function appSessions(s0: SessionMeta, a: LocalApp, sessions: SessionMeta[], tasks: Task[], editors: string[]): { s: SessionMeta; why: string }[] {
   const machine = machineOf(s0.id), dir = a.start?.cwd, name = a.name.toLowerCase()
   const why = new Map<string, string>()
   for (const s of sessions) {
     if (s.id === s0.id || (machineOf(s.id) === machine && s.apps?.some((x) => (x.state === 'open' || x.state === 'closed') && sameApp(x, a, false)))) why.set(s.id, 'opened it')
+    else if (editors.includes(s.id)) why.set(s.id, 'changed it')
     else if (dir && machineOf(s.id) === machine && (s.cwd === dir || /^[\\/]/.test(s.cwd.slice(dir.length)) && s.cwd.startsWith(dir))) why.set(s.id, 'ran in its folder')
   }
   for (const t of tasks) if (!why.has(t.sid) && (t.title.toLowerCase().includes(name) || (machineOf(t.id) === machine && (t.cwd === dir || portOf(t) === a.port)))) why.set(t.sid, 'ran it')
@@ -103,8 +105,16 @@ export function appSessions(s0: SessionMeta, a: LocalApp, sessions: SessionMeta[
 // The chat beside an app (the Artifacts page, and the tab with only the app). s: the session that opened it.
 export function AppChat({ s, a, sid, pick, onClose }: { s: SessionMeta; a: LocalApp; sid: string; pick(id: string): void; onClose(): void }) {
   const st = useStore()
+  // Asked again when a session of the machine starts or ends a turn: it may have changed the app.
+  const [editors, setEditors] = useState<string[]>([])
+  const busy = st.sessions.filter((x) => x.status === 'working' && machineOf(x.id) === machineOf(s.id)).map((x) => x.id).sort().join()
+  useEffect(() => {
+    let gone = false
+    void readAppEditors(s.id, a.id).then((ids) => { if (!gone) setEditors(ids) })
+    return () => { gone = true }
+  }, [s.id, a.id, busy])
   const how = a.start ? `, started with \`${a.start.command}\` in \`${a.start.cwd}\`` : ''
-  return <SubjectChat sid={sid} pick={pick} onClose={onClose} related={appSessions(s, a, st.sessions, st.tasks)}
+  return <SubjectChat sid={sid} pick={pick} onClose={onClose} related={appSessions(s, a, st.sessions, st.tasks, editors)}
     subject={{ name: appChatName(s, a), title: a.name, ws: wsOf(s), home: s.cwd, about: `About the app “${a.name}” (port ${a.port}${how})`, place: <>the folder of the session that opened “{a.name}”</> }} />
 }
 

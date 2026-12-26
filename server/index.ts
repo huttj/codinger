@@ -76,6 +76,7 @@ import { isProvider, LIVE_EFFORT, providerOf, PROVIDER_NAMES, type ProviderId } 
 import { mergeVersions } from '../shared/models.ts'
 import { embedOf, mediaKind, mediaType } from '../shared/media.ts'
 import { MEDIA_MAX, MEDIA_PART, isDocPath, keepMedia, mediaFile } from './media.ts'
+import { editorsOf } from './editors.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, touchedBy, uncommitted } from './files.ts'
 import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
@@ -1747,7 +1748,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     const sidOf = (h: { id: string; title: string }) => byClaude.get(h.id) ?? /^codinger-([0-9a-f]{8})$/.exec(h.title)?.[1] ?? ''
     const q = (url.searchParams.get('q') ?? '').toLowerCase()
     const items = listHistory()
-      .filter((h) => !h.continuedIn && !h.cwd.startsWith(DATA) && !seals(who, sidOf(h)))
+      .filter((h) => !h.script && !h.continuedIn && !h.cwd.startsWith(DATA) && !seals(who, sidOf(h)))
       .filter((h) => !q || `${h.title} ${h.cwd} ${h.firstPrompt} ${h.lastPrompt}`.toLowerCase().includes(q))
       .slice(0, 300)
       // Codinger names each Claude Code run it starts after its session (claudeName). A session
@@ -1766,7 +1767,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (!cur || cur.ts < ts) seen.set(p, { path: p, ts, source: cur && cur.source !== source ? 'both' : source })
     }
     for (const m of metas()) if (m.kind === 'worker' && !seals(who, m.id)) add(m.cwd, m.lastActivity, 'codinger')
-    for (const h of listHistory()) add(h.cwd, h.mtime, 'claude')
+    for (const h of listHistory()) if (!h.script) add(h.cwd, h.mtime, 'claude')
     const dirs = [...seen.values()].filter((d) => fs.existsSync(d.path)).sort((x, y) => y.ts - x.ts).slice(0, 60)
     return send(res, 200, dirs)
   }
@@ -1992,6 +1993,12 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   }
   // If a local app of this session runs (server/apps.ts).
   if (b === 'app' && c && method === 'GET') return send(res, 200, await appStatus(s.meta, appFor(s.meta, c, who)))
+  // The ids of the sessions that changed files in the app's folder, of those that this caller sees.
+  if (b === 'app-editors' && c && method === 'GET') {
+    const dir = appFor(s.meta, c, who).start?.cwd
+    const seen = metas().filter((m) => m.kind === 'worker' && !seals(who, m.id) && levelIn(who, m.workspace) != null)
+    return send(res, 200, dir ? await editorsOf(dir, seen) : [])
+  }
   if (b === 'board' && method === 'GET') return send(res, 200, boardOf(s.meta.id))
   if (b === 'uncommitted' && method === 'GET') return send(res, 200, { files: await uncommitted(s.meta.cwd) })
   if (b === 'diff' && method === 'GET') {

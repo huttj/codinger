@@ -432,6 +432,15 @@ export async function readApp(sid: string, id: string): Promise<AppStatus | null
   } catch { return null }
 }
 
+// The sessions that changed files in an app's folder. None when the machine's Codinger is too old to say.
+export async function readAppEditors(sid: string, id: string): Promise<string[]> {
+  const machine = machineOf(sid)
+  try {
+    const r = await mfetch(urlOf(`/api/sessions/${localId(sid)}/app-editors/${id}`, machine), { method: 'GET' })
+    return r.ok && r.headers.get('content-type')?.includes('json') ? (await r.json() as string[]).map((x) => globalId(machine, x)) : []
+  } catch { return [] }
+}
+
 // The hub's name in text ("web.codinger.app"): on the hub, this page's own; on a machine, the hub it
 // reaches (shared/hub.ts).
 export const hubLabel = () => hubName(state.web ? location.origin : state.machines[LOCAL]?.remote?.hub ?? DEFAULT_HUB)
