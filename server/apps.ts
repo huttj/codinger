@@ -265,6 +265,14 @@ function close(m: SessionMeta, a: LocalApp, why?: string) {
   if (why) a.why = why
   ctx.changed()
 }
+// Archive an app, or take it out of the archive. An archived app is closed, so nothing reaches its port
+// from outside; its program runs on, if it runs. Out of the archive, it stays closed until you open it.
+export function archiveApp(m: SessionMeta, id: string, on: boolean) {
+  const a = m.apps?.find((x) => x.id === id)
+  if (!a || (a.state !== 'open' && a.state !== 'closed')) throw new Error('No such app')
+  if (on) { a.archived = Date.now(); a.state = 'closed' } else delete a.archived
+  ctx.changed()
+}
 // The session was archived: what it still asks for goes. Its open apps stay.
 export function dropAsks(m: SessionMeta) {
   for (const a of m.apps ?? []) if (a.state === 'asked') a.state = 'no'
@@ -365,6 +373,7 @@ export async function reopenApp(m: SessionMeta, a: LocalApp): Promise<AppStatus>
   if (!canReopen(m.apps, a)) return appStatus(m, a)
   a.state = 'open'
   delete a.why
+  delete a.archived
   ctx.changed()
   return !runs && a.start ? startApp(m, a) : appStatus(m, a)
 }

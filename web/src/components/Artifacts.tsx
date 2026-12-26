@@ -167,7 +167,9 @@ function appsFor(sid: string): { s: SessionMeta; a: LocalApp }[] {
 const openIn = (list: SessionMeta[]) => list.flatMap((s) => (s.apps ?? []).filter((a) => a.state === 'open').map((a) => ({ s, a })))
 // Those of the workspace on view, for the Artifacts page, then the closed ones that you can open again: one
 // entry for each app (sameApp), its newest. An app stays open when its session is archived.
-export const appsShown = () => {
+export const appsShown = () => appEntries().filter((x) => !x.a.archived)
+// With the archived ones: an older entry of an archived app does not take its place in the list.
+const appEntries = (): AppEntry[] => {
   const list = state.sessions.filter((s) => wsShown(wsOf(s)) && machineShown(machineOf(s.id)))
   const out = openIn(list)
   const closed = list.flatMap((s) => (s.apps ?? []).filter((a) => canReopen(s.apps, a)).map((a) => ({ s, a }))).sort((x, y) => y.a.ts - x.a.ts)
@@ -606,6 +608,13 @@ function ArtifactArchive({ a }: { a: Artifact }) {
   </button>
 }
 
+// The same for an app (server/apps.ts: archiveApp). An archived app is closed.
+function AppArchive({ s, a }: { s: SessionMeta; a: LocalApp }) {
+  return <button className="icon-btn archive-toggle" data-pid="app-archive" aria-label={a.archived ? 'Restore from the archive' : 'Archive'} onClick={(e) => { e.stopPropagation(); void api(`/api/sessions/${s.id}/app/${a.id}`, 'POST', { archive: !a.archived }) }}>
+    {a.archived ? <ArchiveRestoreIcon size={14} /> : <ArchiveBoxIcon size={14} />}
+  </button>
+}
+
 // Give it another title (server/artifacts.ts: renameArtifact writes it in artifact.json).
 function rename(a: Artifact, title: string) {
   title = title.trim()
@@ -785,9 +794,10 @@ export function ArtifactsView() {
   // An archived artifact still shows when you open it (a link, a card); with none picked, the list's first.
   const picks = artifactNamed(st.artifact)
   // The open apps have a section of their own above the artifacts. One on view is "app:<id>" in state.artifact.
-  const apps = appsShown(), app = appOnView(apps, st.artifact)
+  const everyApp = appEntries(), apps = everyApp.filter((x) => !!x.a.archived === st.showArchived), app = appOnView(everyApp, st.artifact)
   useAppsOff(apps)
-  const appRows = starOnly || st.showArchived ? [] : apps
+  // In archive mode, the archived ones, by the same filter as the artifacts.
+  const appRows = starOnly ? [] : q ? apps.filter(({ s, a: x }) => archiveMatch(q, [{ cwd: s.cwd, machine: LOCAL, title: x.name }])({ cwd: s.cwd, machine: LOCAL, title: x.name })) : apps
   const [appsOpen, toggleApps] = useSection('apps'), [artsOpen, toggleArts] = useSection('artifacts')
   // With no apps there are no section heads, so the artifacts always show.
   const listOpen = artsOpen || !appRows.length
@@ -846,6 +856,7 @@ export function ArtifactsView() {
                 <span className="artifact-title">{x.name}<FarMark id={s.id} /></span>
                 <span className="muted small artifact-row-sub">{[...appLine(s, x).slice(st.web ? 0 : 1), s.title].filter(Boolean).join(' · ')}</span>
               </button>
+              {!s.readOnly && <span className="artifact-row-tools"><AppArchive s={s} a={x} /></span>}
             </div>
           ))}
           <SectionHead label="Artifacts" icon={<ArtifactIcon size={13} />} n={list.length} open={artsOpen} toggle={toggleArts} />
@@ -888,7 +899,7 @@ export function ArtifactsView() {
         <div className="artifact-detail">
           <div className="artifact-detail-head">
             <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
-            <div className="grow"><h2>{app.a.name}</h2></div>
+            <div className="grow"><h2>{app.a.name}{!app.s.readOnly && <AppArchive s={app.s} a={app.a} />}</h2></div>
             <button className="link app-session" onClick={() => select(app.s.id)}>{app.s.title}</button>
             {!app.s.readOnly && <AppControls key={app.a.id} s={app.s} a={app.a} />}
             <a className="icon-btn" aria-label="Open in a new tab" href={appUrl(app.a.id)} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>

@@ -12,15 +12,17 @@ export type AppState = 'asked' | 'open' | 'no' | 'closed'
 // off: its program did not run when Codinger looked last. stop: you stopped it; end: it ended.
 // task: the Codinger task that ran its start command last. startedAs: the program that the task put on the
 // port, which may use it as "program" may. adopt: the task started, and its program is not known yet.
+// archived: when you archived it. It is closed then, and the Artifacts page lists it only in archive mode.
 export type LocalApp = {
   id: string; ts: number; port: number; name: string; reason: string; state: AppState
   write?: boolean; encryptedOnly?: boolean; program?: string; why?: string
-  start?: AppStart; startedAs?: string; task?: string; adopt?: boolean; off?: 'stop' | 'end'; replaces?: string; replaced?: boolean
+  start?: AppStart; startedAs?: string; task?: string; adopt?: boolean; off?: 'stop' | 'end'; replaces?: string; replaced?: boolean; archived?: number
 }
 // If two apps of one machine are the same app, so one entry in the list: the same folder and start command.
-// The port does not count. An older app can have no start command: then, the same port in one session.
+// The port does not count. An older app can have no start command: then, the same port, in one session or
+// with the same name.
 export const sameApp = (a: LocalApp, b: LocalApp, oneSession: boolean) =>
-  a.start && b.start ? a.start.command === b.start.command && a.start.cwd === b.start.cwd : oneSession && a.port === b.port
+  a.start && b.start ? a.start.command === b.start.command && a.start.cwd === b.start.cwd : a.port === b.port && (oneSession || a.name === b.name)
 // If you can open a closed app again: not when a newer run of it is in its session, or another app replaced it.
 export const canReopen = (apps: LocalApp[] | undefined, a: LocalApp) => a.state === 'closed' && !a.replaced && !apps?.some((x) => x !== a && sameApp(x, a, true) && (x.state === 'open' || (x.state === 'closed' && x.ts > a.ts)))
 // How to start the app when it does not run: a command that you allow with your Open. It never changes for

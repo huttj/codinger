@@ -2,9 +2,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { answerApp, appRequest, appTool, dropAsks, framedBy, openApps, programFits, startApps } from '../server/apps.ts'
+import { answerApp, archiveApp, appRequest, appTool, dropAsks, framedBy, openApps, programFits, startApps } from '../server/apps.ts'
 import type { SessionMeta } from '../shared/types.ts'
-import { appOfHost, canReopen, type LocalApp } from '../shared/apps.ts'
+import { appOfHost, canReopen, sameApp, type LocalApp } from '../shared/apps.ts'
 
 test('only Codinger\'s page may frame an app, and its other rules stay', () => {
   const us = ['https://web.x.app'], rule = 'frame-ancestors https://web.x.app'
@@ -72,4 +72,23 @@ test('an app is its folder and start command: a new run on another port takes th
     const d = await ask(m, { port: p2, start: { command: 'run c --fast' }, replaces: c.id })
     assert.deepEqual([c.state, canReopen(m.apps, c), d.state], ['closed', false, 'open'])
   } finally { for (const s of servers) { s.closeAllConnections(); s.close() } }
+})
+
+test('an archived app is closed, and can open again', () => {
+  const a: LocalApp = { id: 'aaaaaaaaaaaa', ts: 1, port: 1, name: 'x', reason: '', state: 'open' }
+  const m = { id: 's', apps: [a, { ...a, id: 'bbbbbbbbbbbb', port: 2, state: 'asked' }] } as unknown as SessionMeta
+  startApps({ metas: () => [m], meta: () => m, ownPorts: () => [], frames: () => [], changed() {}, push: async () => null, note() {}, show() {} })
+  archiveApp(m, a.id, true)
+  assert.deepEqual([a.state, !!a.archived, openApps(), canReopen(m.apps, a)], ['closed', true, [], true])
+  archiveApp(m, a.id, false)
+  assert.deepEqual([a.state, a.archived], ['closed', undefined])
+  assert.throws(() => archiveApp(m, 'bbbbbbbbbbbb', true))
+})
+
+test('an app with no start command is the same app as one with its port and name', () => {
+  const old: LocalApp = { id: 'aaaaaaaaaaaa', ts: 1, port: 4620, name: 'Orders', reason: '', state: 'closed' }
+  const now: LocalApp = { ...old, id: 'bbbbbbbbbbbb', state: 'open', start: { command: 'npm start', cwd: '/a' } }
+  assert.equal(sameApp(old, now, false), true)
+  assert.equal(sameApp(old, { ...now, name: 'Another' }, false), false)
+  assert.equal(sameApp({ ...now, start: { command: 'npm start', cwd: '/b' } }, now, false), false)
 })
