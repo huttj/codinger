@@ -22,7 +22,16 @@
 .board-body:not(.cols-1) .board-band { width: 100%; margin: 0 0 8px; padding: 4px 8px; border-radius: 4px; }
 .board-body:not(.cols-1) .board-section.closed .board-band { margin-bottom: 0; }
 .board-body:not(.cols-1) .bl-split { grid-template-columns: 1fr !important; }
-.board-col { min-width: 0; }
+.board-col { position: relative; min-width: 0; }
+/* An empty column: a narrow place to drop a section, only during a drag. */
+.board-col.none { display: none; }
+.board-body:not(.cols-1) > .board-col.none.dropping { display: block; flex: 0 0 48px; align-self: stretch; min-height: 120px; margin-top: 10px; border: 1px dashed var(--line); border-radius: 4px; }
+.board-body:not(.cols-1) > .board-col.none.drop-end { border-color: var(--accent); background: var(--accent-soft); }
+.board-body:not(.cols-1) > .board-col.none.drop-end::after { display: none; }
+/* The edge between two columns, in the gap. */
+.board-resize { position: absolute; z-index: 3; left: 100%; top: 10px; bottom: 0; width: 12px; cursor: col-resize; touch-action: none; }
+.board-resize::after { content: ''; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; background: transparent; }
+.board-resize:hover::after, .board-resize.on::after { background: var(--accent); }
 /* Packed cards (Pack in Board.tsx): columns of cards, each card in the shortest column. */
 .board-pack { display: flex; align-items: flex-start; }
 .board-pack-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }

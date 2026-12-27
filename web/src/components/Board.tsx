@@ -58,6 +58,30 @@ function fillColumns(cols: Columns, ids: string[]): Columns {
   return next
 }
 
+// How wide each column on view is, in units: a board of n columns has n units. A column with nothing in
+// it does not show, and its unit goes to the column where it brings the most cards up beside others
+// (Needs you first when equal); when it does so in none, all columns share it.
+// cards: for each column on view, the number of cards in each of its open sections.
+function autoSpans(n: number, cards: number[][], first: number): number[] {
+  const spans = cards.map(() => 1)
+  const gain = (c: number) => cards[c].reduce((a, x) => a + Math.ceil(x / spans[c]) - Math.ceil(x / (spans[c] + 1)), 0)
+  for (let left = n - cards.length; left > 0; left--) {
+    const gains = cards.map((_, c) => gain(c)), best = Math.max(...gains)
+    if (best <= 0) return spans.map((x) => x + left / spans.length)
+    spans[gains[first] === best ? first : gains.indexOf(best)]++
+  }
+  return spans
+}
+// The widths after you dragged the edge of a column (this browser), for each set of columns on view.
+type Spans = Record<string, number[]>
+const spansKey = (key: string, n: number) => `${key}.spans${n}`
+function savedSpans(key: string, n: number): Spans { try { return (JSON.parse(localStorage.getItem(spansKey(key, n)) ?? '{}') ?? {}) as Spans } catch { return {} } }
+function saveSpans(key: string, n: number, set: string, spans: number[] | null) {
+  const { [set]: _, ...rest } = savedSpans(key, n)
+  localStorage.setItem(spansKey(key, n), JSON.stringify(spans ? { ...rest, [set]: spans } : rest))
+  changed()
+}
+
 // Where a dragged section goes: in a column, before a section, or at the end (null).
 type Drop = { col: number; before: string | null }
 
@@ -271,6 +295,44 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const columns = archive ? fillColumns(boardColumns, order) : boardColumns
   const drawn = archive ? Object.fromEntries(list.map((s) => [s.id, filedSection(s)])) : sections
   columnsRef.current = columns
+  const used = columns.flatMap((g, i) => g.some((k) => drawn[k]) ? [i] : [])
+  // The cards of a section that can go side by side; You can test now is always one column.
+  const countOf = (k: string): number => {
+    if (!drawn[k] || folded.has(`${archive ? 'filed:' : ''}${foldKey(k)}`)) return 0
+    if (archive) return Math.max(hidden.filter((i) => sectionOfItem(b, i) === k).length + b.filed.filter((f) => sectionOfFiled(b, f) === k).length, k === 'work' ? oldWork.length : 0)
+    return k === 'work' ? work.length : Math.max(1, shown.filter((i) => sectionOfItem(b, i) === k).length)
+  }
+  const set = used.join(), mySpans = savedSpans(orderKey, ncols)[set]
+  const spans = Array.isArray(mySpans) && mySpans.length === used.length && mySpans.every((x) => x >= 1) && mySpans.reduce((a, x) => a + x, 0) === ncols ? mySpans
+    : autoSpans(ncols, used.map((i) => columns[i].map(countOf)), used.findIndex((i) => columns[i].includes('needs')))
+  // A drag of the edge between two columns moves whole units from one to the other.
+  const resize = (at: number) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const handle = e.currentTarget as HTMLElement, col = handle.parentElement!
+    const unit = (root.current!.querySelector('.board-cols-end')!.getBoundingClientRect().right - root.current!.querySelector('.board-col:not(.none)')!.getBoundingClientRect().left + 12) / ncols
+    const left = col.getBoundingClientRect().left
+    const base = spans.map((x) => Math.floor(x))
+    const pair = ncols - base.reduce((a, x, i) => i === at || i === at + 1 ? a : a + x, 0)
+    let now = spans
+    handle.setPointerCapture(e.pointerId)
+    handle.classList.add('on')
+    const move = (m: PointerEvent) => {
+      if (Math.abs(m.clientX - e.clientX) < 5 && now === spans) return
+      const k = Math.max(1, Math.min(pair - 1, Math.round((m.clientX - left) / unit)))
+      const next = base.map((x, i) => i === at ? k : i === at + 1 ? pair - k : x)
+      if (next.join() !== now.join()) { now = next; saveSpans(orderKey, ncols, set, next) }
+    }
+    const up = () => {
+      handle.classList.remove('on')
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      handle.removeEventListener('pointercancel', up)
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    handle.addEventListener('pointercancel', up)
+  }
   return (
     <div className="board" data-pid="board">
       <div className="board-top">
@@ -288,7 +350,17 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
         {/* The sections in columns (1, 2 or 4). A section that folds lets the one
             under it move up. The archive takes their place, in the same columns. */}
         <div ref={root} className={`board-body${wide ? ' wide' : ''} cols-${ncols}`} onClick={(e) => { if (!openLocal(e, sid)) copyOnClick(e) }}>
-          {columns.map((g, i) => <div key={i} className={`board-col${drag?.to?.col === i && drag.to.before === null ? ' drop-end' : ''}`}>{g.map((k) => drawn[k])}</div>)}
+          {columns.map((g, i) => {
+            // A column with nothing in it shows only while you drag a section, as a place for it.
+            const at = used.indexOf(i), span = spans[at] ?? 0
+            return (
+              <div key={i} className={`board-col${at < 0 ? ' none' : ''}${at === used.length - 1 ? ' board-cols-end' : ''}${drag ? ' dropping' : ''}${drag?.to?.col === i && drag.to.before === null ? ' drop-end' : ''}`}
+                style={ncols > 1 && at >= 0 ? { flex: `${span} 1 ${(span - 1) * 12}px` } : undefined}>
+                {g.map((k) => drawn[k])}
+                {at >= 0 && at < used.length - 1 && ncols > used.length && <div className="board-resize" data-pid={`board-resize-${i}`} data-tip="Drag to resize · double-click for automatic widths" onPointerDown={resize(at)} onDoubleClick={() => saveSpans(orderKey, ncols, set, null)} />}
+              </div>
+            )
+          })}
         </div>
         <FileNotes sid={sid} path={BOARD_PATH} rel="Board" root={root} box={box} column={root} unit="[data-line]" gutter={false} deps={`${b.updated}:${[...folded].join()}:${wide}:${archive}`} reactions={false} />
       </div>
