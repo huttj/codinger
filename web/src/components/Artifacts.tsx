@@ -180,14 +180,14 @@ const openIn = (list: SessionMeta[]) => list.flatMap((s) => (s.apps ?? []).filte
 // entry for each app (sameApp), its newest. An app stays open when its session is archived.
 export const appsShown = () => appEntries().filter((x) => !x.a.archived)
 // With the archived ones: an older entry of an archived app does not take its place in the list.
-const appEntries = (): AppEntry[] => {
-  const list = state.sessions.filter((s) => wsShown(wsOf(s)) && machineShown(machineOf(s.id)))
+const appEntries = () => appEntriesOf(state.sessions.filter((s) => wsShown(wsOf(s)) && machineShown(machineOf(s.id))))
+export const appEntriesOf = (list: SessionMeta[]): AppEntry[] => {
   const out = openIn(list)
   const closed = list.flatMap((s) => (s.apps ?? []).filter((a) => canReopen(s.apps, a)).map((a) => ({ s, a }))).sort((x, y) => y.a.ts - x.a.ts)
   for (const x of closed) if (!out.some((o) => isSame(o, x))) out.push(x)
   return out
 }
-type AppEntry = { s: SessionMeta; a: LocalApp }
+export type AppEntry = { s: SessionMeta; a: LocalApp }
 const isSame = (x: AppEntry, y: AppEntry) => machineOf(x.s.id) === machineOf(y.s.id) && sameApp(x.a, y.a, x.s === y.s)
 // The entry on view. After a newer request took its place, that one.
 function appOnView(apps: AppEntry[], view: string | null | undefined): AppEntry | undefined {
@@ -196,7 +196,7 @@ function appOnView(apps: AppEntry[], view: string | null | undefined): AppEntry 
   return apps.find((x) => x.a.id === id) ?? (s && a && apps.find((x) => isSame(x, { s, a })))
 }
 // If the apps in the list run: asked when the page shows them (the answer sets "off").
-function useAppsOff(apps: AppEntry[]) {
+export function useAppsOff(apps: AppEntry[]) {
   const ids = apps.filter((x) => x.a.state === 'open').map((x) => x.a.id).join()
   useEffect(() => { for (const x of apps) if (x.a.state === 'open') void readApp(x.s.id, x.a.id) }, [ids])
 }
@@ -748,6 +748,13 @@ export function openArtifact(name: string) {
   if (a && !artifactIn(a)) state.workspace = workspaceIn(a.workspaces?.[0], workspaces())
   pickNext = true
   changed()
+}
+
+// An app on the Artifacts page, in its session's workspace, with the list (archived or not) that has it.
+export function openAppPage({ s, a }: AppEntry) {
+  if (!!a.archived !== state.showArchived) showArchive(!!a.archived)
+  if (!wsShown(wsOf(s))) state.workspace = wsOf(s)
+  openArtifact(`app:${a.id}`)
 }
 
 // Stop and restart the program of an open app. The app stays in the list; when it does not run, its page

@@ -1,5 +1,5 @@
 // The command palette: ⌘K (Ctrl+K off a Mac) opens a search over the sessions (archived ones
-// too), the artifacts, the tasks, the files of the open session's folder and the folders of the
+// too), the apps, the artifacts, the tasks, the files of the open session's folder and the folders of the
 // sessions. Each type has its own tab, and All shows a few of each under a head. The tabs sit in
 // a row of columns as wide as the palette, so one shows at a time, and a change of tab slides the
 // row sideways. Each tab shows the most recent first, also for a query; a button changes a query's
@@ -15,7 +15,7 @@
 // sessions: yours from a terminal, and those that a program ran (claude -p, the Agent SDK).
 // On a wide screen, with Preview on (off at first), a preview of the result marked shows at the right (PalPreview), with the places
 // that match the query marked. Cmd+Enter or Shift+Enter (Ctrl+Enter off a Mac), a Cmd+click or a
-// middle click opens a session or an artifact in a new tab, and the palette stays open for more.
+// middle click opens a session, an app or an artifact in a new tab, and the palette stays open for more.
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
@@ -30,8 +30,8 @@ import { fatigue, holdKeyboard, timeAgo } from '../util.ts'
 import { onCircle } from '../../../shared/circle.ts'
 import { plainFor } from '../../../shared/plainmd.ts'
 import { Mascot } from './Mascot.tsx'
-import { ArtifactFrame, ArtifactIcon, openArtifact, windowUrl } from './Artifacts.tsx'
-import { ArchiveBoxIcon, BestIcon, FolderIcon, PreviewIcon, PromptIcon, RecentIcon, SearchIcon, TextSearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
+import { appEntriesOf, appUrl, ArtifactFrame, ArtifactIcon, openAppPage, openArtifact, useAppsOff, windowUrl, type AppEntry } from './Artifacts.tsx'
+import { AppIcon, ArchiveBoxIcon, BestIcon, FolderIcon, PreviewIcon, PromptIcon, RecentIcon, SearchIcon, TextSearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
 import { StateMark, TasksDialog } from './TasksDialog.tsx'
 import { NewSession } from './NewSession.tsx'
 import { WsIcon } from './WorkspaceIcons.tsx'
@@ -41,11 +41,11 @@ import { filesIn } from '../../../shared/files.ts'
 import { baseName, dirName, ltr } from './FileView.tsx'
 import { mfetch } from '../e2e.ts'
 
-type Tab = 'all' | 'sessions' | 'artifacts' | 'tasks' | 'files' | 'folders'
+type Tab = 'all' | 'sessions' | 'apps' | 'artifacts' | 'tasks' | 'files' | 'folders'
 const TABS: { id: Tab; label: string }[] = [
   // Folders next to Sessions: a folder is where sessions run, and a pick on one starts a session there.
   { id: 'all', label: 'All' }, { id: 'sessions', label: 'Sessions' }, { id: 'folders', label: 'Folders' },
-  { id: 'artifacts', label: 'Artifacts' }, { id: 'tasks', label: 'Tasks' }, { id: 'files', label: 'Files' },
+  { id: 'apps', label: 'Apps' }, { id: 'artifacts', label: 'Artifacts' }, { id: 'tasks', label: 'Tasks' }, { id: 'files', label: 'Files' },
 ]
 // How many of each type the All tab shows.
 const ALL_MAX = 5
@@ -61,6 +61,7 @@ type Row = { key: string; why?: string } & (
   | { kind: 'sessions'; s: SessionMeta; seq?: number }
   // A Claude Code conversation that is not in Codinger (one from a terminal): a pick brings it in.
   | { kind: 'history'; h: HistoryItem; machine: string }
+  | { kind: 'apps'; x: AppEntry }
   | { kind: 'artifacts'; a: Artifact }
   | { kind: 'tasks'; t: Task }
   | { kind: 'files'; path: string }
@@ -234,6 +235,10 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
     return () => { gone = true }
   }, [])
 
+  // The local apps of all workspaces, open and closed, as the Artifacts page lists them.
+  const appList = useMemo(() => appEntriesOf(allSessions.filter((s) => machineShown(machineOf(s.id)))), [allSessions, st.remoteIn, st.workspace])
+  useAppsOff(appList)
+
   const rows = useMemo(() => {
     // Only the sessions of the machines the sidebar shows (store.ts: machineShown).
     const workers = allSessions.filter((s) => s.kind === 'worker' && machineShown(machineOf(s.id)))
@@ -254,6 +259,10 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       sessions.push(...workers.filter((s) => (!hideArchived || !s.archived) && !shown.has(s.id) && tx.has(s.id)).sort((a, b) => b.lastActivity - a.lastActivity)
         .map((s) => ({ x: s, why: `${tx.get(s.id)!.count > 1 ? `In ${tx.get(s.id)!.count} messages` : 'In a message'}: ${tx.get(s.id)!.snippet}` })))
     }
+    const apps = ranked(appList.filter(({ a }) => !hideArchived || !a.archived).sort((x, y) => y.a.ts - x.a.ts), query, best, ({ s, a }) => [
+      ['', a.name], ['', a.reason], ['Port', String(a.port)], ['Opened by', s.title], ['Machine', machineOf(s.id) ? labelOf(machineOf(s.id)) : undefined],
+      ['Folder', a.start?.cwd ?? s.cwd], ['Start command', a.start?.command],
+    ])
     const artifacts = ranked(st.artifacts.filter((a) => machineShown(machineOf(a.name))).sort((a, b) => b.mtime - a.mtime), query, best, (a) => {
       const made = new Set([...(a.created ? [a.created] : []), ...a.edits].map((e) => e.sid))
       return [
@@ -289,12 +298,13 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
     both.sort((a, b) => away(machineOfRow(a)) - away(machineOfRow(b)))
     return {
       sessions: both,
+      apps: apps.map(({ x, why }): Row => ({ kind: 'apps', key: x.a.id, x, why })),
       artifacts: artifacts.map(({ x: a, why }): Row => ({ kind: 'artifacts', key: a.name, a, why })),
       tasks: tasks.map(({ x: t, why }): Row => ({ kind: 'tasks', key: t.id, t, why })),
       files: files.map((p): Row => ({ kind: 'files', key: p, path: p })),
       folders: folders.sort((a, b) => away(a.x.machine) - away(b.x.machine)).map(({ x: f, why }): Row => ({ kind: 'folders', key: `${f.machine}\n${f.cwd}`, f, why })),
     }
-  }, [allSessions, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, terminals, history, st.remoteIn, st.workspace, tx])
+  }, [allSessions, appList, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, terminals, history, st.remoteIn, st.workspace, tx])
   // The rows of a tab, in the order the keys move through them.
   const rowsOf = (t: Tab): Row[] => t === 'all' ? TABS.slice(1).flatMap((x) => rows[x.id as Exclude<Tab, 'all'>].slice(0, ALL_MAX)) : rows[t]
   const list = rowsOf(tab)
@@ -330,7 +340,8 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
         if (ws !== 'main') await api(`/api/sessions/${id}`, 'PATCH', { workspace: ws })
         select(id)
       })
-    } else if (r.kind === 'artifacts') openArtifact(r.a.name)
+    } else if (r.kind === 'apps') openAppPage(r.x)
+    else if (r.kind === 'artifacts') openArtifact(r.a.name)
     else if (r.kind === 'tasks') onTask(r.t.id)
     else if (r.kind === 'files' && sel) {
       state.page = null; state.sideOpen = false
@@ -338,9 +349,10 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
     } else if (r.kind === 'folders') onFolder(r.f)
   }
 
-  // A session or an artifact in a new tab; the palette stays open, to open more. Other results open here.
+  // A session, an app or an artifact in a new tab; the palette stays open, to open more. Other results open here.
   const pickInTab = (r: Row) => {
     if (r.kind === 'sessions') window.open(sessionUrl(r.s.id), '_blank', 'noopener')
+    else if (r.kind === 'apps') window.open(appUrl(r.x.a.id), '_blank', 'noopener')
     else if (r.kind === 'artifacts') window.open(windowUrl(r.a.name), '_blank', 'noopener')
     else pick(r)
   }
@@ -627,9 +639,9 @@ const PalRow = memo(function PalRow({ r, i, on, marked, query, home: homeDir, se
     'data-i': i,
     className: `pal-row${marked ? ' active' : ''}`,
     onMouseMove: on ? () => { if (i !== act.current.active) act.current.setActive(i) } : undefined,
-    // A session or an artifact is a link: a Cmd+click or a middle click opens it in a new tab in the
+    // A session, an app or an artifact is a link: a Cmd+click or a middle click opens it in a new tab in the
     // background, as the browser does. Cmd+Enter cannot: a script opens a tab only in front.
-    onClick: (e: React.MouseEvent) => { if (newTab(e) && (r.kind === 'sessions' || r.kind === 'artifacts')) return; e.preventDefault(); if (newTab(e)) act.current.pickInTab(r); else act.current.pick(r) },
+    onClick: (e: React.MouseEvent) => { if (newTab(e) && (r.kind === 'sessions' || r.kind === 'apps' || r.kind === 'artifacts')) return; e.preventDefault(); if (newTab(e)) act.current.pickInTab(r); else act.current.pick(r) },
   }
     switch (r.kind) {
     case 'sessions': return (
@@ -646,6 +658,16 @@ const PalRow = memo(function PalRow({ r, i, on, marked, query, home: homeDir, se
         <span className="pal-meta"><span className="pal-tag">{r.h.script ? 'Program' : 'Terminal'}</span>{timeAgo(r.h.mtime)}</span>
       </button>
     )
+    case 'apps': {
+      const { s, a } = r.x, off = a.archived ? 'Archived' : a.state !== 'open' ? 'Closed' : a.off ? 'Stopped' : ''
+      return (
+        <a {...props} href={appUrl(a.id)} draggable={false}>
+          <span className="pal-icon"><AppIcon size={15} /></span>
+          <span className="pal-main"><span className="pal-title">{a.name}</span>{sub(r, a.reason)}</span>
+          <span className="pal-meta">{off && <span className="pal-tag">{off}</span>}{machineOf(s.id) && <span className="pal-tag">{labelOf(machineOf(s.id))}</span>}{timeAgo(a.ts)}</span>
+        </a>
+      )
+    }
     case 'artifacts': return (
       <a {...props} href={windowUrl(r.a.name)} draggable={false}>
         <span className="pal-icon"><ArtifactIcon size={15} /></span>
@@ -700,6 +722,15 @@ function PalPreview({ r, q, contents, sel }: { r: Row | undefined; q: string; co
   if (r?.kind === 'sessions') content = <SessionPreview s={r.s} q={contents ? q : ''} seq={r.seq} />
   else if (r?.kind === 'history') content = <HistoryPreview h={r.h} q={q} />
   else if (r?.kind === 'folders') content = <FolderPreview f={r.f} />
+  else if (r?.kind === 'apps') content = (
+    <div className="pv">
+      <div className="pv-head"><span className="pal-icon"><AppIcon size={18} /></span><div className="pv-names">
+        <div className="pv-title">{r.x.a.name}</div>
+        {r.x.a.reason && <div className="pv-sub pv-wrap">{withMarks(r.x.a.reason, q)}</div>}
+      </div></div>
+      {settled === key ? <ArtifactFrame target={{ app: r.x.a.id }} /> : <div className="pv-body" />}
+    </div>
+  )
   else if (r?.kind === 'artifacts') content = (
     <div className="pv">
       <div className="pv-head"><span className="pal-icon"><ArtifactIcon size={18} /></span><div className="pv-names">
