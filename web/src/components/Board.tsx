@@ -90,6 +90,8 @@ function setMini(sid: string, key: string, version: number | null) {
   localStorage.setItem(`${MINI_KEY}.${sid}`, JSON.stringify(next))
   changed()
 }
+// The rows of In work that you dismissed are kept in the same way.
+const goneKey = (id: string) => `gone:work:${id}`
 // For a card with no time of its last change: a number from what it says. Its progress does not count.
 const versionOf = (card: CardLook) => lineOf(JSON.stringify({ ...card, progress: undefined }))
 
@@ -236,7 +238,10 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
     const s = sorted(list)
     return new Set(s.map(prio)).size <= 1 ? <Pack keys={s.map((i) => i.id)}>{s.map(card)}</Pack> : <div className="board-cols">{s.map(card)}</div>
   }
-  const work = Object.entries(b.work)
+  // The row of an archived session stays until you dismiss it (Work); then it is with the filed items. It
+  // comes back when the session does, or when its row changes.
+  const dismissed = (id: string) => id !== sid && minisOf(sid)[goneKey(id)] === b.work[id].t && !!st.sessions.find((x) => x.id === id || localId(x.id) === id)?.archived
+  const work = Object.keys(b.work).filter((id) => !dismissed(id)), oldWork = Object.keys(b.work).filter(dismissed)
   const hidden = b.items.filter((i) => i.hidden)
   const iconOf = (k: string, icon?: string) => icon ? <WsIcon name={icon} size={13} /> : <Lucide name={OWN_ICONS[k] ?? 'board'} size={13} />
   // A section with nothing in it does not show; Needs you and You can test now say so, unless the
@@ -245,7 +250,7 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
     const items = shown.filter((i) => sectionOfItem(b, i) === k), live = b.live.filter((e) => sectionOfLive(b, e) === k)
     const chosen = !b.sections || b.sections.some((s) => s.id === k)
     let n: number | undefined = items.length, body: React.ReactNode
-    if (k === 'work') { if (!work.length) return null; n = work.length; body = <Work sid={sid} /> }
+    if (k === 'work') { if (!work.length) return null; n = work.length; body = <Work sid={sid} ids={work} /> }
     else if (k === 'live') { if (!live.length && !chosen) return null; n = undefined; body = <Live sid={sid} /> }
     else if (k === 'needs') { if (!items.length && !chosen) return null; body = items.length ? cards(items) : <Empty text="Nothing needs you now." /> }
     else { if (!items.length && !live.length) return null; n += live.length; body = <>{items.length > 0 && cards(items)}{live.length > 0 && <LiveCards sid={sid} list={live} />}</> }
@@ -260,8 +265,9 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   // The archive has the same columns, also for a section that shows only there. It folds on its own.
   const filedSection = ({ id: k, name, icon }: BoardSection): React.ReactNode => {
     const gone = hidden.filter((i) => sectionOfItem(b, i) === k), filed = b.filed.filter((f) => sectionOfFiled(b, f) === k)
-    if (!gone.length && !filed.length) return null
-    return <Section key={k} k={k} foldKey={`filed:${foldKey(k)}`} grab={grab} drag={drag} icon={iconOf(k, icon)} text={name} n={gone.length + filed.length} folded={folded} fold={fold}><Filed sid={sid} filed={filed} hidden={gone} /></Section>
+    const rows = k === 'work' ? oldWork : []
+    if (!gone.length && !filed.length && !rows.length) return null
+    return <Section key={k} k={k} foldKey={`filed:${foldKey(k)}`} grab={grab} drag={drag} icon={iconOf(k, icon)} text={name} n={gone.length + filed.length + rows.length} folded={folded} fold={fold}>{rows.length > 0 && <Work sid={sid} ids={rows} />}{gone.length + filed.length > 0 && <Filed sid={sid} filed={filed} hidden={gone} />}</Section>
   }
   const columns = archive ? fillColumns(boardColumns, order) : boardColumns
   const drawn = archive ? Object.fromEntries(list.map((s) => [s.id, filedSection(s)])) : sections
@@ -272,9 +278,9 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
         <span className="board-title"><IconText text={b.title || 'Board'} /></span>
         <span className="muted board-updated">Updated {timeAgo(b.updated)}</span>
         <span className="grow" />
-        {(b.filed.length > 0 || hidden.length > 0) && (
+        {(b.filed.length > 0 || hidden.length > 0 || oldWork.length > 0) && (
           <button className={`reply-btn board-archive-btn${archive ? ' on' : ''}`} data-pid="board-archive" aria-pressed={archive} onClick={() => setArchive(!archive)}>
-            {archive ? <><ChevronIcon size={11} className="back" /> Board</> : <><Lucide name="filed" size={13} /> Filed <span className="board-n">{b.filed.length + hidden.length}</span></>}
+            {archive ? <><ChevronIcon size={11} className="back" /> Board</> : <><Lucide name="filed" size={13} /> Filed <span className="board-n">{b.filed.length + hidden.length + oldWork.length}</span></>}
           </button>
         )}
         {send}
@@ -818,12 +824,12 @@ function ChromeLink({ url, text }: { url: string; text: string }) {
 }
 
 // In work: one card for each session, one column. A crossed-off step has its check at the right.
-function Work({ sid }: { sid: string }) {
+function Work({ sid, ids }: { sid: string; ids: string[] }) {
   const st = useStore()
   const b = st.boards[sid]
   if (!b) return null
   // This session first, then its children in the order they came.
-  const rows = Object.entries(b.work).sort(([a, x], [c, y]) => (a === sid ? -1 : c === sid ? 1 : x.t - y.t))
+  const rows = Object.entries(b.work).filter(([id]) => ids.includes(id)).sort(([a, x], [c, y]) => (a === sid ? -1 : c === sid ? 1 : x.t - y.t))
   return (
     <Pack keys={rows.map(([id]) => id)} min={340}>
       {rows.map(([id, w]) => {
@@ -832,7 +838,9 @@ function Work({ sid }: { sid: string }) {
         const m = miniOf(sid, `work:${id}`, w.t)
         return (
           <div key={id} className={`board-card bw-row${m.cls}`} data-pid={`board-work-${id}`} data-item={`work:${id}`} data-note-box="" {...m.card}>
-            <div className="bw-who" {...m.title}><span dangerouslySetInnerHTML={{ __html: session(id) }} />{s && <span className={`bw-status st-${s.status}`}>{s.status === 'working' ? 'working' : s.status === 'asking' ? 'waits for you' : s.status === 'permission' ? 'needs permission' : 'idle'}</span>}<span className="grow" /><Badge card={w} /></div>
+            <div className="bw-who" {...m.title}><span dangerouslySetInnerHTML={{ __html: session(id) }} />{s && <span className={`bw-status st-${s.archived ? 'archived' : s.status}`}>{s.archived ? 'archived' : s.status === 'working' ? 'working' : s.status === 'asking' ? 'waits for you' : s.status === 'permission' ? 'needs permission' : 'idle'}</span>}<span className="grow" /><span className="card-ctl"><Badge card={w} />{id !== sid && s?.archived && (minisOf(sid)[goneKey(id)] === w.t
+              ? <button className="icon-btn bi-hide" aria-label="Put it back on the board" data-tip="Put it back on the board" data-pid={`board-back-work-${id}`} onClick={() => setMini(sid, goneKey(id), null)}><UndoIcon size={13} /></button>
+              : <button className="icon-btn bi-hide" aria-label="Dismiss" data-pid={`board-hide-work-${id}`} onClick={() => setMini(sid, goneKey(id), w.t)}><XIcon size={13} /></button>)}</span></div>
             {!m.mini && <>
             {(w.now || w.icon) && <div className="bw-now"><CardIcon card={w} /><CardText sid={sid} code={`work:${id}`} part={`work:${id}:now:${w.now}`} html={renderInline(w.now)} /></div>}
             <Progress sid={sid} id={`work:${id}`} card={w} />
