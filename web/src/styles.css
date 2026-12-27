@@ -84,6 +84,9 @@ code, pre, .mono { font-family: var(--mono); font-size: calc(12.5px * var(--fs, 
 .read-only-note { margin: 0; padding: 14px 16px; text-align: center; flex: none; }
 .empty { color: var(--muted); padding: 40px; text-align: center; }
 .icon { flex: none; vertical-align: -2px; }
+/* An icon in the text of an agent (lucide.ts): its middle is at the middle of the capitals.
+   No margin, also as the first child of a block (.md-block > :first-child). */
+.text-icon { display: inline-block; width: 1.1em; height: 1.1em; flex: none; vertical-align: calc(.5cap - .55em); margin: 0 !important; }
 
 .app { display: flex; height: 100%; }
 main { min-width: 0; height: 100%; overflow: hidden; flex: 1; display: flex; flex-direction: column; }
@@ -2537,7 +2540,8 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .pal-search input { flex: 1; min-width: 0; border: none; outline: none; background: none; color: var(--text); font: inherit; font-size: 15px; padding: 0; }
 .pal-close { display: none; flex: none; padding: 9px; margin: -9px -9px -9px -3px; }
 .pal-sort { flex: none; display: inline-flex; align-items: center; gap: 5px; margin: -4px 0; border: none; border-radius: 5px; background: var(--panel); color: var(--muted); font: inherit; font-size: 12px; padding: 3px 8px; cursor: pointer; white-space: nowrap; }
-/* The middle of the icon at the middle of the capitals. */
+/* The middle of the icon at the middle of the capitals.
+   No margin, also as the first child of a block (.md-block > :first-child). */
 .pal-sort svg { position: relative; top: -1px; }
 .pal-sort:hover { color: var(--text); }
 /* A toggle: an outline when it is off, the accent fill when it is on. */

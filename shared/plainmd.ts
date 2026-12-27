@@ -8,6 +8,7 @@ export function plainMd(md: string, urls = false): string {
   return md
     .replace(/^[ \t]*(```|~~~)[^\n]*\n([\s\S]*?)(?:^[ \t]*\1[ \t]*$|(?![\s\S]))/gm, (_, _f, body: string) => keep(body))
     .replace(/(`+)([^\n]*?[^`\n])\1(?!`)/g, (_, _t, body: string) => keep(body.trim()))
+    .replace(/:lucide-[a-z0-9-]+:[ \t]?/g, '')
     .replace(/<\/?(?:answer|details|consider|ask|draft|review|run|raise|close)\b((?:"[^"]*"|[^">])*)>/g, (_, attrs: string) => {
       const title = /\btitle="([^"]*)"/.exec(attrs)?.[1]
       return title ? ` ${title}: ` : ' '

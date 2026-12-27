@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, boardDraft, changed, composerOf, media, draftsOf, dropBoardDraft, hasContent, loadBoard, localId, machineOf, removeDraft, requestSend, select, setBoardDraft, setPanel, tickStep, useStore, type BoardDraft, type LineDraft } from '../store.ts'
 import { BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, type BoardItem, type BoardSection, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
+import { stripIcons } from '../../../shared/lucidetext.ts'
 import { renderInline, renderText, timeAgo } from '../util.ts'
 import { addLine } from '../review.ts'
 import { RichInput } from './Inputs.tsx'
@@ -23,6 +24,7 @@ import { Lucide } from './BoardIcons.tsx'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { critterUrl } from '../critterIcon.tsx'
 import { sessionUrl } from '../url.ts'
+import { IconText } from './IconText.tsx'
 import { ChevronIcon, CommentIcon, PlusIcon, UndoIcon, XIcon } from './Icons.tsx'
 import type { Task } from '../../../shared/types.ts'
 import '../board.css'
@@ -236,7 +238,7 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   return (
     <div className="board" data-pid="board">
       <div className="board-top">
-        <span className="board-title">{b.title || 'Board'}</span>
+        <span className="board-title"><IconText text={b.title || 'Board'} /></span>
         <span className="muted board-updated">Updated {timeAgo(b.updated)}</span>
         <span className="grow" />
         {(b.filed.length > 0 || hidden.length > 0) && (
@@ -265,7 +267,7 @@ function Section({ k, foldKey, icon, text, n, folded, fold, grab, drag, children
   return (
     <section className={`board-section${closed ? ' closed' : ''}${drag?.from === k ? ' dragging' : ''}${drag?.to?.before === k ? ' drop' : ''}`} data-pid={`board-${k}`} data-section={k}>
       <button className="board-band" aria-expanded={!closed} onPointerDown={grab(k, () => fold(foldKey))} onClick={(e) => { if (e.detail === 0) fold(foldKey) }}>
-        <ChevronIcon size={11} className="chevron" />{icon} {text}{n ? <span className="board-n">{n}</span> : null}
+        <ChevronIcon size={11} className="chevron" />{icon} <span><IconText text={text} /></span>{n ? <span className="board-n">{n}</span> : null}
       </button>
       <div className="board-section-body" hidden={closed}>{children}</div>
     </section>
@@ -314,7 +316,7 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
     return (
       <div className="board-item folded drafted" data-pid={pid}>
         <Lucide name={d.act === 'hide' ? 'hide' : 'ack'} size={13} />
-        <span className="bi-title">{item.title}</span>
+        <span className="bi-title"><IconText text={item.title} /></span>
         <span className="muted bi-state">{FOLDED[d.act] ?? ''}</span>
         <button className="icon-btn" data-tip="Undo" onClick={undo}><UndoIcon size={13} /></button>
       </div>
@@ -323,7 +325,7 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
   if (item.ack && !open) {
     return (
       <button className="board-item folded acked" data-pid={pid} onClick={() => setOpen(true)}>
-        <Lucide name="ack" size={13} /><span className="bi-title">{item.title}</span>
+        <Lucide name="ack" size={13} /><span className="bi-title"><IconText text={item.title} /></span>
       </button>
     )
   }
@@ -336,16 +338,16 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
       <div className="bi-head">
         {fresh && <span className="bi-new" aria-label="New" />}
         <div className="bi-title" {...P(`${item.id}:title`)}><ReactButton sid={sid} place={titlePlace} mode="icon" className={`bi-kindreact k-${item.kind}${item.color ? ` c-${item.color}` : ''}`} idle={item.icon ? <WsIcon name={item.icon} size={13} /> : <Lucide name={item.kind} size={13} />} /><span dangerouslySetInnerHTML={{ __html: renderInline(item.title) }} /></div>
-        {item.badge && <span className={`bi-tag bi-badge${item.color ? ` c-${item.color}` : ''}`}>{item.badge}</span>}
+        {item.badge && <span className={`bi-tag bi-badge${item.color ? ` c-${item.color}` : ''}`}><IconText text={item.badge} /></span>}
         {item.sessions?.map((s) => <Critter key={s} id={s} />)}
         <button className="icon-btn bi-hide" aria-label="Hide" data-pid={`board-hide-${item.id}`} onClick={() => set('hide')}><XIcon size={13} /></button>
       </div>
-      {item.blocks && <div className="bi-blocks" {...P(`${item.id}:blocks`)}><Lucide name="blocks" size={13} /> <b>Holds back:</b> {item.blocks}</div>}
-      {item.later && <div className="bi-later" {...P(`${item.id}:later`)}>{item.later}</div>}
+      {item.blocks && <div className="bi-blocks" {...P(`${item.id}:blocks`)}><Lucide name="blocks" size={13} /> <b>Holds back:</b> <IconText text={item.blocks} /></div>}
+      {item.later && <div className="bi-later" {...P(`${item.id}:later`)}><IconText text={item.later} /></div>}
       {item.body && <div className="bi-body md" {...P(`${item.id}:body`)} dangerouslySetInnerHTML={{ __html: renderText(item.body) }} />}
       {item.steps?.length ? <Steps sid={sid} item={item} /> : null}
       {item.files?.length ? (
-        <div className="bi-files">{item.files.map((f) => <button key={f.path} className="reply-btn" onClick={() => openFile(sid, f.path, false, undefined, undefined, isDoc(f.path))}><FileTypeIcon name={f.path} /><span>{f.name || f.path.split(/[\\/]/).pop()}</span></button>)}</div>
+        <div className="bi-files">{item.files.map((f) => <button key={f.path} className="reply-btn" onClick={() => openFile(sid, f.path, false, undefined, undefined, isDoc(f.path))}><FileTypeIcon name={f.path} /><span>{f.name ? <IconText text={f.name} /> : f.path.split(/[\\/]/).pop()}</span></button>)}</div>
       ) : null}
       {item.options?.length ? (
         <div className="bi-options">{item.options.map((o) => <button key={o} className={`chip${picked.has(o) ? ' on' : ''}`} onClick={() => pick(o)} dangerouslySetInnerHTML={{ __html: renderInline(o) }} />)}</div>
@@ -405,7 +407,7 @@ function Steps({ sid, item }: { sid: string; item: BoardItem }) {
 // the row of emoji, with + for more and a comment button. A reaction is a comment with an emoji alone
 // on its place (FileNotes.tsx LineDraft, reaction): its item (code), its line and its quote.
 type Place = { code: string; line: number; quote: string }
-const plainText = (md: string) => md.replace(/[*_`]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim()
+const plainText = (md: string) => stripIcons(md).replace(/[*_`]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim()
 
 // Only reactions not sent yet show: once they went, the agent acts on them, and the board is fresh.
 function reactsOf(sid: string, p: Place) {
@@ -544,7 +546,7 @@ function Pack({ keys, children, min = 300, gap = 10 }: { keys: string[]; childre
 // The category as a tiny pill: its icon in its colour, and its name.
 const TagPill = ({ tag }: { tag: string }) => {
   const known = (BOARD_TAGS as readonly string[]).includes(tag)
-  return <span className={`bi-tag${known ? ` t-${tag}` : ''}`}><Lucide name={known ? tag : 'tag'} size={10} />{tag}</span>
+  return <span className={`bi-tag${known ? ` t-${tag}` : ''}`}>{!tag.includes(':lucide-') && <Lucide name={known ? tag : 'tag'} size={10} />}<IconText text={tag} /></span>
 }
 
 // A session as its critter alone, a link that shows it; its name is in the tip.
@@ -571,7 +573,7 @@ function LiveCards({ sid, list }: { sid: string; list: LiveEntry[] }) {
         <div className="board-card" data-note-box="">
           {lists.map((x) => (
             <div key={x.id} className="bl-list" data-item={`live:${x.id}`} data-pid={`board-live-${x.id}`}>
-              <div className="bl-list-head" {...P(`live:${x.id}:head`)}>{x.label}{x.value && <span className="muted"> · {x.value}</span>}{x.session && <Critter id={x.session} />}</div>
+              <div className="bl-list-head" {...P(`live:${x.id}:head`)}><IconText text={x.label} />{x.value && <span className="muted"> · <IconText text={x.value} /></span>}{x.session && <Critter id={x.session} />}</div>
               {x.note && <div className="bl-note" dangerouslySetInnerHTML={{ __html: renderInline(x.note) }} />}
               <ul className="bl-lines">{x.lines!.map((l, i) => <ListLine key={i} sid={sid} code={`live:${x.id}`} part={`live:${x.id}:${lineText(l)}`} text={lineText(l)} marker="•" detail={typeof l === 'string' ? undefined : l} />)}</ul>
             </div>
@@ -626,11 +628,11 @@ function LiveRow({ x }: { x: LiveEntry }) {
   const plain = !x.url && !/`/.test(x.value)
   return (
     <div className="bl-row" data-item={`live:${x.id}`} data-pid={`board-live-${x.id}`} {...P(`live:${x.id}`)}>
-      <div className="bl-label">{x.label}</div>
+      <div className="bl-label"><IconText text={x.label} /></div>
       <div>
-        {web ? <a className="bl-value" href={x.url} target="_blank" rel="noopener">{x.value}</a>
+        {web ? <a className="bl-value" href={x.url} target="_blank" rel="noopener"><IconText text={x.value} /></a>
           : x.url ? <ChromeLink url={x.url} text={x.value} />
-          : <span className={`bl-value${plain ? ' copyable' : ''}`} {...(plain ? { 'data-copy': x.value } : {})} dangerouslySetInnerHTML={{ __html: renderInline(x.value) }} />}
+          : <span className={`bl-value${plain ? ' copyable' : ''}`} {...(plain ? { 'data-copy': stripIcons(x.value) } : {})} dangerouslySetInnerHTML={{ __html: renderInline(x.value) }} />}
         {x.session && <Critter id={x.session} />}
         {x.note && <div className="bl-note" dangerouslySetInnerHTML={{ __html: renderInline(x.note) }} />}
       </div>
@@ -647,7 +649,7 @@ function ChromeLink({ url, text }: { url: string; text: string }) {
     catch { await navigator.clipboard.writeText(url).catch(() => {}); setNote('Copied: paste it in the address bar') }
     setTimeout(() => setNote(''), 2500)
   }
-  return <><button className="link bl-value" onClick={() => void go()}>{text}</button>{note && <span className="muted bl-flash"> {note}</span>}</>
+  return <><button className="link bl-value" onClick={() => void go()}><IconText text={text} /></button>{note && <span className="muted bl-flash"> {note}</span>}</>
 }
 
 // In work: one card for each session, one column. A crossed-off step has its check at the right.
@@ -727,14 +729,14 @@ function Filed({ sid, filed, hidden }: { sid: string; filed: FiledItem[]; hidden
     <div className="board-filed-list">
       {hidden.map((i) => (
         <div key={i.id} className="board-card bf-row hidden-item">
-          <div className="bf-title">{i.title}</div>
+          <div className="bf-title"><IconText text={i.title} /></div>
           <div className="muted">You hid it. The agent files or removes it.</div>
         </div>
       ))}
       {filed.map((f, k) => (
         <div key={`${f.id}-${k}`} className="board-card bf-row" data-pid={`board-filed-${f.id}`} data-item={f.id} data-note-box="">
           <div className="bf-meta"><span className="muted bi-time">{new Date(f.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>{f.tag && <TagPill tag={f.tag} />}</div>
-          <div className="bf-title" {...P(`filed:${f.id}:${f.t}`)}>{f.title}</div>
+          <div className="bf-title" {...P(`filed:${f.id}:${f.t}`)}><IconText text={f.title} /></div>
           {f.result && <div className="bf-result" dangerouslySetInnerHTML={{ __html: renderInline(f.result) }} />}
           {f.quote && <div className="bf-quote">You: {f.quote}</div>}
           {f.source && (/^\d+$/.test(f.source)

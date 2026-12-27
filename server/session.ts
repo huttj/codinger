@@ -6,6 +6,7 @@
 // turns. A server restart leaves a busy process running for the next server
 // (server/proc.ts); an idle one ends, and the next send resumes it with --resume.
 
+import { stripIcons } from '../shared/lucidetext.ts'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -1051,7 +1052,7 @@ export function pushBody(events: Event[], status: string): string | null {
   return clip(plain(answer ?? last.replace(/<[^>]*>[\s\S]*?<\/[^>]*>/g, '').trim().split(/\n\s*\n/)[0] ?? '')) || null
 }
 
-const plain = (t: string) => t
+const plain = (t: string) => stripIcons(t)
   .replace(/```[\s\S]*?```/g, ' ')
   .replace(/<\/?[a-z][^>]*>/g, ' ')
   .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')

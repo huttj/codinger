@@ -5,6 +5,7 @@
 // parent's board too.
 
 import type { ImageRef } from './types.ts'
+import { stripIcons } from './lucidetext.ts'
 
 // The path of comments and reactions on a board (web/src/components/Board.tsx through FileNotes.tsx):
 // their code is the item's id, their quote the passage.
@@ -141,13 +142,15 @@ const MAX_SECTIONS = 12, MAX_ITEMS = 60, MAX_FILED = 400, MAX_THREAD = 40
 // The agent changed an item after the user's reply on it: that answers the reply (unhandled).
 const answer = (it: BoardItem, now: number) => { if (it.thread?.at(-1)?.from === 'user') it.thread = [...it.thread, { from: 'agent' as const, text: '(changed the item)', t: now }].slice(-MAX_THREAD) }
 const str = (v: unknown, max: number): string => typeof v === 'string' ? v.slice(0, max) : ''
+// A short text: an icon in it (shared/lucidetext.ts) does not count, and is not cut.
+const short = (v: unknown, max: number): string => { const s = str(v, max + 200); return stripIcons(s).length <= max ? s : stripIcons(s).slice(0, max) }
 const list = (v: unknown, max: number, len = 300): string[] => Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).slice(0, max).map((x: string) => x.slice(0, len)) : []
 const idOf = (v: unknown) => { const s = str(v, 60).trim(); if (!/^[\w.-]+$/.test(s)) throw new Error(`Give each item an id of letters, digits, "-", "_" or "." (got "${s}")`); return s }
 
 // The icon, badge and colour of a card: null or an empty text takes one off; what is not given stays.
 function setLook(it: BoardItem, o: any) {
   if (typeof o.icon === 'string' || o.icon === null) { const v = str(o.icon, 60).trim(); if (v) it.icon = v; else delete it.icon }
-  if (typeof o.badge === 'string' || o.badge === null) { const v = str(o.badge, 24).trim(); if (v) it.badge = v; else delete it.badge }
+  if (typeof o.badge === 'string' || o.badge === null) { const v = short(o.badge, 24).trim(); if (v) it.badge = v; else delete it.badge }
   if (BOARD_COLORS.includes(o.color)) it.color = o.color; else if (o.color === null || o.color === '') delete it.color
 }
 
@@ -200,7 +203,7 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         if (o.blocks) it.blocks = str(o.blocks, 300)
         if (o.urgent) it.urgent = true
         if (o.important) it.important = true
-        if (o.tag) it.tag = str(o.tag, 30).toLowerCase()
+        if (o.tag) it.tag = short(o.tag, 30).toLowerCase()
         setLook(it, o)
         if (o.section) it.section = str(o.section, 60)
         const steps = stepsIn(o.steps, was?.steps, now); if (steps.length) it.steps = steps
@@ -223,7 +226,7 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         if (o.blocks === null || o.blocks === '') delete it.blocks; else if (typeof o.blocks === 'string') it.blocks = str(o.blocks, 300)
         if (typeof o.urgent === 'boolean') { if (o.urgent) it.urgent = true; else delete it.urgent }
         if (typeof o.important === 'boolean') { if (o.important) it.important = true; else delete it.important }
-        if (o.tag === null || o.tag === '') delete it.tag; else if (typeof o.tag === 'string') it.tag = str(o.tag, 30).toLowerCase()
+        if (o.tag === null || o.tag === '') delete it.tag; else if (typeof o.tag === 'string') it.tag = short(o.tag, 30).toLowerCase()
         setLook(it, o)
         if (o.section === null || o.section === '') delete it.section; else if (typeof o.section === 'string') it.section = str(o.section, 60)
         if (Array.isArray(o.steps)) { const steps = stepsIn(o.steps, it.steps, now); if (steps.length) it.steps = steps; else delete it.steps }
@@ -343,7 +346,7 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         for (const s of o.list) {
           const id = idOf(s?.id)
           if (next.some((x) => x.id === id)) throw new Error(`sections: "${id}" is there twice`)
-          const name = str(s.name, 60).trim() || b.sections?.find((x) => x.id === id)?.name || (isOwn(id) ? OWN_SECTIONS[id] : '')
+          const name = short(s.name, 60).trim() || b.sections?.find((x) => x.id === id)?.name || (isOwn(id) ? OWN_SECTIONS[id] : '')
           if (!name) throw new Error(`sections: give "${id}" a name`)
           const icon = str(s.icon, 60) || b.sections?.find((x) => x.id === id)?.icon
           next.push({ id, name, ...(icon ? { icon } : {}) })

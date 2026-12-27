@@ -5,6 +5,7 @@ import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, select, s
 import { HoldCard, HoldDone, ReadDone, RemoteHold, StartCard, AppAsk, EncryptionAsk, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
+import { IconText } from './IconText.tsx'
 import { holdKeyboard, kTokens, linkText, renderInline, renderMd, renderText } from '../util.ts'
 import { AssistantMessage, type Reaction } from './AssistantMessage.tsx'
 import { focusField, RichInput, Thumbs } from './Inputs.tsx'
@@ -915,7 +916,7 @@ export function PartHead({ p, sid }: { p: Part; sid?: string }) {
     </div>)}
     {p.kind === 'board' && <SentBoard p={p} sid={sid} />}
     {p.kind === 'answer' && <div className="answer-q" dangerouslySetInnerHTML={{ __html: renderInline(p.question.split('\n')[0]) }} />}
-    {p.kind === 'answer' && p.choices?.length ? <div className="answer-choices">{p.choices.map(linkText).join('; ')}</div> : null}
+    {p.kind === 'answer' && p.choices?.length ? <div className="answer-choices"><IconText text={p.choices.map(linkText).join('; ')} /></div> : null}
   </>
 }
 

@@ -4,27 +4,17 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { WS_ICONS, WS_ICON_NAMES } from '../../../shared/wsicons.ts'
-import lucideUrl from '../../../shared/lucide.json?url'
+import { allIcons, loadIcons, onIcons, type AllIcons as All } from '../lucide.ts'
 
-// name → [the inside of its SVG, its search words]
-type All = Record<string, [string, string]>
-let all: All | null = null
-let loading: Promise<All> | null = null
-const listeners = new Set<() => void>()
-function loadAll(): Promise<All> {
-  return loading ??= fetch(lucideUrl).then((r) => r.json()).then((x: All) => { all = x; for (const l of listeners) l(); return x })
-}
 // Every icon, once it came; asks for it the first time.
 function useAll(need = true): All | null {
   const [, tick] = useState(0)
   useEffect(() => {
-    if (all || !need) return
-    const l = () => tick((n) => n + 1)
-    listeners.add(l)
-    void loadAll()
-    return () => { listeners.delete(l) }
+    if (allIcons() || !need) return
+    void loadIcons()
+    return onIcons(() => tick((n) => n + 1))
   }, [need])
-  return all
+  return allIcons()
 }
 
 const svg = (body: string, size: number) => <svg className="icon ws-icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden dangerouslySetInnerHTML={{ __html: body }} />

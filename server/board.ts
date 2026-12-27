@@ -9,6 +9,7 @@ import { DATA, saveImage } from './store.ts'
 import { readSafe, writeSafeQuiet } from './safefile.ts'
 import type { Tool } from './mcp.ts'
 import type { Part, SessionMeta } from '../shared/types.ts'
+import { stripIcons } from '../shared/lucidetext.ts'
 import { BOARD_COLORS, BOARD_KINDS, BOARD_PATH, applyOps, blocking, boardUsed, emptyBoard, openFor, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, unhandled, type Board, type BoardItem, type BoardOp } from '../shared/board.ts'
 
 const DIR = path.join(DATA, 'boards')
@@ -113,7 +114,7 @@ export function boardTool(sid: string): Tool {
       save(sid, b)
       // An item that now holds back work reaches the user outside the board too.
       const m = deps.meta(sid)
-      for (const i of b.items) if (blocking(i) && !before.has(i.id)) deps.push?.({ title: m?.title ?? 'Board', body: `Blocks work: ${i.title}`.slice(0, 180), session: sid })
+      for (const i of b.items) if (blocking(i) && !before.has(i.id)) deps.push?.({ title: m?.title ?? 'Board', body: `Blocks work: ${stripIcons(i.title)}`.slice(0, 180), session: sid })
       // A child's row goes on its parent's board too.
       const work = ops.filter((o) => ['work', 'unwork', 'step', 'done', 'clear_done'].includes(o.op))
       const parent = deps.meta(sid)?.parentId

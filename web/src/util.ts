@@ -9,6 +9,8 @@ import { api, here, localId, machineOf, media, pageSandbox, state } from './stor
 import { mentioned } from './mdlive.ts'
 import { critterUrl } from './critterIcon.tsx'
 import { sessionUrl } from './url.ts'
+import { ICON_CODE } from '../../shared/lucidetext.ts'
+import { allIcons, textIcon } from './lucide.ts'
 
 export const marked = new Marked(
   markedHighlight({ emptyLangClass: 'hljs', langPrefix: 'hljs language-', highlight: (code, lang) => linkUrls(highlight(code, lang)) }),
@@ -19,7 +21,7 @@ export const marked = new Marked(
       image: ({ href, text }) => mediaHtml(href, text),
       link(token) { return sessionLink(token.href, this.parser.parseInline(token.tokens)) },
     },
-    extensions: [highlightMark(), mention()],
+    extensions: [highlightMark(), mention(), icon()],
   },
 )
 
@@ -41,6 +43,20 @@ function mention(): TokenizerAndRendererExtension {
     renderer(token) {
       return `<a class="session-link has-critter" href="${escapeHtml(token.href)}" data-session="${token.id}">${critterAnd(token.icon, escapeHtml(token.title))}</a>`
     },
+  }
+}
+
+// :lucide-circle-check: is that Lucide icon (lucide.ts). In code it stays text.
+function icon(): TokenizerAndRendererExtension {
+  return {
+    name: 'icon',
+    level: 'inline',
+    start: (src) => { const i = src.indexOf(':lucide-'); return i < 0 ? undefined : i },
+    tokenizer(src) {
+      const m = ICON_CODE.exec(src)
+      if (m?.index === 0) return { type: 'icon', raw: m[0], id: m[1] }
+    },
+    renderer: (token) => textIcon(token.id),
   }
 }
 
@@ -218,7 +234,8 @@ function cachedHtml(make: (md: string) => string): (md: string, sid?: string) =>
     let html = kept.get(md)
     if (html == null) {
       html = make(md)
-      if (!/session:|@[0-9a-f]{8}/.test(md)) {
+      // Nor one with an icon, until the icons came.
+      if (!/session:|@[0-9a-f]{8}/.test(md) && (allIcons() || !md.includes(':lucide-'))) {
         if (kept.size >= 2000) kept.delete(kept.keys().next().value!)
         kept.set(md, html)
       }
@@ -235,7 +252,7 @@ const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 const textMarked = new Marked(
   markedHighlight({ emptyLangClass: 'hljs', langPrefix: 'hljs language-', highlight: (code, lang) => linkUrls(highlight(code, lang)) }),
   {
-    gfm: true, breaks: false, extensions: [highlightMark(), mention()],
+    gfm: true, breaks: false, extensions: [highlightMark(), mention(), icon()],
     renderer: { html: ({ text }) => escapeHtml(text), codespan: urlCode, link(token) { return sessionLink(token.href, this.parser.parseInline(token.tokens)) } },
   },
 )
