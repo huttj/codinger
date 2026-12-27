@@ -6,6 +6,7 @@ import { HoldCard, HoldDone, ReadDone, RemoteHold, StartCard, AppAsk, Encryption
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
 import { IconText } from './IconText.tsx'
+import { critterUrl } from '../critterIcon.tsx'
 import { holdKeyboard, kTokens, linkText, renderInline, renderMd, renderText } from '../util.ts'
 import { AssistantMessage, type Reaction } from './AssistantMessage.tsx'
 import { focusField, RichInput, Thumbs } from './Inputs.tsx'
@@ -1028,7 +1029,7 @@ const OPEN_APP = 'mcp__codinger__open_app'
 const ENCRYPTION = 'mcp__codinger__hub_encryption'
 const START_SESSION = 'mcp__codinger__start_session'
 const MAIL_TOOL: Record<string, string> = {
-  mcp__codinger__send_message: 'Message', mcp__codinger__reply: 'Reply', mcp__codinger__spawn_session: 'New session', mcp__codinger__start_session: 'New session', mcp__codinger__stop_session: 'Stop', mcp__codinger__edit_queue: 'Queue',
+  mcp__codinger__send_message: 'Message', mcp__codinger__reply: 'Reply', mcp__codinger__spawn_session: 'New session', mcp__codinger__start_session: 'New session', mcp__codinger__stop_session: 'Stop', mcp__codinger__archive_session: 'Archive', mcp__codinger__edit_queue: 'Queue',
 }
 // What an edit_queue call did, by its action.
 const QUEUE_ACTION: Record<string, string> = { list: 'Messages waiting for', remove: 'Took back a message to', flush: 'Took back all messages to', replace: 'Changed a message to', send_now: 'Sent into the turn of' }
@@ -1046,9 +1047,9 @@ function MailTool({ b, result }: { b: Extract<Block, { type: 'tool_use' }>; resu
   return (
     <div className={`tool codinger-line${result?.isError ? ' err' : ''}${result ? '' : ' running'}`}>
       <button className="tool-line" onClick={() => setOpen(!open)}>
-        <span className="tool-icon"><MailIcon size={13} /></span>
+        <span className="tool-icon">{target ? <img className="tool-critter" src={critterUrl(target.look)} alt="" /> : <MailIcon size={13} />}</span>
         <span className="tool-name">{i.interrupt === true ? 'Interrupt' : MAIL_TOOL[b.name]}</span>
-        <span className="tool-sum">{b.name === 'mcp__codinger__stop_session' ? `Stopped ${name}` : b.name === 'mcp__codinger__edit_queue' ? `${QUEUE_ACTION[String(i.action)] ?? 'Queue of'} ${name}${text ? `: ${text.split('\n')[0]}` : ''}` : `${b.name === 'mcp__codinger__spawn_session' || b.name === START_SESSION ? '' : 'To '}${name}${text ? `: ${text.split('\n')[0]}` : ''}`}</span>
+        <span className="tool-sum">{b.name === 'mcp__codinger__stop_session' ? `Stopped ${name}` : b.name === 'mcp__codinger__edit_queue' ? `${QUEUE_ACTION[String(i.action)] ?? 'Queue of'} ${name}${text ? `: ${text.split('\n')[0]}` : ''}` : `${b.name === 'mcp__codinger__spawn_session' || b.name === START_SESSION || b.name === 'mcp__codinger__archive_session' ? '' : 'To '}${name}${text ? `: ${text.split('\n')[0]}` : ''}`}</span>
         {target && <span className="tool-perm" role="button" title="Show that session" onClick={(ev) => { ev.stopPropagation(); select(target.id) }}><OpenIcon size={12} /></span>}
       </button>
       {open && (

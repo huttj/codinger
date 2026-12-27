@@ -1284,6 +1284,18 @@ export function queuedParts(sid: string, leftOpen: { key: string; label: string 
   return parts
 }
 
+// What the next send takes, for both Send buttons (the chat's and the board's). n: each comment,
+// reaction, answer and board reply on its own, and the text in the composer. mail: messages from other
+// sessions that wait for the end of the turn; they go in with any send. A slash command goes alone.
+export const isCommand = (c: { text: string; images: unknown[] }) => /^\/[\w:.-]+/.test(c.text.trim()) && !c.images.length
+export function sendCount(sid: string): { n: number; mail: number; total: number } {
+  const c = composerOf(sid)
+  if (isCommand(c)) return { n: 1, mail: 0, total: 1 }
+  const n = draftsOf(sid).filter(hasContent).length + (c.text.trim() || c.images.length ? 1 : 0)
+  const mail = (state.sessions.find((s) => s.id === sid)?.mail ?? []).filter((y) => !y.read && !y.held).length
+  return { n, mail, total: n + mail }
+}
+
 // mail: messages from other sessions wait to go in; the server adds them, so Send works with no parts.
 export async function sendQueued(sid: string, leftOpen: { key: string; label: string }[] = [], mail = false) {
   const parts = queuedParts(sid, leftOpen)

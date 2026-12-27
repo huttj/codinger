@@ -6,7 +6,7 @@ import { useProviders } from '../providers.ts'
 import type { BgTask, Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
-import { agentCallOf, api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, loadEvents, queuedParts, select, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, idFrom, machineOf, labelOf, localId, panelOf, panelLeft, setPanel, revealTool, type PanelTab } from '../store.ts'
+import { agentCallOf, api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, isCommand as isSlash, loadEvents, select, sendCount, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, idFrom, machineOf, labelOf, localId, panelOf, panelLeft, setPanel, revealTool, type PanelTab } from '../store.ts'
 import { newTab, sessionUrl } from '../url.ts'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
@@ -625,12 +625,10 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
   useEffect(() => { if (!open.length) setWarned(false) }, [open.length])
   useEffect(() => setWarned(false), [m.id])
   const slash = useSlashMenu(m.id, c.text, (text) => setComposer(m.id, { text }))
-  const isCommand = /^\/[\w:.-]+/.test(c.text.trim()) && !c.images.length
-  const n = isCommand ? 1 : queuedParts(m.id).length
+  const isCommand = isSlash(c)
   // Messages from other sessions that wait for the end of the turn go in with any send; with
   // nothing of yours, Send sends only them. A slash command goes alone.
-  const mail = isCommand ? 0 : (m.mail ?? []).filter((y) => !y.read && !y.held).length
-  const total = n + mail
+  const { n, mail, total } = sendCount(m.id)
   // A send that would re-cache a big, expired context waits for "Send anyway" in the bar above.
   const now = useNow()
   const cache = cacheOf(m, now)

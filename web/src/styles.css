@@ -1165,6 +1165,7 @@ button.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); w
 .tool-line { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; border: none; background: none; padding: 2px 4px; border-radius: 5px; color: var(--muted); font-size: calc(12.5px * var(--fs, 1)); }
 .tool-line:hover { background: rgba(127, 127, 127, .08); }
 .tool-icon { width: 18px; flex: none; display: inline-flex; justify-content: center; align-self: center; }
+.tool-critter { display: block; width: 16px; height: 16px; }
 .tool-name { font-weight: 600; color: var(--text); }
 .tool-sum { font-family: var(--mono); font-size: calc(12px * var(--fs, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
 .tool-perm { flex: none; align-self: center; display: inline-flex; color: var(--ok); }

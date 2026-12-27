@@ -9,7 +9,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, boardDraft, changed, composerOf, media, draftsOf, dropBoardDraft, hasContent, loadBoard, localId, machineOf, removeDraft, requestSend, select, setBoardDraft, setPanel, tickStep, useStore, type BoardDraft, type LineDraft } from '../store.ts'
+import { api, boardDraft, changed, composerKey, composerOf, media, draftsOf, dropBoardDraft, hasContent, isCommand, loadBoard, localId, machineOf, removeDraft, requestSend, select, sendCount, setBoardDraft, setPanel, tickStep, useKey, useStore, type BoardDraft, type LineDraft } from '../store.ts'
 import { BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, sectionOfFiled, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, type BoardFile, type BoardItem, type BoardSection, type CardLook, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
 import { stripIcons } from '../../../shared/lucidetext.ts'
 import { renderInline, renderText, timeAgo } from '../util.ts'
@@ -206,8 +206,7 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
     ro.observe(el)
     return () => ro.disconnect()
   }, [!!b])
-  const queued = draftsOf(sid).filter(hasContent).length + (composerOf(sid).text.trim() || composerOf(sid).images.length ? 1 : 0)
-  const send = queued > 0 && <button className="primary board-send" data-pid="board-send" onClick={() => requestSend(sid)}><Lucide name="send" size={13} /> Send {queued}</button>
+  const send = <BoardSend sid={sid} />
 
   if (!b || !boardUsed(b)) {
     const asked = boardDraft(sid, '', 'ask')
@@ -706,6 +705,15 @@ function Pack({ keys, children, min = 300, gap = 10 }: { keys: string[]; childre
 const TagPill = ({ tag }: { tag: string }) => {
   const known = (BOARD_TAGS as readonly string[]).includes(tag)
   return <span className={`bi-tag${known ? ` t-${tag}` : ''}`}>{!tag.includes(':lucide-') && <Lucide name={known ? tag : 'tag'} size={10} />}<IconText text={tag} /></span>
+}
+
+// Sends all that is queued, as the chat's Send does, with the same count.
+function BoardSend({ sid }: { sid: string }) {
+  useStore()
+  useKey(composerKey(sid))
+  const { n, mail, total } = sendCount(sid)
+  if (!total) return null
+  return <button className="primary board-send" data-pid="board-send" onClick={() => requestSend(sid)}>{isCommand(composerOf(sid)) ? 'Run' : <><Lucide name="send" size={13} /> Send {total}{!n && (mail === 1 ? ' message' : ' messages')}</>}</button>
 }
 
 // A session as its critter alone, a link that shows it; its name is in the tip.
