@@ -142,15 +142,7 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bl-label .card-ctl, .bl-list-head .card-ctl { float: right; margin-left: 8px; }
 .bi-hide { flex: none; margin: 0 -6px 0 0; padding: 2px; color: var(--muted); }
 .bi-hide:hover { color: var(--text); }
-/* The button that minimizes a card, and its arrow on a minimized card. It points down on an open card, as on a section. */
-.bi-min { flex: none; display: inline-flex; padding: 3px; line-height: 0; color: var(--muted); }
-button.bi-min { margin: 0 -2px 0 -4px; }
-button.bi-min .icon, button.bi-min svg { transform: rotate(90deg); }
-.bw-who button.bi-min, .bf-meta button.bi-min { margin-right: -6px; }
-.bl-label button.bi-min, .bl-list-head button.bi-min { margin-right: -6px; }
-.mini { cursor: pointer; }
-.mini .bi-min { margin-right: -6px; }
-.mini:hover .bi-min { color: var(--text); }
+.mini, [data-title] { cursor: pointer; }
 .mini .bi-badge { margin: 0; }
 .mini .bi-kindreact, .mini .card-icon { margin-right: 0; vertical-align: 0; line-height: 0; }
 .bl-mini { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
@@ -166,7 +158,7 @@ button.bi-min .icon, button.bi-min svg { transform: rotate(90deg); }
 .bi-body p { margin: 3px 0; white-space: pre-line; }
 /* An item's checklist, and its files. */
 /* How far the work is: a line and a bar, in the card's colour. */
-.bi-progress { margin-top: 6px; font-size: calc(13px * var(--fs, 1)); color: var(--muted); }
+.bi-progress { margin-top: 6px; padding-bottom: 5px; font-size: calc(13px * var(--fs, 1)); color: var(--muted); }
 .bp-line { display: flex; align-items: baseline; gap: 8px; }
 .bp-text { min-width: 0; overflow-wrap: anywhere; }
 .bp-meta { flex: none; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -185,7 +177,8 @@ button.bi-min .icon, button.bi-min svg { transform: rotate(90deg); }
 .bs-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .bi-steps li.done .bs-text { color: var(--muted); text-decoration: line-through; }
 .bs-who { flex: none; font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); }
-.bi-files { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+/* The documents of a card: at the right of its last line, before its button. */
+.bi-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; min-width: 0; }
 .bi-files .reply-btn { max-width: 100%; padding: 1px 8px; border-radius: 4px; }
 .bi-files .reply-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bi-options { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
@@ -280,7 +273,8 @@ button.bi-min .icon, button.bi-min svg { transform: rotate(90deg); }
 .bf-meta { display: flex; align-items: center; gap: 6px; }
 .bf-result { margin-top: 1px; }
 .bf-quote { margin-top: 2px; font-style: italic; }
-.bf-source { font-size: calc(13px * var(--fs, 1)); margin-top: 2px; }
+.bf-source { flex: none; font-size: calc(13px * var(--fs, 1)); }
+.bf-row .bi-foot { padding-top: 4px; }
 .bf-row.hidden-item { color: var(--muted); }
 
 /* The tab's count and the sent replies in the transcript. */
