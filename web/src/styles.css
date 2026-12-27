@@ -2385,7 +2385,10 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
    the last line. */
 .session-head.narrow.head-open .head-main { display: contents; }
 .session-head.narrow.head-open .head-title { flex: 1 1 0; min-width: 0; }
-.session-head.narrow.head-open .title-before, .session-head.narrow.head-open .head-sub { order: 2; flex-basis: calc(100% + var(--head-lift, 0px)); margin-left: calc(-1 * var(--head-lift, 0px)); }
+/* Open, the critter is beside the title only, not beside two lines: lift its box, so that its body is
+   level with the title and the buttons, and the box does not make the first line taller. */
+.session-head.narrow.head-open > .head-critter { margin-top: -8px; }
+.session-head.narrow.head-open .title-before, .session-head.narrow.head-open .head-sub { order: 2; margin-top: -4px; flex-basis: calc(100% + var(--head-lift, 0px)); margin-left: calc(-1 * var(--head-lift, 0px)); }
 .narrow .head-gauges { order: 3; align-self: center; margin-left: calc(-1 * var(--head-lift, 0px)); justify-content: flex-start; gap: 6px; }
 .session-head.narrow.head-open .head-mode { display: flex; order: 4; align-self: center; gap: 6px; }
 .session-head.narrow:not(.head-open) .head-gauges, .session-head.narrow:not(.head-open) .head-mode { display: none; }
@@ -2401,7 +2404,7 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   .side-hide { display: inline-flex; padding: 6px; }
   /* Over the page here (the sidebar is hidden), so clear of the message field. */
   .toasts { bottom: calc(90px + env(safe-area-inset-bottom)); }
-  /* Its middle (24px down) lines up with the middle of the critter beside the title, or of a banner's first line. */
+  /* Its middle (24px down) is about level with the title, or with a banner's first line. */
   .side-show { display: inline-flex; position: fixed; top: calc(7px + env(safe-area-inset-top)); left: calc(6px + env(safe-area-inset-left)); z-index: 6; padding: 8px; color: var(--text); }
   .row { padding-top: 9px; padding-bottom: 9px; }
   /* A finger holds a row to move it (Sidebar.tsx): no text selection or callout then. */
