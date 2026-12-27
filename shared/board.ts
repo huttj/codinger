@@ -26,13 +26,17 @@ export type BoardReply = { choices?: string[]; text?: string; images?: number; s
 // A step of an item's checklist. who: 'user', 'agent', or the name of another person. done: when it was
 // ticked, by the user on the card or by the agent.
 export type CheckStep = { id: string; text: string; who?: string; done?: number }
+// How far the work of an item is: a short line, and a bar when it has numbers (at of of). t: when it was set.
+export type BoardProgress = { text?: string; at?: number; of?: number; t: number }
 export type BoardFile = { path: string; name?: string }
 
 export type BoardItem = {
   id: string
   kind: BoardKind
   title: string
-  body?: string
+  body?: string            // markdown
+  details?: string         // markdown that shows when the user opens it
+  progress?: BoardProgress
   options?: string[]
   input?: boolean          // a box of its own for a value or an image
   later?: string           // decide: not due yet, and when it becomes due
@@ -121,11 +125,13 @@ export const blocking = (i: BoardItem) => !i.hidden && !i.later && (!!i.urgent |
 
 // ---- operations ---------------------------------------------------------------------
 
+type ProgressIn = string | { text?: string; at?: number; of?: number }
 type StepIn = string | { text: string; who?: string; done?: boolean }
 export type BoardOp =
-  | { op: 'add'; id: string; kind: BoardKind; title: string; body?: string; options?: string[]; input?: boolean; later?: string; who?: 'user' | 'agent'; blocks?: string; urgent?: boolean; important?: boolean; tag?: string; icon?: string; badge?: string; color?: BoardColor; section?: string; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
-  | { op: 'update'; id: string; kind?: BoardKind; title?: string; body?: string; options?: string[]; input?: boolean; later?: string | null; who?: 'user' | 'agent'; blocks?: string | null; urgent?: boolean; important?: boolean; tag?: string | null; icon?: string | null; badge?: string | null; color?: BoardColor | null; section?: string | null; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
+  | { op: 'add'; id: string; kind: BoardKind; title: string; body?: string; details?: string; progress?: ProgressIn; options?: string[]; input?: boolean; later?: string; who?: 'user' | 'agent'; blocks?: string; urgent?: boolean; important?: boolean; tag?: string; icon?: string; badge?: string; color?: BoardColor; section?: string; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
+  | { op: 'update'; id: string; kind?: BoardKind; title?: string; body?: string; details?: string | null; progress?: ProgressIn | null; options?: string[]; input?: boolean; later?: string | null; who?: 'user' | 'agent'; blocks?: string | null; urgent?: boolean; important?: boolean; tag?: string | null; icon?: string | null; badge?: string | null; color?: BoardColor | null; section?: string | null; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
   | { op: 'check'; id: string; step: number | string; done?: boolean }
+  | { op: 'progress'; id: string; text?: string; at?: number; of?: number }
   | { op: 'due'; id: string }
   | { op: 'reply'; id: string; text: string }
   | { op: 'file'; id: string; result: string; quote?: string; source?: string }
@@ -148,6 +154,14 @@ const str = (v: unknown, max: number): string => typeof v === 'string' ? v.slice
 const short = (v: unknown, max: number): string => { const s = str(v, max + 200); return stripIcons(s).length <= max ? s : stripIcons(s).slice(0, max) }
 const list = (v: unknown, max: number, len = 300): string[] => Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).slice(0, max).map((x: string) => x.slice(0, len)) : []
 const idOf = (v: unknown) => { const s = str(v, 60).trim(); if (!/^[\w.-]+$/.test(s)) throw new Error(`Give each item an id of letters, digits, "-", "_" or "." (got "${s}")`); return s }
+
+// Progress as the agent gives it: a text, numbers, or both; with neither, there is none.
+function progressIn(v: any, now: number): BoardProgress | undefined {
+  const text = short(typeof v === 'string' ? v : v?.text, 200).trim()
+  const of = Number.isFinite(v?.of) && v.of > 0 ? v.of as number : undefined
+  const at = of && Number.isFinite(v?.at) ? Math.min(of, Math.max(0, v.at as number)) : undefined
+  return text || at != null ? { ...(text ? { text } : {}), ...(at != null ? { at, of } : {}), t: now } : undefined
+}
 
 // The icon, badge and colour of a card: null or an empty text takes one off; what is not given stays.
 function setLook(it: BoardItem, o: any) {
@@ -198,6 +212,8 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         const was = find(id)
         const it: BoardItem = { id, kind, title, since: was?.since ?? now, changed: now, ...(was?.thread ? { thread: was.thread } : {}) }
         if (o.body) it.body = str(o.body, 4000)
+        if (o.details) it.details = str(o.details, 12000)
+        const pr = progressIn(o.progress, now); if (pr) it.progress = pr
         const opts = list(o.options, 12); if (opts.length) it.options = opts
         if (o.input) it.input = true
         if (o.later) it.later = str(o.later, 300)
@@ -221,6 +237,8 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         if (o.kind && BOARD_KINDS.includes(o.kind)) it.kind = o.kind
         if (typeof o.title === 'string' && o.title.trim()) it.title = str(o.title, 300).trim()
         if (typeof o.body === 'string') { if (o.body) it.body = str(o.body, 4000); else delete it.body }
+        if (o.details === null || o.details === '') delete it.details; else if (typeof o.details === 'string') it.details = str(o.details, 12000)
+        if (o.progress !== undefined) { const pr = progressIn(o.progress, now); if (pr) it.progress = pr; else delete it.progress }
         if (Array.isArray(o.options)) { const opts = list(o.options, 12); if (opts.length) it.options = opts; else delete it.options }
         if (typeof o.input === 'boolean') { if (o.input) it.input = true; else delete it.input }
         if (o.later === null || o.later === '') delete it.later; else if (typeof o.later === 'string') it.later = str(o.later, 300)
@@ -239,6 +257,13 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         delete it.ack; delete it.hidden
         answer(it, now)
         it.changed = now
+        break
+      }
+      // How far it is. The item does not become new for it, and an acknowledgment or a hide stays.
+      case 'progress': {
+        const it = find(str(o.id, 60))
+        if (!it) { notes.push(`progress: no item "${o.id}"`); break }
+        const pr = progressIn(o, now); if (pr) it.progress = pr; else delete it.progress
         break
       }
       // Ticks a step of an item's checklist, or with done: false takes the tick off.

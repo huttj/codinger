@@ -48,6 +48,7 @@ function summary(b: Board, sid: string): string {
   for (const i of b.items) {
     const st: string[] = []
     if (i.section) st.push(`in ${i.section}`)
+    if (i.progress) st.push(`progress: ${[i.progress.text?.slice(0, 80), i.progress.of ? `${i.progress.at} of ${i.progress.of}` : ''].filter(Boolean).join(', ')}`)
     if (i.steps?.length) {
       const open = i.steps.filter((s) => !s.done)
       st.push(open.length ? `${i.steps.length - open.length} of ${i.steps.length} steps done; open: ${open.map((s) => `${i.steps!.indexOf(s) + 1}. ${s.text.slice(0, 50)}${s.who ? ` (${s.who})` : ''}`).join(', ')}` : `all ${i.steps.length} steps done`)
@@ -69,8 +70,8 @@ export function boardTool(sid: string): Tool {
   return {
     name: 'board',
     description: 'Change your session\'s board (the Board tab beside the chat) with a list of small operations, applied in order; with no operations, read it. The answer gives the board in short form, with what the user did on each item. Operations: '
-      + 'add {id, kind: decide|do|info|todo, title, body?, options?, input?, later?, who?, blocks?, urgent?, important?, tag?, icon?, badge?, color?, section?, steps?, files?, sessions?} (adds, or replaces the item with that id; icon: a Lucide icon name, in place of the kind\'s icon; badge: its state in a word or two, a pill beside the title; color: of the icon and the badge; steps: its checklist, each {text, who?, done?}, who: user, agent or a name; files: each {path, name?}, opened with a click); '
-      + 'update {id, ...fields} (changes some fields; null clears later, blocks, tag, section); due {id} (a future decision or a to-do becomes due now); check {id, step, done?} (ticks a step of the checklist: its number, from 1, or the start of its text; done: false takes the tick off); '
+      + 'add {id, kind: decide|do|info|todo, title, body?, details?, progress?, options?, input?, later?, who?, blocks?, urgent?, important?, tag?, icon?, badge?, color?, section?, steps?, files?, sessions?} (adds, or replaces the item with that id; body: a short description, in markdown; details: longer markdown that shows when the user opens it; progress: {text?, at?, of?}, a short line on how far the work is, with a bar when at and of are numbers; icon: a Lucide icon name, in place of the kind\'s icon; badge: its state in a word or two, a pill beside the title; color: of the icon and the badge; steps: its checklist, each {text, who?, done?}, who: user, agent or a name; files: each {path, name?}, opened with a click); '
+      + 'update {id, ...fields} (changes some fields; null clears details, progress, later, blocks, tag, icon, badge, color, section); progress {id, text?, at?, of?} (sets only the progress, and does not mark the card as new; with no fields, takes it off); due {id} (a future decision or a to-do becomes due now); check {id, step, done?} (ticks a step of the checklist: its number, from 1, or the start of its text; done: false takes the tick off); '
       + 'reply {id, text} (your answer under the item, to a comment of the user); file {id, result, quote?, source?} (moves it to Filed; Codinger adds the user\'s reply and its message when it came on the board); '
       + 'remove {id}; live {id, label, value, url?, note?, lines?, session?, section?} (each line a string, or {text, note?, url?, image?}: details shown when the user points at it; image: an absolute path to a screenshot) / unlive {id} (You can test now; url can be a chrome:// page; lines: short lines the user reacts to one by one); '
       + 'your own row of In work, which a child\'s parent sees on its board too: work {now?, next?} (sets what you do now, and the queue when given), step {text} (adds a step to the queue), done {step} (crosses off a step: its number among the open steps, from 1, or the start of its text), clear_done {}; title {text}; '
@@ -83,8 +84,9 @@ export function boardTool(sid: string): Tool {
           items: {
             type: 'object',
             properties: {
-              op: { type: 'string', enum: ['add', 'update', 'due', 'check', 'reply', 'file', 'remove', 'live', 'unlive', 'work', 'step', 'done', 'clear_done', 'unwork', 'title', 'sections'] },
-              id: { type: 'string' }, kind: { type: 'string', enum: BOARD_KINDS }, title: { type: 'string' }, body: { type: 'string' },
+              op: { type: 'string', enum: ['add', 'update', 'progress', 'due', 'check', 'reply', 'file', 'remove', 'live', 'unlive', 'work', 'step', 'done', 'clear_done', 'unwork', 'title', 'sections'] },
+              id: { type: 'string' }, kind: { type: 'string', enum: BOARD_KINDS }, title: { type: 'string' }, body: { type: 'string' }, details: { type: ['string', 'null'] },
+              progress: { type: ['object', 'null'], properties: { text: { type: 'string' }, at: { type: 'number' }, of: { type: 'number' } } }, at: { type: 'number' }, of: { type: 'number' },
               options: { type: 'array', items: { type: 'string' } }, input: { type: 'boolean' }, later: { type: ['string', 'null'] },
               who: { type: 'string', enum: ['user', 'agent'] }, blocks: { type: ['string', 'null'] }, urgent: { type: 'boolean' }, important: { type: 'boolean' }, tag: { type: ['string', 'null'] }, icon: { type: ['string', 'null'] }, badge: { type: ['string', 'null'] }, color: { type: ['string', 'null'], enum: [...BOARD_COLORS, null] }, section: { type: ['string', 'null'] },
               steps: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, who: { type: 'string' }, done: { type: 'boolean' } }, required: ['text'] } },

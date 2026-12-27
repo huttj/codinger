@@ -441,6 +441,14 @@ them with op sections: give all the sections in the order you want.
 - Do not change the sections often: the user learns where things are. When you change them, say so
   in one line in the chat. The user can also drag sections to another place or column; that layout wins.
 
+Lay out a card so that the user can read it at a glance:
+- body: what it is, in one or two short sentences. It takes markdown: bold, a list, a small table.
+- progress: how far the work is, {text, at, of}: \`{text: "Downloads the store listings", at: 3, of: 8}\`.
+  Give at and of only for a real count: they draw a bar. Change it with op progress as you go. Do not write
+  a clock time in it: the card shows how old it is. Take it off when the work is done.
+- details: the rest (what was read, numbers, a log), in markdown. The user opens it when they want it. What
+  the user must know to act goes in the body, not here.
+
 One card for one topic. When an open item has several to-dos, keep it one item, with a checklist:
 - steps: the to-dos, in order, each {text, who}. who is user, agent, or the name of another person
   ("Elle"). Do not write to-dos in the body, and do not make a card of each one.
@@ -459,8 +467,8 @@ Rules:
 - Keep Needs you short, whatever its name is: about 6 items at most, each one something the user can act on now. Put
   an item that is not due yet in Later. Needs you shows urgent items first, then what holds
   something back, then decisions, actions and info; inside each, in the order you added them.
-- Write each title as one short sentence that makes sense alone. Keep the body to a few short
-  lines. Give each item a tag (code, deployment, product, legal, housekeeping, testing) and, when sessions
+- Write each title as one short sentence that makes sense alone. Keep the body short, and put the
+  rest in details. Give each item a tag (code, deployment, product, legal, housekeeping, testing) and, when sessions
   work on it, their ids in sessions.
 - To show the state of a card, give it a badge of one or two words, a color (green, blue, purple,
   amber, red or gray) and an icon (a Lucide icon name): {badge: "Done", color: "green", icon:

@@ -314,6 +314,7 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
   useStore()
   const d = boardDraft(sid, item.id)
   const [open, setOpen] = useState(false)
+  const [more, setMore] = useState(false)
   const set = (act: BoardDraft['act'], patch: Partial<Pick<BoardDraft, 'choices' | 'text' | 'images'>> = {}) => setBoardDraft(sid, item.id, item.title, act, patch)
   const undo = () => dropBoardDraft(sid, item.id)
   const changedSince = item.changed - item.since > 60_000
@@ -354,6 +355,11 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
       {item.blocks && <div className="bi-blocks" {...P(`${item.id}:blocks`)}><Lucide name="blocks" size={13} /> <b>Holds back:</b> <IconText text={item.blocks} /></div>}
       {item.later && <div className="bi-later" {...P(`${item.id}:later`)}><IconText text={item.later} /></div>}
       {item.body && <div className="bi-body md" {...P(`${item.id}:body`)} dangerouslySetInnerHTML={{ __html: renderText(item.body) }} />}
+      {item.progress && <Progress item={item} />}
+      {item.details && <>
+        <button className={`bi-more${more ? ' on' : ''}`} aria-expanded={more} data-pid={`board-details-${item.id}`} onClick={() => setMore(!more)}><ChevronIcon size={11} className="chevron" />Details</button>
+        {more && <div className="bi-body bi-details md" {...P(`${item.id}:details`)} dangerouslySetInnerHTML={{ __html: renderText(item.details) }} />}
+      </>}
       {item.steps?.length ? <Steps sid={sid} item={item} /> : null}
       {item.files?.length ? (
         <div className="bi-files">{item.files.map((f) => <button key={f.path} className="reply-btn" onClick={() => openFile(sid, f.path, false, undefined, undefined, isDoc(f.path))}><FileTypeIcon name={f.path} /><span>{f.name ? <IconText text={f.name} /> : f.path.split(/[\\/]/).pop()}</span></button>)}</div>
@@ -381,6 +387,20 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
           disabled={!!item.input && !(value && hasContent(value))}
           onClick={() => set(primary.act, item.input && value ? { text: value.text, images: value.images } : {})}><Lucide name={primary.icon} size={13} /> {primary.label}</button>}
       </div>
+    </div>
+  )
+}
+
+// How far the work of an item is: its line, its count, and how old that is; under them a bar for the count.
+function Progress({ item }: { item: BoardItem }) {
+  const { text, at, of, t } = item.progress!
+  return (
+    <div className={`bi-progress${item.color ? ` c-${item.color}` : ''}`} {...P(`${item.id}:progress`)}>
+      <div className="bp-line">
+        {text && <span className="bp-text" dangerouslySetInnerHTML={{ __html: renderInline(text) }} />}
+        <span className="bp-meta">{of ? `${at} of ${of} · ` : ''}{ago(t)}</span>
+      </div>
+      {of ? <div className="bp-bar" role="progressbar" aria-valuenow={at} aria-valuemin={0} aria-valuemax={of}><span style={{ width: `${(at! / of) * 100}%` }} /></div> : null}
     </div>
   )
 }
