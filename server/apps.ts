@@ -273,6 +273,14 @@ export function archiveApp(m: SessionMeta, id: string, on: boolean) {
   if (on) { a.archived = Date.now(); a.state = 'closed' } else delete a.archived
   ctx.changed()
 }
+// Star an app, or take its star away.
+export function starApp(m: SessionMeta, id: string, on: boolean) {
+  const a = m.apps?.find((x) => x.id === id)
+  if (!a || (a.state !== 'open' && a.state !== 'closed')) throw new Error('No such app')
+  if (on) a.starred ??= Date.now()
+  else delete a.starred
+  ctx.changed()
+}
 // The session was archived: what it still asks for goes. Its open apps stay.
 export function dropAsks(m: SessionMeta) {
   for (const a of m.apps ?? []) if (a.state === 'asked') a.state = 'no'
@@ -391,6 +399,8 @@ export function answerApp(m: SessionMeta, id: string, yes: boolean, o: { encrypt
   if (yes) for (const o of ctx.metas()) for (const x of o.apps ?? []) {
     if (x === a) continue
     if (o === m && x.id === a.replaces) x.replaced = true
+    // The star moves to the new entry.
+    if (x.starred && (x.replaced && x.id === a.replaces || sameApp(x, a, o === m))) { a.starred = x.starred; delete x.starred }
     if (x.state !== 'open') continue
     if (x.replaced || sameApp(x, a, o === m)) { x.state = 'closed'; x.why = 'A newer request took its place' }
     else if (o === m && x.port === a.port) { x.state = 'closed'; x.why = 'Another app uses its port now' }

@@ -62,7 +62,7 @@ import { CLAUDE, authState, cancelLogin, childEnv, initAuth, needed as authNeede
 import { deviceType, findDevice } from './device.ts'
 import { callerOf, onSharingChange, remoteCancelLink, remoteForget, remoteHub, remoteLink, remoteName, remoteOn, remoteNotify, remoteProxy, remoteStatus, remoteUpgrade, setSharing, sharing, startRemote, APP_HEADER, appsChanged, farFetch, KEY_HEADER, onApps, TUNNEL_HEADER } from './remote.ts'
 import { e2eLevel, e2ePeers, e2eState, e2eSync, goPlain, grant, guestAnswer, guestCancel, guestStart, hostAnswer, hostOpen, keepSub, removeDevice, setLevel } from './e2e.ts'
-import { answerApp, archiveApp, AppError, appFail, appOf, appRequest, appStatus, appTool, doorTo, dropAsks, openApps, reopenApp, restartApp, startApp, startApps, stopApp } from './apps.ts'
+import { answerApp, archiveApp, AppError, appFail, appOf, appRequest, appStatus, appTool, doorTo, dropAsks, openApps, reopenApp, restartApp, startApp, startApps, starApp, stopApp } from './apps.ts'
 import { APP_ID, APP_PATH, ARTIFACTS_DOOR, type LocalApp } from '../shared/apps.ts'
 import { answerE2e, e2eNote, e2eTool, startE2eTool } from './e2etool.ts'
 import { accessNote, artifactAllowed, artifactsFor, checkApi, Denied, filterMsg, filterTasks, levelIn, mustSeal, seals, sharingDeps, whoIs, type Who } from './sharing.ts'
@@ -2140,6 +2140,11 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       try { await decideRemote(s, String(c), choice, String(body.note ?? '')) } catch (e) { throw new HttpError(404, (e as Error).message) }
       return send(res, 200, { ok: true })
     }
+    // Your star on an app. Not in 'app': an older Codinger there takes a body it does not know as your Close.
+    case 'app-star':
+      if (typeof body.on !== 'boolean') throw new HttpError(400, 'on must be true or false')
+      try { starApp(s.meta, String(c), body.on) } catch (e) { throw new HttpError(404, (e as Error).message) }
+      return send(res, 200, { ok: true })
     // Your Open or Do not open on a local app (open_app), or your Close on an open one. start: run its
     // start command, which you allowed with your Open. stop, restart: its program.
     // reopen: your Open on a closed one.

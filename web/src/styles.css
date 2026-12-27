@@ -2203,8 +2203,14 @@ a.side-artifacts.on { color: var(--accent); }
 .artifacts-section-icon { display: inline-flex; position: relative; top: -0.04em; }
 .artifacts-section-n { font-weight: 400; color: var(--muted); }
 /* As high as with its buttons, so a stop does not move the page. */
-.artifact-detail-head:has(> .app-session) { box-sizing: border-box; min-height: 49px; }
-.app-session { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-detail-head:has(> .app-menu) { box-sizing: border-box; min-height: 49px; gap: 8px; }
+/* The menu of an app (Artifacts.tsx: AppMenu). */
+.app-menu { flex: none; }
+.app-menu-btn { display: inline-flex; padding: 7px; margin: -2px; color: var(--muted); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.app-menu-btn.on { color: var(--text); background: rgba(127, 127, 127, .15); }
+.app-menu .menu button { border: none; background: none; text-align: left; height: auto; padding: 6px 10px; border-radius: 5px; font-size: calc(13px * var(--fs, 1)); white-space: nowrap; }
+.app-menu .menu button:hover, .app-menu .menu button.hot { background: rgba(127, 127, 127, .12); }
+.app-menu-session { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .artifact-row { display: flex; align-items: stretch; margin: 0 -12px -4px; }
 .artifact-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: none; background: none; padding: 5px 12px; border-radius: 0; }
 .artifact-row:hover { background: rgba(127, 127, 127, .1); }
@@ -2249,7 +2255,9 @@ a.side-artifacts.on { color: var(--accent); }
 .artifact-info code { overflow-wrap: anywhere; }
 .artifact-detail-head > .grow h2 { display: flex; align-items: center; gap: 4px; }
 .artifact-detail-head h2 .star-toggle { flex: none; padding: 6px; margin: -4px; }
-.artifact-h2-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.artifact-h2-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Room between the title and the hover box of its first button. */
+.artifact-detail-head h2 .artifact-h2-text + .star-toggle { margin-left: 2px; }
 /* A click on the title renames the artifact (Artifacts.tsx: ArtifactTitle). */
 .artifact-h2-text.rename { cursor: text; padding: 1px 4px; margin: -1px -4px; border-radius: 5px; }
 .artifact-h2-text.rename:hover { background: rgba(127, 127, 127, .12); }
@@ -2446,7 +2454,6 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
   .artifact-back, .artifact-more { display: inline-flex; padding: 6px; }
   .artifact-detail-head > .artifact-comment { margin: -2px; }
   /* The room is for the app's name; its chat has the link to the session. */
-  .app-session { display: none; }
   .artifact-detail-head > .grow { min-height: 40px; display: flex; flex-direction: column; justify-content: center; }
   .artifact-detail-head h2 { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .artifact-detail-head .artifact-info-btn, .artifact-info { display: none; }

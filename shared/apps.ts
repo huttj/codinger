@@ -12,11 +12,12 @@ export type AppState = 'asked' | 'open' | 'no' | 'closed'
 // off: its program did not run when Codinger looked last. stop: you stopped it; end: it ended.
 // task: the Codinger task that ran its start command last. startedAs: the program that the task put on the
 // port, which may use it as "program" may. adopt: the task started, and its program is not known yet.
+// starred: when you starred it. A newer request for the same app that you open takes the star over.
 // archived: when you archived it. It is closed then, and the Artifacts page lists it only in archive mode.
 export type LocalApp = {
   id: string; ts: number; port: number; name: string; reason: string; state: AppState
   write?: boolean; encryptedOnly?: boolean; program?: string; why?: string
-  start?: AppStart; startedAs?: string; task?: string; adopt?: boolean; off?: 'stop' | 'end'; replaces?: string; replaced?: boolean; archived?: number
+  start?: AppStart; startedAs?: string; task?: string; adopt?: boolean; off?: 'stop' | 'end'; replaces?: string; replaced?: boolean; archived?: number; starred?: number
 }
 // If two apps of one machine are the same app, so one entry in the list: the same folder and start command.
 // The port does not count. An older app can have no start command: then, the same port, in one session or

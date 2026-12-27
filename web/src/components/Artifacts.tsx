@@ -11,10 +11,12 @@ import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { LOCAL, newThingWs, wsShown, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, editedAppsOf, globalId, loadEditedApps, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
-import { AppIcon, ArtifactIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
+import { AppIcon, ArtifactIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, MoreVIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
 import { Reveal, Splitter, useWidth } from './Splitter.tsx'
 import { ArtifactNotes, usePageChat } from './ArtifactNotes.tsx'
 import { usePageRun } from './PageRun.ts'
+import { useEscape } from '../escape.ts'
+import { critterUrl } from '../critterIcon.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
 import { money, usd } from '../cache.ts'
 import { Select } from './Select.tsx'
@@ -627,6 +629,10 @@ function AppArchive({ s, a }: { s: SessionMeta; a: LocalApp }) {
   </button>
 }
 
+function AppStar({ s, a }: { s: SessionMeta; a: LocalApp }) {
+  return <button className={`icon-btn star-toggle${a.starred ? ' on' : ''}`} data-pid="app-star" aria-pressed={!!a.starred} aria-label={a.starred ? 'Remove the star' : 'Star'} onClick={(e) => { e.stopPropagation(); void api(`/api/sessions/${s.id}/app-star/${a.id}`, 'POST', { on: !a.starred }) }}><StarIcon size={14} /></button>
+}
+
 // Give it another title (server/artifacts.ts: renameArtifact writes it in artifact.json).
 function rename(a: Artifact, title: string) {
   title = title.trim()
@@ -757,19 +763,46 @@ export function openAppPage({ s, a }: AppEntry) {
   openArtifact(`app:${a.id}`)
 }
 
-// Stop and restart the program of an open app. The app stays in the list; when it does not run, its page
-// has Start (RunningApp). With no start command,
-// Stop takes a second click: only the session can start the app again.
-function AppControls({ s, a }: { s: SessionMeta; a: LocalApp }) {
+// Esc closes what this is in, while it shows.
+function OnEscape({ close }: { close(): void }) { useEscape(close); return null }
+
+// The menu of an app: the session that opened it, and Restart and Stop while its program runs. The app
+// stays in the list; when it does not run, its page has Start (RunningApp). With no start command, Stop
+// takes a second click: only the session can start the app again.
+function AppMenu({ s, a }: { s: SessionMeta; a: LocalApp }) {
+  const [open, setOpen] = useState(false)
   const [sure, setSure] = useState(false)
   const [busy, setBusy] = useState('')
-  useEffect(() => { if (!sure) return; const t = setTimeout(() => setSure(false), 4000); return () => clearTimeout(t) }, [sure])
-  if (a.state !== 'open') return null
-  const send = async (what: 'stop' | 'restart') => { setSure(false); setBusy(what); try { await api(`/api/sessions/${s.id}/app/${a.id}`, 'POST', { [what]: true }) } catch { /* shown */ } finally { setBusy('') } }
-  if (a.off && !busy) return null
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    setSure(false)
+    if (!open) return
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    // A click in the app's own page (a frame) sends no event here; the window loses the focus.
+    const away = () => setOpen(false)
+    document.addEventListener('mousedown', down)
+    window.addEventListener('blur', away)
+    return () => { document.removeEventListener('mousedown', down); window.removeEventListener('blur', away) }
+  }, [open])
+  const pressed = useRef(false)
+  const press = (e: React.PointerEvent) => {
+    if (open) return
+    pressMenu(e, { box: box.current, button: '.app-menu-btn', pressed, open: () => setOpen(true), close: () => setOpen(false) })
+  }
+  const send = async (what: 'stop' | 'restart') => { setOpen(false); setBusy(what); try { await api(`/api/sessions/${s.id}/app/${a.id}`, 'POST', { [what]: true }) } catch { /* shown */ } finally { setBusy('') } }
+  const runs = !s.readOnly && a.state === 'open' && !a.off && !busy
   return <>
-    {a.start && <button data-pid="app-restart" disabled={!!busy} onClick={() => void send('restart')}>{busy === 'restart' ? 'Restarting…' : 'Restart'}</button>}
-    <button className={sure ? 'danger' : ''} data-pid="app-stop" disabled={!!busy} onClick={() => { if (a.start || sure) void send('stop'); else setSure(true) }}>{busy === 'stop' ? 'Stopping…' : sure ? 'Stop it? It has no start command' : 'Stop'}</button>
+    {busy && <span className="muted small app-busy" role="status">{busy === 'restart' ? 'Restarting…' : 'Stopping…'}</span>}
+    <div className="menu-wrap app-menu" ref={box}>
+      <button className={`icon-btn app-menu-btn${open ? ' on' : ''}`} data-pid="app-menu" aria-label="More" aria-expanded={open} onPointerDown={press} onClick={() => { if (!pressedClick(pressed)) setOpen(!open) }}><MoreVIcon size={14} /></button>
+      {open && <div className="menu"><OnEscape close={() => setOpen(false)} />
+        <div className="menu-label">Opened by</div>
+        <button className="menu-icon-item" data-pid="app-session" onClick={() => { setOpen(false); select(s.id) }}><img src={critterUrl(s.look)} width={16} height={16} alt="" /><span className="app-menu-session">{s.title}</span></button>
+        {runs && <hr />}
+        {runs && a.start && <button data-pid="app-restart" onClick={() => void send('restart')}>Restart</button>}
+        {runs && <button className={sure ? 'danger' : ''} data-pid="app-stop" onClick={() => { if (a.start || sure) void send('stop'); else setSure(true) }}>{sure ? 'Stop it? It has no start command' : 'Stop'}</button>}
+      </div>}
+    </div>
   </>
 }
 
@@ -815,8 +848,8 @@ export function ArtifactsView() {
   // The open apps have a section of their own above the artifacts. One on view is "app:<id>" in state.artifact.
   const everyApp = appEntries(), apps = everyApp.filter((x) => !!x.a.archived === st.showArchived), app = appOnView(everyApp, st.artifact)
   useAppsOff(apps)
-  // In archive mode, the archived ones, by the same filter as the artifacts.
-  const appRows = starOnly ? [] : q ? apps.filter(({ s, a: x }) => archiveMatch(q, [{ cwd: s.cwd, machine: LOCAL, title: x.name }])({ cwd: s.cwd, machine: LOCAL, title: x.name })) : apps
+  // Starred first, or only those, as the artifacts. In archive mode, the archived ones, by the same filter.
+  const appRows = starOnly ? apps.filter((x) => x.a.starred) : q ? apps.filter(({ s, a: x }) => archiveMatch(q, [{ cwd: s.cwd, machine: LOCAL, title: x.name }])({ cwd: s.cwd, machine: LOCAL, title: x.name })) : [...apps].sort((x, y) => (y.a.starred ? 1 : 0) - (x.a.starred ? 1 : 0))
   const [appsOpen, toggleApps] = useSection('apps'), [artsOpen, toggleArts] = useSection('artifacts')
   // With no apps there are no section heads, so the artifacts always show.
   const listOpen = artsOpen || !appRows.length
@@ -870,12 +903,12 @@ export function ArtifactsView() {
         {appRows.length > 0 && <>
           <SectionHead label="Apps" icon={<AppIcon size={13} />} n={appRows.length} open={appsOpen} toggle={toggleApps} />
           {appsOpen && appRows.map(({ s, a: x }) => (
-            <div key={x.id} className={`artifact-row${x === app?.a ? ' active' : ''}${x.state === 'open' && !x.off ? '' : ' app-off'}`} data-pid="app-row">
+            <div key={x.id} className={`artifact-row${x === app?.a ? ' active' : ''}${x.state === 'open' && !x.off ? '' : ' app-off'}${x.starred ? ' starred' : ''}`} data-pid="app-row">
               <button className="artifact-row-main" onClick={() => choose(`app:${x.id}`)}>
                 <span className="artifact-title">{x.name}<FarMark id={s.id} /></span>
                 <span className="muted small artifact-row-sub">{[...appLine(s, x).slice(st.web ? 0 : 1), s.title].filter(Boolean).join(' · ')}</span>
               </button>
-              {!s.readOnly && <span className="artifact-row-tools"><AppArchive s={s} a={x} /></span>}
+              {!s.readOnly && <span className="artifact-row-tools"><AppStar s={s} a={x} /><AppArchive s={s} a={x} /></span>}
             </div>
           ))}
           <SectionHead label="Artifacts" icon={<ArtifactIcon size={13} />} n={list.length} open={artsOpen} toggle={toggleArts} />
@@ -919,9 +952,8 @@ export function ArtifactsView() {
         <div className="artifact-detail">
           <div className="artifact-detail-head">
             <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
-            <div className="grow"><h2>{app.a.name}{!app.s.readOnly && <AppArchive s={app.s} a={app.a} />}</h2></div>
-            <button className="link app-session" onClick={() => select(app.s.id)}>{app.s.title}</button>
-            {!app.s.readOnly && <AppControls key={app.a.id} s={app.s} a={app.a} />}
+            <div className="grow"><h2><span className="artifact-h2-text">{app.a.name}</span>{!app.s.readOnly && <><AppStar s={app.s} a={app.a} /><AppArchive s={app.s} a={app.a} /></>}</h2></div>
+            <AppMenu key={app.a.id} s={app.s} a={app.a} />
             <a className="icon-btn" aria-label="Open in a new tab" href={appUrl(app.a.id)} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>
           </div>
           <AppBody s={app.s} id={app.a.id} onOpen={(n, ver) => { state.artifact = n; state.artifactV = ver; changed() }} />
