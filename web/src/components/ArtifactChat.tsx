@@ -173,8 +173,8 @@ function SubjectChat({ subject, related, sid, pick, tools, onClose }: { subject:
     <ChatPanel onClose={onClose} head={<>
         <Picker label={m ? 'Session' : 'New session'} className="artifact-chat-picker" value={m ? m.id : ''} choices={choices} onPick={pick} />
         {m && <SessionLink m={m} />}
-        {m && !m.readOnly && <SessionArchive m={m} />}
         {m ? <ChatContext m={m} /> : <span className="chat-ctx-slot" />}
+        {m && !m.readOnly && <SessionArchive m={m} />}
         {hasRemotes() && <button className={`icon-btn chat-remote${remote ? ' on' : ''}`} data-pid="chat-remote-toggle" aria-pressed={remote} aria-label="List the sessions of other machines in the @ menu"
           data-tip={`Sessions of other machines in the @ menu: ${remote ? 'shown' : 'hidden'}`} onClick={() => { state.chatRemote = { ...state.chatRemote, [remoteKey]: !remote }; changed() }}><CloudIcon size={15} filled={remote} /></button>}
         {tools}
@@ -267,7 +267,7 @@ function SessionArchive({ m }: { m: SessionMeta }) {
   </button>
 }
 
-// How full the context of the chat's session is: a small bar in the middle of the head, with a
+// How full the context of the chat's session is: a small bar at the right of the head, before its buttons, with a
 // number under it. A click on it shows the next number: the tokens in context, what the session
 // cost (at API prices, and to you at your effective rate of the last 7 days), or the percent of
 // the context. No tooltip: the user asked for none. The choice is for this view only. The slot takes the room between the two ends of
