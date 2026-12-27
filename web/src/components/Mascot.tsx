@@ -96,7 +96,7 @@ export function Mascot({ status, fatigue, size = 28, title, look = {}, body, ale
   return (
     <svg
       ref={watch} className={`mascot st-${status}${tired ? ' tired' : ''}${spent ? ' spent' : ''}`}
-      width={size} height={size * 20 / 18} viewBox="0 -6 18 20" shapeRendering="crispEdges"
+      width={size} height={size} viewBox="0 -6 18 18" shapeRendering="crispEdges"
       style={fatigue > 0 ? { filter: `saturate(${1 - fatigue * 0.55})` } : undefined}
       role="img" aria-label={title ?? status}
     >
@@ -116,8 +116,8 @@ export function Mascot({ status, fatigue, size = 28, title, look = {}, body, ale
       <g id={`${id}-shape`}>
       <g className="m-body">
         {parts.map((p) => rects(p.back, `b${p.slot}`))}
-        <rect x="3" y="3" width="10" height="1" fill={BODY} />
-        <rect x="2" y="4" width="12" height="5" fill={BODY} />
+        <rect x="3" y="2" width="10" height="1" fill={BODY} />
+        <rect x="2" y="3" width="12" height="6" fill={BODY} />
         <rect x="3" y="9" width="10" height="1" fill={BODY} />
         <rect x="0" y="6" width="2" height="2" fill={BODY} className="m-arm-l" />
         <rect x="14" y="6" width="2" height="2" fill={BODY} className="m-arm-r" />

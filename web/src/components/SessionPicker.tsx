@@ -34,7 +34,7 @@ export function SessionPicker({ sessions, value, onChange, placeholder = 'Type t
     return c.cold ? <span className="cache-hint cold">cache expired</span> : <span className="cache-hint warm">cache {minutes(c.left)}</span>
   }
   const row = (s: SessionMeta) => <>
-    <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={20} child={!!s.parentId} starred={s.starred} />
+    <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={18} child={!!s.parentId} starred={s.starred} />
     <span className="sp-main"><span className="sp-title">{s.title}</span><span className="sp-sub mono">{baseName(s.cwd)}</span></span>
     <span className="sp-meta">{timeAgo(s.lastActivity)}{spendOf(s) && <> · {spendOf(s)!.label}</>}{cache(s) && <> · {cache(s)}</>}</span>
   </>

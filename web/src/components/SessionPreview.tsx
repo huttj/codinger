@@ -103,7 +103,7 @@ export function SessionPreview({ s, q = '', seq }: { s: SessionMeta; q?: string;
   return (
     <div className="pv" data-pid="session-preview">
       <div className="pv-head">
-        <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={30} child={!!s.parentId} starred={s.starred} />
+        <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={27} child={!!s.parentId} starred={s.starred} />
         <div className="pv-names">
           <div className="pv-title">{s.title}</div>
           <div className="pv-sub">{ltr(home(s.cwd))}</div>

@@ -725,7 +725,7 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
                 <a key={s.id} {...d} href={sessionUrl(s.id, s)} draggable={false} className={`face${st.selected === s.id ? ' active' : ''}${alertOf(s) ? ' alert' : ''}${d.className}`}
                   data-tip={`${s.title}${parent ? ` (from ${parent.title})` : ''} · ${s.compacting ? 'compacting' : STATUS_LABEL[s.status]}${machine && st.machines[LOCAL] ? ` · on ${labelOf(machine)}` : ''}`} data-tip-at="right" data-tip-touch
                   onClick={(e) => { if (!newTab(e)) { e.preventDefault(); select(s.id) } }} onPointerDown={(e) => start(e, `${machine}|dock`, s.id, g.id, true)} onContextMenu={(e) => onMenu(e, rowItems(s))}>
-                  <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={22} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} />
+                  <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={27} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} />
                   <RemoteMark s={s} tip={false} />
                   {/* The open one can be archived from here, as a row can. */}
                   {st.selected === s.id && !s.archived && (
@@ -791,7 +791,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
   return (
     // A link to the session, so a Cmd+click or a middle click opens it in a new tab in the background, as the browser does.
     <a href={sessionUrl(s.id, s)} draggable={false} className={`row${active ? ' active' : ''}${s.unread ? ' unread' : ''}${alertOf(s) ? ' alert' : ''}${s.status === 'error' ? ' error' : ''}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={(e) => { if (!newTab(e)) { e.preventDefault(); select(s.id) } }} onPointerDown={onPointerDown} onContextMenu={onMenu && ((e) => onMenu(e, rowItems(s)))}>
-      <span className="critter"><Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={26} title={STATUS_LABEL[s.status]} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} /><RemoteMark s={s} /></span>
+      <span className="critter"><Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={27} title={STATUS_LABEL[s.status]} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} /><RemoteMark s={s} /></span>
       <span className="row-main">
         {/* A child session: a mark after its title; its parent's name on the mark. */}
         <span className="row-title">{label ?? s.title}{parent && <span className="row-child" data-tip={`Started by ${parent.title}`} data-tip-at="right" aria-label={`Started by ${parent.title}`}><ChildIcon size={11} /></span>}</span>

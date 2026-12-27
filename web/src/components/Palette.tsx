@@ -647,7 +647,7 @@ const PalRow = memo(function PalRow({ r, i, on, marked, query, home: homeDir, se
     switch (r.kind) {
     case 'sessions': return (
       <a {...props} href={sessionUrl(r.s.id, r.s)} draggable={false}>
-        <Mascot status={r.s.status} look={r.s.look} fatigue={fatigue(r.s.context.used, r.s.context.window)} size={20} child={!!r.s.parentId} starred={r.s.starred} />
+        <Mascot status={r.s.status} look={r.s.look} fatigue={fatigue(r.s.context.used, r.s.context.window)} size={18} child={!!r.s.parentId} starred={r.s.starred} />
         <span className="pal-main"><span className="pal-title">{r.s.title}</span>{sub(r, ltr(home(r.s.cwd)))}</span>
         <span className="pal-meta">{r.s.archived && <span className="pal-tag">Archived</span>}<SessionWhen s={r.s} /></span>
       </a>

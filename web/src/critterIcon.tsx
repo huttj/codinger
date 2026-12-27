@@ -14,7 +14,7 @@ const MAX = 2600  // characters of the data URL, so the push stays under the 4 K
 function png(meta: SessionMeta, size: number): Promise<string> {
   const svg = renderToStaticMarkup(<Mascot status="idle" fatigue={0} alert="idle" look={meta.look} size={size} />)
     .replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
-    .replace(/viewBox="[^"]*"/, 'viewBox="0 -5 18 18"')
+    .replace(/viewBox="[^"]*"/, 'viewBox="0 -6 18 18"')
     .replace(/height="[^"]*"/, `height="${size}"`)
     .replace(/width="[^"]*"/, `width="${size}"`)
   return new Promise((resolve, reject) => {
@@ -89,7 +89,7 @@ export function critterUrl(look: SessionMeta['look']): string {
 }
 
 // The rows of what an SVG draws, in its units (a hidden copy on the page measures it). A critter
-// with no hat draws rows 3 to 12.
+// with no hat draws rows 2 to 12.
 function inkOf(svg: string): { y: number; h: number } {
   const box = document.createElement('div')
   box.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden'
@@ -97,6 +97,6 @@ function inkOf(svg: string): { y: number; h: number } {
   document.body.append(box)
   try {
     const r = (box.firstElementChild as SVGSVGElement).getBBox()
-    return r.height ? { y: r.y, h: r.height } : { y: 3, h: 9 }
-  } catch { return { y: 3, h: 9 } } finally { box.remove() }
+    return r.height ? { y: r.y, h: r.height } : { y: 2, h: 10 }
+  } catch { return { y: 2, h: 10 } } finally { box.remove() }
 }

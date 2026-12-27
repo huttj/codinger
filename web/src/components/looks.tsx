@@ -1,5 +1,5 @@
 // Pixel drawings for the critter's accessories (shared/looks.ts lists them).
-// The critter's grid is 18 wide; its body is x 2–13, y 3–9 with the corners cut, its
+// The critter's grid is 18 wide; its body is x 2–13, y 2–9 with the corners cut, its
 // eyes at x 5 and 10, y 4–5, its arms at x 0–1 and 14–15, y 6–7, and its feet at y 10–11. Hats
 // and hair use the rows above it (down to y -6), held things the columns 16–17.
 
@@ -59,7 +59,8 @@ export const DRAWINGS: Drawings = {
     fringe: [[2, 1, 12, 2, K], [9, 3, 4, 1, K], [11, 4, 2, 1, K]],
   },
   eyewear: {
-    'round-glasses': [[4, 3, 3, 1, K], [4, 6, 3, 1, K], [3, 4, 1, 2, K], [7, 4, 1, 2, K], [9, 3, 3, 1, K], [9, 6, 3, 1, K], [8, 4, 1, 2, K], [12, 4, 1, 2, K]],
+    // A bridge on the top row only, and a light tint on the lenses, so the frames do not look like a third eye.
+    'round-glasses': [[4, 3, 3, 1, K], [4, 6, 3, 1, K], [3, 4, 1, 2, K], [7, 4, 2, 1, K], [9, 3, 3, 1, K], [9, 6, 3, 1, K], [12, 4, 1, 2, K], [4, 4, 3, 2, 'rgba(210, 235, 255, .45)'], [9, 4, 3, 2, 'rgba(210, 235, 255, .45)']],
     'square-glasses': [[3, 3, 5, 1, K], [3, 6, 5, 1, K], [3, 4, 1, 2, K], [7, 4, 1, 2, K], [8, 3, 5, 1, K], [8, 6, 5, 1, K], [8, 4, 1, 2, K], [12, 4, 1, 2, K]],
     'cat-eye-glasses': [[3, 3, 5, 1, '#c2185b'], [4, 6, 3, 1, '#c2185b'], [3, 4, 1, 2, '#c2185b'], [7, 4, 1, 2, '#c2185b'], [8, 3, 5, 1, '#c2185b'], [9, 6, 3, 1, '#c2185b'], [8, 4, 1, 2, '#c2185b'], [12, 4, 1, 2, '#c2185b'], [2, 2, 1, 1, '#c2185b'], [13, 2, 1, 1, '#c2185b']],
     shades: [[3, 4, 10, 2, '#111'], [2, 4, 1, 1, '#111'], [13, 4, 1, 1, '#111'], [4, 4, 1, 1, '#555'], [9, 4, 1, 1, '#555']],

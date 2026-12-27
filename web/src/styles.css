@@ -1822,7 +1822,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 
 /* Compact sidebar: one line per session. */
 .compact-side .row { padding-top: 3px; padding-bottom: 3px; gap: 7px; }
-.compact-side .row .mascot { width: 20px; height: 22px; }
+.compact-side .row .mascot { width: 18px; height: 18px; }
 .compact-side .row-sub { display: none; }
 .compact-side .group { margin-bottom: 4px; }
 .swatch { position: relative; cursor: pointer; }
@@ -2372,7 +2372,7 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 /* A narrow head (on a phone, or under 680px: SessionHeader adds .narrow) is one line: title, status,
    panels. The chevron (.head-more) shows the gauges and the mode below. */
 .session-head.narrow { flex-wrap: wrap; align-items: flex-start; gap: 6px; padding: 8px 12px; }
-.session-head.narrow .mascot { width: 30px; height: 33px; }
+.session-head.narrow .mascot { width: 27px; height: 27px; }
 .narrow .head-main { min-width: 0; }
 .narrow .head-main h1 { font-size: calc(15.5px * var(--fs, 1)); }
 .narrow .head-sub { flex-wrap: wrap; row-gap: 2px; }

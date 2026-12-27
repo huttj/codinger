@@ -83,7 +83,7 @@ export function TasksDialog({ onClose, first }: { onClose(): void; first?: strin
                     const s = byId.get(x.sid)
                     return (
                       <button key={x.id} className={`task-row${x.id === t?.id ? ' on' : ''}`} onClick={() => { setPick(x.id); setPicked(true) }}>
-                        {s ? <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={22} child={!!s.parentId} starred={s.starred} /> : <span className="task-nobody" />}
+                        {s ? <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={18} child={!!s.parentId} starred={s.starred} /> : <span className="task-nobody" />}
                         <span className="task-main">
                           <span className="task-name"><span className="task-title">{x.title}</span><FarMark id={x.id} /></span>
                           <span className="task-sub">{s?.title ?? 'Closed session'} · {minutes((x.ended ?? Date.now()) - x.started)}</span>

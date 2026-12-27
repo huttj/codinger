@@ -17,14 +17,14 @@ export const NEEDS_YOU = ['permission', 'asking']
 function icon(props: React.ComponentProps<typeof Mascot>, count: number, up: boolean): string {
   let svg = renderToStaticMarkup(<Mascot {...props} size={32} />)
     .replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
-    .replace(/viewBox="[^"]*"/, 'viewBox="0 -5 18 18"')
+    .replace(/viewBox="[^"]*"/, 'viewBox="0 -6 18 18"')
     .replace(/height="[^"]*"/, 'height="32"')
   if (up) svg = svg.replace('class="m-body"', 'class="m-body" transform="translate(0 -1)"')
   if (count) {
     // A rounded box in the top right corner, wider for two digits.
     const n = String(Math.min(count, 99))
     const [w, size, base] = n.length > 1 ? [12.6, 8, 3.2] : [9.6, 9, 3.5]
-    svg = svg.replace(/<\/svg>$/, `<rect x="${18 - w}" y="-5" width="${w}" height="10.6" rx="2.6" fill="#e5534b" shape-rendering="auto"/>`
+    svg = svg.replace(/<\/svg>$/, `<rect x="${18 - w}" y="-6" width="${w}" height="10.6" rx="2.6" fill="#e5534b" shape-rendering="auto"/>`
       + `<text x="${18 - w / 2}" y="${base}" font-size="${size}" font-weight="500" text-anchor="middle" fill="#fff" font-family="system-ui, sans-serif">${n}</text></svg>`)
   }
   return 'data:image/svg+xml,' + encodeURIComponent(svg)

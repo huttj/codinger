@@ -162,7 +162,7 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
     <header ref={head} className={`session-head${narrow ? ' narrow' : ''}${more ? ' head-open' : ''}`}>
       {/* Drag it onto a group in the sidebar to move the session there. */}
       <span className="head-critter" onPointerDown={(e) => dragToGroup(e, m)}>
-        <Mascot status={m.status} look={m.look} fatigue={fatigue(m.context.used, m.context.window)} size={44} title={STATUS_LABEL[m.status]} child={!!m.parentId} review={!!m.pendingReviews} starred={m.starred} />
+        <Mascot status={m.status} look={m.look} fatigue={fatigue(m.context.used, m.context.window)} size={45} title={STATUS_LABEL[m.status]} child={!!m.parentId} review={!!m.pendingReviews} starred={m.starred} />
         <RemoteMark s={m} size={14} />
       </span>
       <div className="head-main">

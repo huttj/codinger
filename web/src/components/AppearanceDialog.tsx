@@ -96,7 +96,7 @@ export function AppearancePanel() {
       <div className="swatches">
         {ACCENTS.filter((c) => c !== 'custom').map((c) => (
           <button key={c} className={`swatch${a.accent === c ? ' on' : ''}`} onClick={() => set({ accent: c })} title={cap(c)}>
-            <Mascot status="idle" fatigue={0} look={{ color: c, ...(a.accent === c ? { hat: 'party' } : {}) }} size={38} />
+            <Mascot status="idle" fatigue={0} look={{ color: c, ...(a.accent === c ? { hat: 'party' } : {}) }} size={36} />
             <span>{cap(c)}</span>
           </button>
         ))}
@@ -104,7 +104,7 @@ export function AppearancePanel() {
         <label className={`swatch${a.accent === 'custom' ? ' on' : ''}`} title="Custom colour">
           <input type="color" value={custom} onClick={() => { if (a.accent !== 'custom') set({ accent: 'custom', custom }) }}
             onChange={(e) => set({ accent: 'custom', custom: e.target.value })} />
-          <Mascot status="idle" fatigue={0} body={custom} look={a.accent === 'custom' ? { hat: 'party' } : {}} size={38} />
+          <Mascot status="idle" fatigue={0} body={custom} look={a.accent === 'custom' ? { hat: 'party' } : {}} size={36} />
           <span>{a.accent === 'custom' ? custom : 'Your own'}</span>
         </label>
       </div>
