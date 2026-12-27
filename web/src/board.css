@@ -248,7 +248,6 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 /* The check of a crossed-off step, right after its text, level with it. */
 .bw-check { color: var(--ok); margin-left: 6px; vertical-align: -0.14em; }
 
-.board-filed-list { display: grid; gap: 6px; }
 .bf-row { padding: 5px 10px; }
 .bf-row .bf-title { font-weight: 600; }
 .bf-meta { display: flex; align-items: center; gap: 6px; }
@@ -260,7 +259,6 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 /* The tab's count and the sent replies in the transcript. */
 .board-archive-btn { flex: none; white-space: nowrap; align-self: center; border-radius: 4px; padding: 2px 8px; }
 .board-archive-btn .back { transform: rotate(180deg); }
-.board-filed-list { max-width: 720px; }
 .count.board-count { background: var(--blue); }
 .count.board-count.blocks { background: var(--bad); }
 .sent-board-item + .sent-board-item { margin-top: 3px; }

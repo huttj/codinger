@@ -73,7 +73,8 @@ export type WorkRow = { now: string; next: WorkStep[]; t: number }
 export const stepsOf = (r: { next?: unknown }): WorkStep[] => Array.isArray(r.next) ? r.next.map((x) => typeof x === 'string' ? { text: x } : x as WorkStep) : []
 // source: where the user's reply is: "<seq>" of a message of this session (set by Codinger), or
 // what the agent gave ("session:<id>", a key such as "206.0:r1").
-export type FiledItem = { id: string; kind?: BoardKind; title: string; result: string; quote?: string; source?: string; t: number; tag?: string }
+// section: where it was on the board when it was filed (none: filed before the board kept it).
+export type FiledItem = { id: string; kind?: BoardKind; title: string; result: string; quote?: string; source?: string; t: number; tag?: string; section?: string }
 
 // A section of the board, in the agent's order. Codinger's own four keep their ids, and the agent can
 // give them another name; any other id is a section of the agent's, which items and live entries
@@ -105,6 +106,7 @@ export function sectionsOf(b: Board): BoardSection[] {
 // Where an item or a live entry shows. A section that is not on the board does not hide it.
 const custom = (b: Board, id?: string) => !!id && !isOwn(id) && !!b.sections?.some((s) => s.id === id)
 export const sectionOfItem = (b: Board, i: BoardItem) => custom(b, i.section) ? i.section! : i.later || i.kind === 'todo' ? 'later' : 'needs'
+export const sectionOfFiled = (b: Board, f: FiledItem) => f.section && sectionsOf(b).some((s) => s.id === f.section) ? f.section : f.kind === 'todo' ? 'later' : 'needs'
 export const sectionOfLive = (b: Board, e: LiveEntry) => custom(b, e.section) ? e.section! : 'live'
 
 export const boardUsed = (b: Board | null | undefined) => !!b && (b.items.length + b.live.length + Object.keys(b.work).length + b.filed.length > 0 || !!b.title)
@@ -274,7 +276,7 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         const quote = str(o.quote, 600) || (r ? [r.choices?.join('; '), r.text].filter(Boolean).join(' · ') : '') || (it.ack ? 'Acknowledged' : it.hidden ? 'Hidden' : lastUser?.text ?? '')
         const seq = r?.seq ?? lastUser?.seq
         const source = str(o.source, 120) || (seq != null ? String(seq) : '')
-        b.filed.unshift({ id, kind: it.kind, title: it.title, result: str(o.result, 1000), ...(quote ? { quote: quote.slice(0, 600) } : {}), ...(source ? { source } : {}), ...(it.tag ? { tag: it.tag } : {}), t: now })
+        b.filed.unshift({ id, kind: it.kind, title: it.title, result: str(o.result, 1000), ...(quote ? { quote: quote.slice(0, 600) } : {}), ...(source ? { source } : {}), ...(it.tag ? { tag: it.tag } : {}), section: sectionOfItem(b, it), t: now })
         b.filed = b.filed.slice(0, MAX_FILED)
         b.items = b.items.filter((x) => x !== it)
         break

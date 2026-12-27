@@ -1,6 +1,6 @@
 // The Board tab (docs/board-design.md, shared/board.ts): what the agent keeps for the user to
 // attend to now. Sections with a band each (a click folds one): Needs you, Later, You can test now,
-// In work, or those the agent chose (sectionsOf); the filed items in an archive view of their own (a button in the top bar). Cards of different priority fill each column from the top, then the next column;
+// In work, or those the agent chose (sectionsOf); the filed items in an archive view with the same sections and columns (a button in the top bar). Cards of different priority fill each column from the top, then the next column;
 // cards of the same priority pack tight (Pack). A selection comments as in the Files tab
 // (FileNotes.tsx, with no gutter): each passage has data-line (a number from its item and part, so that
 // it stays when the board changes). The kind icon of a card is its reaction button (KindReact). The
@@ -10,7 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, boardDraft, changed, composerOf, media, draftsOf, dropBoardDraft, hasContent, loadBoard, localId, machineOf, removeDraft, requestSend, select, setBoardDraft, setPanel, tickStep, useStore, type BoardDraft, type LineDraft } from '../store.ts'
-import { BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, type BoardItem, type BoardSection, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
+import { BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, sectionOfFiled, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, type BoardItem, type BoardSection, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
 import { stripIcons } from '../../../shared/lucidetext.ts'
 import { renderInline, renderText, timeAgo } from '../util.ts'
 import { addLine } from '../review.ts'
@@ -104,7 +104,7 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   // The agent's own sections fold on this board only.
   const foldKey = (k: string) => k in OWN_ICONS ? k : `${sid}:${k}`
   const [drag, setDrag] = useState<{ from: string; to: Drop | null } | null>(null)
-  // The archive: the filed items, newest first, in place of the sections.
+  // The archive: the filed items, newest first, in the sections and columns of the board.
   const [archive, setArchive] = useState(false)
   // A press on a band: a click folds its section; a drag (5px or more) moves it to
   // another place, in any column.
@@ -216,6 +216,7 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   }
   const work = Object.entries(b.work)
   const hidden = b.items.filter((i) => i.hidden)
+  const iconOf = (k: string, icon?: string) => icon ? <WsIcon name={icon} size={13} /> : <Lucide name={OWN_ICONS[k] ?? 'board'} size={13} />
   // A section with nothing in it does not show; Needs you and You can test now say so, unless the
   // agent chose sections and left them out.
   const section = ({ id: k, name, icon }: BoardSection): React.ReactNode => {
@@ -226,14 +227,22 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
     else if (k === 'live') { if (!live.length && !chosen) return null; n = undefined; body = <Live sid={sid} /> }
     else if (k === 'needs') { if (!items.length && !chosen) return null; body = items.length ? cards(items) : <Empty text="Nothing needs you now." /> }
     else { if (!items.length && !live.length) return null; n += live.length; body = <>{items.length > 0 && cards(items)}{live.length > 0 && <LiveCards sid={sid} list={live} />}</> }
-    return <Section key={k} k={k} foldKey={foldKey(k)} grab={grab} drag={drag} icon={icon ? <WsIcon name={icon} size={13} /> : <Lucide name={OWN_ICONS[k] ?? 'board'} size={13} />} text={name} n={n} folded={folded} fold={fold}>{body}</Section>
+    return <Section key={k} k={k} foldKey={foldKey(k)} grab={grab} drag={drag} icon={iconOf(k, icon)} text={name} n={n} folded={folded} fold={fold}>{body}</Section>
   }
   const sections: Record<string, React.ReactNode> = Object.fromEntries(list.map((s) => [s.id, section(s)]))
   // With sections of the agent's own, one that does not show leaves no gap in the columns.
   const placed = b.sections ? order.filter((k) => sections[k]) : order
   // The columns as you arranged them; else they take the sections in order, left to right, then top
   // to bottom: 1 2 3 4, or 1 2 / 3 4, or all in one.
-  const columns = savedColumns(orderKey, ncols, order) ?? Array.from({ length: ncols }, (_, c) => placed.filter((_, i) => i % ncols === c))
+  const boardColumns = savedColumns(orderKey, ncols, order) ?? Array.from({ length: ncols }, (_, c) => placed.filter((_, i) => i % ncols === c))
+  // The archive has the same columns, also for a section that shows only there. It folds on its own.
+  const filedSection = ({ id: k, name, icon }: BoardSection): React.ReactNode => {
+    const gone = hidden.filter((i) => sectionOfItem(b, i) === k), filed = b.filed.filter((f) => sectionOfFiled(b, f) === k)
+    if (!gone.length && !filed.length) return null
+    return <Section key={k} k={k} foldKey={`filed:${foldKey(k)}`} grab={grab} drag={drag} icon={iconOf(k, icon)} text={name} n={gone.length + filed.length} folded={folded} fold={fold}><Filed sid={sid} filed={filed} hidden={gone} /></Section>
+  }
+  const columns = archive ? fillColumns(boardColumns, order) : boardColumns
+  const drawn = archive ? Object.fromEntries(list.map((s) => [s.id, filedSection(s)])) : sections
   columnsRef.current = columns
   return (
     <div className="board" data-pid="board">
@@ -250,9 +259,9 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
       </div>
       <div ref={box} className="board-box">
         {/* The sections in columns (1, 2 or 4). A section that folds lets the one
-            under it move up. The archive takes their place. */}
-        <div ref={root} className={`board-body${wide ? ' wide' : ''} cols-${archive ? 1 : ncols}`} onClick={copyOnClick}>
-          {archive ? <Filed sid={sid} filed={b.filed} hidden={hidden} /> : columns.map((g, i) => <div key={i} className={`board-col${drag?.to?.col === i && drag.to.before === null ? ' drop-end' : ''}`}>{g.map((k) => sections[k])}</div>)}
+            under it move up. The archive takes their place, in the same columns. */}
+        <div ref={root} className={`board-body${wide ? ' wide' : ''} cols-${ncols}`} onClick={copyOnClick}>
+          {columns.map((g, i) => <div key={i} className={`board-col${drag?.to?.col === i && drag.to.before === null ? ' drop-end' : ''}`}>{g.map((k) => drawn[k])}</div>)}
         </div>
         <FileNotes sid={sid} path={BOARD_PATH} rel="Board" root={root} box={box} column={root} unit="[data-line]" gutter={false} deps={`${b.updated}:${[...folded].join()}:${wide}:${archive}`} reactions={false} />
       </div>
@@ -726,15 +735,14 @@ function showMessage(sid: string, seq: string) {
 
 function Filed({ sid, filed, hidden }: { sid: string; filed: FiledItem[]; hidden: BoardItem[] }) {
   return (
-    <div className="board-filed-list">
-      {hidden.map((i) => (
-        <div key={i.id} className="board-card bf-row hidden-item">
+    <Pack keys={[...hidden.map((i) => i.id), ...filed.map((f, k) => `${f.id}-${f.t}-${k}`)]}>
+      {[...hidden.map((i) => (
+        <div className="board-card bf-row hidden-item">
           <div className="bf-title"><IconText text={i.title} /></div>
           <div className="muted">You hid it. The agent files or removes it.</div>
         </div>
-      ))}
-      {filed.map((f, k) => (
-        <div key={`${f.id}-${k}`} className="board-card bf-row" data-pid={`board-filed-${f.id}`} data-item={f.id} data-note-box="">
+      )), ...filed.map((f) => (
+        <div className="board-card bf-row" data-pid={`board-filed-${f.id}`} data-item={f.id} data-note-box="">
           <div className="bf-meta"><span className="muted bi-time">{new Date(f.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>{f.tag && <TagPill tag={f.tag} />}</div>
           <div className="bf-title" {...P(`filed:${f.id}:${f.t}`)}><IconText text={f.title} /></div>
           {f.result && <div className="bf-result" dangerouslySetInnerHTML={{ __html: renderInline(f.result) }} />}
@@ -743,8 +751,8 @@ function Filed({ sid, filed, hidden }: { sid: string; filed: FiledItem[]; hidden
             ? <button className="link bf-source" onClick={() => showMessage(sid, f.source!)}>Show your reply in the chat</button>
             : <div className="bf-source muted" dangerouslySetInnerHTML={{ __html: renderInline(/^session:/.test(f.source) ? `[](${f.source})` : `\`${f.source}\``) }} />)}
         </div>
-      ))}
-    </div>
+      ))]}
+    </Pack>
   )
 }
 
