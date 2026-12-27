@@ -447,10 +447,50 @@ const colorOf = (c: CardLook) => c.color ? ` c-${c.color}` : ''
 const Badge = ({ card }: { card: CardLook }) => card.badge ? <span className={`bi-tag bi-badge${colorOf(card)}`}><IconText text={card.badge} /></span> : null
 const CardIcon = ({ card }: { card: CardLook }) => card.icon ? <span className={`card-icon${colorOf(card)}`}><WsIcon name={card.icon} size={13} /></span> : null
 
-// The documents of a card: a click opens one.
-const Files = ({ sid, files }: { sid: string; files?: BoardFile[] }) => files?.length ? (
-  <div className="bi-files">{files.map((f) => <button key={f.path} className="reply-btn" onClick={() => openFile(sid, f.path, false, undefined, undefined, isDoc(f.path))}><FileTypeIcon name={f.path} /><span>{f.name ? <IconText text={f.name} /> : f.path.split(/[\\/]/).pop()}</span></button>)}</div>
-) : null
+// The documents of a card: a click opens one. Two or more are one button with their number: the
+// pointer on it shows their list, and a click keeps the list open.
+function Files({ sid, files }: { sid: string; files?: BoardFile[] }) {
+  const [hover, setHover] = useState(false)
+  const [pinned, setPinned] = useState(false)
+  const btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null)
+  const many = (files?.length ?? 0) > 1, open = many && (hover || pinned)
+  // The list is in the page's body (the board's scroll would clip it): under the button, or over it
+  // when there is no room under it, and it ends at the button's right edge.
+  useLayoutEffect(() => {
+    if (!open) return
+    const place = () => {
+      const el = pop.current, a = btn.current?.getBoundingClientRect()
+      if (!el || !a) return
+      const w = el.offsetWidth, h = el.offsetHeight, up = a.bottom + 4 + h > innerHeight - 8 && a.top - 4 - h >= 8
+      el.style.left = `${Math.max(8, Math.min(a.right - w, innerWidth - w - 8))}px`
+      el.style.top = `${up ? a.top - 4 - h : a.bottom + 4}px`
+    }
+    place()
+    addEventListener('resize', place)
+    document.addEventListener('scroll', place, true)
+    return () => { removeEventListener('resize', place); document.removeEventListener('scroll', place, true) }
+  }, [open, files])
+  useEffect(() => {
+    if (!pinned) return
+    const down = (e: PointerEvent) => { if (!btn.current?.contains(e.target as Node) && !pop.current?.contains(e.target as Node)) setPinned(false) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setPinned(false) }
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
+  }, [pinned])
+  if (!files?.length) return null
+  const show = (f: BoardFile) => { setHover(false); setPinned(false); openFile(sid, f.path, false, undefined, undefined, isDoc(f.path)) }
+  const label = (f: BoardFile) => <><FileTypeIcon name={f.path} /><span>{f.name ? <IconText text={f.name} /> : f.path.split(/[\\/]/).pop()}</span></>
+  if (!many) return <div className="bi-files"><button className="reply-btn" onClick={() => show(files[0])}>{label(files[0])}</button></div>
+  // Only a mouse hovers: a tap would leave the list open after a second tap. The list is a child of
+  // this box for React, so the pointer in the list is still in the box.
+  return (
+    <div className="bi-files" onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHover(true) }} onPointerLeave={() => setHover(false)}>
+      <button ref={btn} className={`reply-btn${pinned ? ' on' : ''}`} data-pid="board-files" aria-expanded={open} onClick={() => setPinned(!pinned)}><FileTypeIcon name={files[0].path} /><span>{files.length} files</span></button>
+      {open && createPortal(<div ref={pop} className="bi-files-pop">{files.map((f) => <button key={f.path} onClick={() => show(f)}>{label(f)}</button>)}</div>, document.body)}
+    </div>
+  )
+}
 
 // Text of a card, with a reaction button at the left of each of its lines: a paragraph, an item of a list
 // (over its bullet), a heading, a row of a table; a text with none of these is one line. It shows beside the
