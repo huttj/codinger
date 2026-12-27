@@ -157,10 +157,9 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bi-hide { flex: none; margin: 0 -6px 0 0; padding: 2px; color: var(--muted); }
 .bi-hide:hover { color: var(--text); }
 .mini, [data-title] { cursor: pointer; }
-.mini .bi-badge { margin: 0; }
-.mini .bi-kindreact, .mini .card-icon { margin-right: 0; vertical-align: 0; line-height: 0; }
-.bl-mini { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
-.bl-mini .bi-title { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-item.mini, .board-card.mini { padding-bottom: 6px; }
+.bf-row.mini { padding-bottom: 5px; }
+.mini .bi-title, .mini .bf-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bi-blocks { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: calc(13px * var(--fs, 1)); }
 .bi-blocks b { font-weight: 600; }
 .bi-later { margin-top: 1px; }
