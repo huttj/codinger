@@ -2379,6 +2379,9 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 /* Shut, the line under the title keeps the status and the folder; the folder shrinks to fit. */
 .session-head.narrow:not(.head-open) .head-sub { flex-wrap: nowrap; }
 .session-head.narrow:not(.head-open) .head-sub > :not(.status-pill):not(.path) { display: none; }
+/* Shut, the line under the title sits close to it, and the critter's body is level with the middle of the two. */
+.session-head.narrow:not(.head-open) .head-title { margin-bottom: -3px; }
+.session-head.narrow:not(.head-open) > .head-critter { margin-top: -4px; }
 /* The buttons stay on the first line; the gauges and the mode open on lines below. */
 .narrow .head-side, .narrow .head-actions { display: contents; }
 /* Open, the title, the line under it and the gauges are items of the head, so the lines under the
