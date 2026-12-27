@@ -79,7 +79,6 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 
 .bi-head { display: flex; align-items: flex-start; gap: 6px; }
 .bi-head .bi-title { flex: 1; min-width: 0; font-weight: 650; }
-.bi-head .bi-critter { margin-top: .15em; }
 /* Reactions (ReactButton in Board.tsx). On hover a button shows your last emoji, at the size of the text. */
 .board-react { display: inline-flex; align-items: center; justify-content: center; padding: 0 1px; border: none; border-radius: 4px; background: none; cursor: pointer; touch-action: none; user-select: none; line-height: 1; color: inherit; font: inherit; }
 .board-react { position: relative; }
@@ -138,16 +137,17 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bl-detail a { display: block; overflow-wrap: anywhere; }
 .bl-detail img { display: block; max-width: 100%; border-radius: 4px; border: 1px solid var(--line); }
 /* New since the user last saw the board. */
-.bi-new { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); margin-top: .5em; }
-.bi-hide { flex: none; margin: -1px -6px 0 0; padding: 2px; color: var(--muted); }
+/* The badge and the buttons at the right of a title: as high as its first line, on one center line. */
+.card-ctl { flex: none; display: flex; align-items: center; gap: 6px; height: 1lh; }
+.bl-label .card-ctl, .bl-list-head .card-ctl { float: right; margin-left: 8px; }
+.bi-hide { flex: none; margin: 0 -6px 0 0; padding: 2px; color: var(--muted); }
 .bi-hide:hover { color: var(--text); }
 /* The button that minimizes a card, and its arrow on a minimized card. It points down on an open card, as on a section. */
 .bi-min { flex: none; display: inline-flex; padding: 3px; line-height: 0; color: var(--muted); }
 button.bi-min { margin: 0 -2px 0 -4px; }
-.bi-head button.bi-min { margin-top: -1.5px; }
 button.bi-min .icon, button.bi-min svg { transform: rotate(90deg); }
 .bw-who button.bi-min, .bf-meta button.bi-min { margin-right: -6px; }
-.bl-label button.bi-min, .bl-list-head button.bi-min { float: right; margin: 0 -6px 0 2px; }
+.bl-label button.bi-min, .bl-list-head button.bi-min { margin-right: -6px; }
 .mini { cursor: pointer; }
 .mini .bi-min { margin-right: -6px; }
 .mini:hover .bi-min { color: var(--text); }
@@ -226,9 +226,6 @@ button.bi-min .icon, button.bi-min svg { transform: rotate(90deg); }
 .c-gray { --c: var(--muted); }
 .bi-kindreact[class*=" c-"] .br-idle { color: var(--c); }
 .bi-badge { flex: none; margin: 0; padding: 0 4px; text-transform: none; }
-.bi-head .bi-badge { margin-top: .15em; }
-/* In a line of text (a live entry), the badge is at the right edge, on the first line. */
-.bl-label .bi-badge, .bl-list-head .bi-badge { float: right; margin-left: 8px; }
 .card-icon { color: var(--c, var(--muted)); margin-right: 6px; }
 /* A session as its critter alone. */
 .board .bi-critter { display: inline-flex; flex: none; text-decoration: none; padding: 0; gap: 0; }

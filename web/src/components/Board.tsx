@@ -31,7 +31,7 @@ import '../board.css'
 
 const session = (id: string) => renderInline(`[](session:${id})`)
 
-// When the user last saw each board (this browser): items changed after it are new.
+// When the user last saw each board (this browser): items changed after it count on the tab (BoardCount).
 const seenKey = (sid: string) => `codinger.boardSeen.${sid}`
 const seenAt = (sid: string) => Number(localStorage.getItem(seenKey(sid)) ?? 0)
 
@@ -112,9 +112,6 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const st = useStore()
   useEffect(() => loadBoard(sid), [sid])
   const b = st.boards[sid]
-  // What was new when the board came into view stays marked while it shows.
-  const [seen, setSeen] = useState(() => seenAt(sid))
-  useEffect(() => { if (visible) setSeen(seenAt(sid)) }, [visible, sid])
   useEffect(() => { if (visible && b) { localStorage.setItem(seenKey(sid), String(Date.now())); changed() } }, [visible, b?.updated, sid])
   const box = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null)
   const [wide, setWide] = useState(false)
@@ -232,7 +229,7 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const KIND_RANK = { decide: 0, do: 1, todo: 1, info: 2 }
   const rank = (i: BoardItem) => (i.later && sectionOfItem(b, i) !== 'later' ? 20 : 0) + (blocking(i) ? 0 : 10) + (i.blocks ? 0 : 5) + (i.important ? 0 : 3) + KIND_RANK[i.kind]
   const sorted = (list: BoardItem[]) => [...list].sort((x, y) => rank(x) - rank(y) || b.items.indexOf(x) - b.items.indexOf(y))
-  const card = (i: BoardItem) => <ItemCard key={i.id} sid={sid} item={i} fresh={seen > 0 && i.changed > seen} />
+  const card = (i: BoardItem) => <ItemCard key={i.id} sid={sid} item={i} />
   // Cards of one priority pack tight; cards of different priorities keep their order, column by column.
   const prio = (i: BoardItem) => `${blocking(i)}${!!i.blocks}${!!i.important}`
   const cards = (list: BoardItem[]) => {
@@ -335,7 +332,7 @@ const PRIMARY: Partial<Record<BoardItem['kind'], { act: BoardDraft['act']; label
 }
 const FOLDED: Record<string, string> = { ack: 'Got it', done: 'Done', delegate: 'You decide', hide: 'Hidden' }
 
-function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: boolean }) {
+function ItemCard({ sid, item }: { sid: string; item: BoardItem }) {
   useStore()
   const d = boardDraft(sid, item.id)
   const [open, setOpen] = useState(false)
@@ -375,12 +372,13 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
   return (
     <div className={`board-item${blocking(item) ? ' urgent' : item.important ? ' important' : ''}${value && hasContent(value) ? ' drafted' : ''}`} data-pid={pid} data-item={item.id} data-note-box="">
       <div className="bi-head">
-        {fresh && <span className="bi-new" aria-label="New" />}
         <div className="bi-title" {...P(`${item.id}:title`)}><ReactButton sid={sid} place={titlePlace} mode="icon" className={`bi-kindreact k-${item.kind}${item.color ? ` c-${item.color}` : ''}`} idle={kindIcon} /><span dangerouslySetInnerHTML={{ __html: renderInline(item.title) }} /></div>
-        <Badge card={item} />
-        {item.sessions?.map((s) => <Critter key={s} id={s} />)}
-        <MiniButton sid={sid} id={item.id} version={item.changed} />
-        <button className="icon-btn bi-hide" aria-label="Hide" data-pid={`board-hide-${item.id}`} onClick={() => set('hide')}><XIcon size={13} /></button>
+        <span className="card-ctl">
+          <Badge card={item} />
+          {item.sessions?.map((s) => <Critter key={s} id={s} />)}
+          <MiniButton sid={sid} id={item.id} version={item.changed} />
+          <button className="icon-btn bi-hide" aria-label="Hide" data-pid={`board-hide-${item.id}`} onClick={() => set('hide')}><XIcon size={13} /></button>
+        </span>
       </div>
       {item.blocks && <div className="bi-blocks" {...P(`${item.id}:blocks`)}><Lucide name="blocks" size={13} /> <b>Holds back:</b> <IconText text={item.blocks} /></div>}
       {item.later && <div className="bi-later" {...P(`${item.id}:later`)}><IconText text={item.later} /></div>}
@@ -665,7 +663,7 @@ function LiveCards({ sid, list }: { sid: string; list: LiveEntry[] }) {
             <MiniCard key={x.id} sid={sid} id={`live:${x.id}`} card={x} icon={<CardIcon card={x} />} title={<IconText text={x.label} />} className="bl-mini" />
           ) : (
             <div key={x.id} className="bl-list" data-item={`live:${x.id}`} data-pid={`board-live-${x.id}`}>
-              <div className="bl-list-head" {...P(`live:${x.id}:head`)}><MiniButton sid={sid} id={`live:${x.id}`} version={versionOf(x)} /><Badge card={x} /><CardIcon card={x} /><IconText text={x.label} />{x.value && <span className="muted"> · <IconText text={x.value} /></span>}{x.session && <Critter id={x.session} />}</div>
+              <div className="bl-list-head" {...P(`live:${x.id}:head`)}><span className="card-ctl"><Badge card={x} /><MiniButton sid={sid} id={`live:${x.id}`} version={versionOf(x)} /></span><CardIcon card={x} /><IconText text={x.label} />{x.value && <span className="muted"> · <IconText text={x.value} /></span>}{x.session && <Critter id={x.session} />}</div>
               {x.note && <div className="bl-note" dangerouslySetInnerHTML={{ __html: renderInline(x.note) }} />}
               <ul className="bl-lines">{x.lines!.map((l, i) => <ListLine key={i} sid={sid} code={`live:${x.id}`} part={`live:${x.id}:${lineText(l)}`} text={lineText(l)} marker="•" detail={typeof l === 'string' ? undefined : l} />)}</ul>
               <Progress id={`live:${x.id}`} card={x} />
@@ -724,7 +722,7 @@ function LiveRow({ sid, x }: { sid: string; x: LiveEntry }) {
   if (minisOf(sid)[mini] === versionOf(x)) return <MiniCard sid={sid} id={mini} card={x} icon={<CardIcon card={x} />} title={<IconText text={x.label} />} className="bl-mini" />
   return (
     <div className="bl-row" data-item={`live:${x.id}`} data-pid={`board-live-${x.id}`} {...P(`live:${x.id}`)}>
-      <div className="bl-label"><MiniButton sid={sid} id={mini} version={versionOf(x)} /><Badge card={x} /><CardIcon card={x} /><IconText text={x.label} /></div>
+      <div className="bl-label"><span className="card-ctl"><Badge card={x} /><MiniButton sid={sid} id={mini} version={versionOf(x)} /></span><CardIcon card={x} /><IconText text={x.label} /></div>
       <div>
         {web ? <a className="bl-value" href={x.url} target="_blank" rel="noopener"><IconText text={x.value} /></a>
           : x.url ? <ChromeLink url={x.url} text={x.value} />
