@@ -188,7 +188,7 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
           {/* The critter shows the status; only compacting, which it does not show, has a tag. */}
           {m.compacting && <span className={`status-pill st-${m.status}`}>compacting</span>}
           <span className="muted mono path" title={m.cwd}>{'\u200E' + shortPath(m.cwd) + '\u200E'}</span>
-          {m.provider && m.provider !== 'claude' && <span className="muted head-agent" data-tip={`${PROVIDER_NAMES[m.provider].name}, through ${PROVIDER_NAMES[m.provider].cli}`}><AgentLogo id={m.provider} /></span>}
+          <span className="muted head-agent" data-tip={`${PROVIDER_NAMES[providerOf(m)].name}, through ${PROVIDER_NAMES[providerOf(m)].cli}`}><AgentLogo id={providerOf(m)} size={13} /></span>
           {model && <span className="muted head-model" title={m.model?.includes('-') ? undefined : 'Model used for this choice last time'}>{model}</span>}
           <EffortChip m={m} />
           {/* Claude in Chrome (--chrome): the agent has the browser tools and works in your Chrome. */}

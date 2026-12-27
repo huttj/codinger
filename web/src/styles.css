@@ -841,11 +841,12 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 /* An icon has no baseline: its bottom sits on the text's baseline, and it moves down by half its
    size less half the capitals, so the middle of its drawing is the middle of the capitals. */
 .head-sub .head-agent, .head-sub .head-effort, .head-sub .head-effort > .dropdown-btn, .head-sub .head-browser { align-items: baseline; }
-.head-sub .head-agent .icon { position: relative; top: calc(7px - .5cap); vertical-align: baseline; }
-.head-sub .head-effort .icon, .head-sub .head-browser .icon { position: relative; top: calc(6.5px - .5cap); vertical-align: baseline; }
+.head-sub .head-agent .icon, .head-sub .head-effort .icon, .head-sub .head-browser .icon { position: relative; top: calc(6.5px - .5cap); vertical-align: baseline; }
 .head-sub .head-at { position: relative; top: -1px; }
 /* The agent's logo goes with the model name, as close as the brain icon to the level. */
-.head-sub > .head-agent + .head-model { margin-left: -8px; }
+.head-sub > .head-agent + .head-model { margin-left: -7px; }
+/* A logo file fills its whole box, but the brain has .5px of space around its drawing: the same here. */
+.head-sub .head-agent .agent-logo.own { padding: .5px; background-origin: content-box; background-clip: content-box; -webkit-mask-origin: content-box; mask-origin: content-box; }
 .head-sub > :not(.mono):not(.status-pill):not(.head-agent):not(.head-model):not(.head-effort):not(.head-browser) { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .head-side { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .head-actions { display: flex; gap: 6px; align-items: center; }
