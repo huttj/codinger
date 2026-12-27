@@ -234,6 +234,7 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
   border: 1px solid color-mix(in srgb, var(--c) 35%, var(--line)); background: color-mix(in srgb, var(--c) 8%, var(--card)); color: color-mix(in srgb, var(--c) 85%, var(--text));
   border-radius: 4px; padding: 0 4px 0 3px; margin: -2px 0; font-size: calc(11px * var(--fs, 1)); line-height: 16px; font-weight: 600; text-transform: capitalize; }
 .bi-tag .icon { flex: none; }
+.bi-tag.only-icon { flex: none; justify-content: center; box-sizing: border-box; width: 18px; height: 18px; padding: 0; }
 /* The colours of the categories (the swarm board artifact's). */
 .bi-tag.t-code { --c: light-dark(#3b6fd4, #86a8f0); }
 .bi-tag.t-deployment { --c: light-dark(#8a4fd0, #b997ee); }
