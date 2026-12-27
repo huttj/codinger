@@ -194,7 +194,7 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bi-box { margin-top: 6px; }
 
 /* The foot: the age, the category and the sessions at the left; the actions at the right. It never wraps. */
-.bi-foot { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 6px; margin-top: auto; padding-top: 6px; }
+.bi-foot { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; margin-top: auto; padding-top: 6px; }
 .bi-time { font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); white-space: nowrap; flex: none; }
 .bi-foot .reply-btn { padding: 1px 8px; border-radius: 4px; flex: none; }
 .bi-foot .bi-primary { color: var(--text); font-weight: 600; }
@@ -254,7 +254,6 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 
 /* In work: one column. A crossed-off step has its check at the right edge, level with its text. */
 .bw-who { display: flex; align-items: center; gap: 6px; font-weight: 650; }
-.bw-who .bi-time { font-weight: 400; }
 .bw-status { font-size: calc(12px * var(--fs, 1)); font-weight: 500; border-radius: 4px; padding: 0 5px; background: var(--panel); }
 .bw-status.st-working { color: var(--ok); }
 .bw-status.st-asking, .bw-status.st-permission { color: var(--hot); }
@@ -269,11 +268,11 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bw-check { color: var(--ok); margin-left: 6px; vertical-align: -0.14em; }
 
 .bf-row { padding: 5px 10px; }
-.bf-row .bf-title { font-weight: 600; }
-.bf-meta { display: flex; align-items: center; gap: 6px; }
+.bf-row .bf-title { flex: 1; min-width: 0; font-weight: 600; }
 .bf-result { margin-top: 1px; }
 .bf-quote { margin-top: 2px; font-style: italic; }
-.bf-source { flex: none; font-size: calc(13px * var(--fs, 1)); }
+.bf-source { display: block; margin-top: 2px; font-size: calc(13px * var(--fs, 1)); }
+.board button.bf-source { padding: 0; margin-left: 0; }
 .bf-row .bi-foot { padding-top: 4px; }
 .bf-row.hidden-item { color: var(--muted); }
 

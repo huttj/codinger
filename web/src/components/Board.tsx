@@ -765,7 +765,7 @@ function Work({ sid }: { sid: string }) {
         if (minisOf(sid)[`work:${id}`] === w.t) return <MiniCard key={id} sid={sid} id={`work:${id}`} card={w} title={<span dangerouslySetInnerHTML={{ __html: session(id) }} />} />
         return (
           <div key={id} className="board-card bw-row" data-pid={`board-work-${id}`} data-item={`work:${id}`} data-note-box="">
-            <div className="bw-who" {...minimizes(sid, `work:${id}`, w.t)}><span dangerouslySetInnerHTML={{ __html: session(id) }} />{s && <span className={`bw-status st-${s.status}`}>{s.status === 'working' ? 'working' : s.status === 'asking' ? 'waits for you' : s.status === 'permission' ? 'needs permission' : 'idle'}</span>}<span className="grow" /><Badge card={w} /><span className="bi-time" data-tip={`Updated ${timeAgo(w.t)}`}>{ago(w.t)}</span></div>
+            <div className="bw-who" {...minimizes(sid, `work:${id}`, w.t)}><span dangerouslySetInnerHTML={{ __html: session(id) }} />{s && <span className={`bw-status st-${s.status}`}>{s.status === 'working' ? 'working' : s.status === 'asking' ? 'waits for you' : s.status === 'permission' ? 'needs permission' : 'idle'}</span>}<span className="grow" /><Badge card={w} /></div>
             {(w.now || w.icon) && <div className="bw-now" {...P(`work:${id}:now:${w.now}`)}><CardIcon card={w} /><span dangerouslySetInnerHTML={{ __html: renderInline(w.now) }} /></div>}
             <Progress id={`work:${id}`} card={w} />
             <Details id={`work:${id}`} text={w.details} />
@@ -777,6 +777,7 @@ function Work({ sid }: { sid: string }) {
                 ))}
               </ol>
             )}
+            <div className="bi-foot"><span className="bi-time" data-tip={`Updated ${timeAgo(w.t)}`}>{ago(w.t)}</span></div>
           </div>
         )
       })}
@@ -837,18 +838,22 @@ function Filed({ sid, filed, hidden }: { sid: string; filed: FiledItem[]; hidden
         <MiniCard sid={sid} id={`filed:${f.id}:${f.t}`} card={f} icon={<CardIcon card={f} />} title={<IconText text={f.title} />} />
       ) : (
         <div className="board-card bf-row" data-pid={`board-filed-${f.id}`} data-item={f.id} data-note-box="">
-          <div className="bf-meta"><span className="muted bi-time">{new Date(f.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>{f.tag && <TagPill tag={f.tag} />}<span className="grow" /><Badge card={f} /></div>
-          <div className="bf-title" {...P(`filed:${f.id}:${f.t}`)} {...minimizes(sid, `filed:${f.id}:${f.t}`, versionOf(f))}><CardIcon card={f} /><IconText text={f.title} /></div>
+          <div className="bi-head">
+            <div className="bf-title" {...P(`filed:${f.id}:${f.t}`)} {...minimizes(sid, `filed:${f.id}:${f.t}`, versionOf(f))}><CardIcon card={f} /><IconText text={f.title} /></div>
+            {f.badge && <span className="card-ctl"><Badge card={f} /></span>}
+          </div>
           {f.result && <div className="bf-result" dangerouslySetInnerHTML={{ __html: renderInline(f.result) }} />}
           <Details id={`filed:${f.id}:${f.t}`} text={[f.body, f.details].filter(Boolean).join('\n\n')} />
           {f.quote && <div className="bf-quote">You: {f.quote}</div>}
-          {(f.source || f.files?.length) && <div className="bi-foot">
-            {f.source && (/^\d+$/.test(f.source)
-              ? <button className="link bf-source" onClick={() => showMessage(sid, f.source!)}>Show your reply in the chat</button>
-              : <div className="bf-source muted" dangerouslySetInnerHTML={{ __html: renderInline(/^session:/.test(f.source) ? `[](${f.source})` : `\`${f.source}\``) }} />)}
+          {f.source && (/^\d+$/.test(f.source)
+            ? <button className="link bf-source" onClick={() => showMessage(sid, f.source!)}>Show your reply in the chat</button>
+            : <div className="bf-source muted" dangerouslySetInnerHTML={{ __html: renderInline(/^session:/.test(f.source) ? `[](${f.source})` : `\`${f.source}\``) }} />)}
+          <div className="bi-foot">
+            {f.tag && <TagPill tag={f.tag} />}
+            <span className="bi-time">{new Date(f.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
             <span className="grow" />
             <Files sid={sid} files={f.files} />
-          </div>}
+          </div>
         </div>
       ))]}
     </Pack>
