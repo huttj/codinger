@@ -3,7 +3,7 @@
    Normal text is dark; only what does not matter now is muted. Colour means urgency (red) and
    importance (a glowing yellow border). A selection comments (FileNotes.tsx, no gutter); the kind
    icon at the start of a card's title is its reaction button. */
-.board { --fs: var(--read-scale, 1); --gut: 12px; --hover-line: color-mix(in srgb, var(--text) 28%, var(--line)); flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); padding: 0 12px 24px 0; font-size: calc(14px * var(--fs)); line-height: 1.45; color: var(--text); }
+.board { display: flex; flex-direction: column; --fs: var(--read-scale, 1); --gut: 12px; --hover-line: color-mix(in srgb, var(--text) 28%, var(--line)); flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); padding: 0 12px 24px 0; font-size: calc(14px * var(--fs)); line-height: 1.45; color: var(--text); }
 .board .grow { flex: 1; }
 .board-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 12px; }
 .board-empty p { margin: 0; }
@@ -14,20 +14,20 @@
 .board-updated { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; font-size: calc(12.5px * var(--fs, 1)); }
 /* The Send button keeps its size; the title and the time give way. */
 .board-send { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; border-radius: 4px; padding: 2px 10px; align-self: center; }
-.board-box { position: relative; }
-.board-body { position: relative; padding-left: var(--gut); }
+.board-box { position: relative; flex: 1 0 auto; display: flex; }
+.board-body { position: relative; flex: 1; min-width: 0; padding-left: var(--gut); }
 /* One column for each section when there is room; the band then heads its column. */
-.board-body.cols-2, .board-body.cols-4 { display: flex; gap: 12px; align-items: flex-start; }
+.board-body.cols-2, .board-body.cols-4 { display: flex; gap: 12px; align-items: stretch; }
 .board-body.cols-2 > .board-col, .board-body.cols-4 > .board-col { flex: 1 1 0; }
 .board-body:not(.cols-1) .board-band { width: 100%; margin: 0 0 8px; padding: 4px 8px; border-radius: 4px; }
 .board-body:not(.cols-1) .board-section.closed .board-band { margin-bottom: 0; }
 .board-body:not(.cols-1) .bl-split { grid-template-columns: 1fr !important; }
+/* Each column is as tall as the board, so that its edge can be dragged at any height. */
 .board-col { position: relative; min-width: 0; }
 /* An empty column: a narrow place to drop a section, only during a drag. */
 .board-col.none { display: none; }
 .board-body:not(.cols-1) > .board-col.none.dropping { display: block; flex: 0 0 48px; align-self: stretch; min-height: 120px; margin-top: 10px; border: 1px dashed var(--line); border-radius: 4px; }
 .board-body:not(.cols-1) > .board-col.none.drop-end { border-color: var(--accent); background: var(--accent-soft); }
-.board-body:not(.cols-1) > .board-col.none.drop-end::after { display: none; }
 /* The edge between two columns, in the gap. */
 .board-resize { position: absolute; z-index: 3; left: 100%; top: 10px; bottom: 0; width: 12px; cursor: col-resize; touch-action: none; }
 .board-resize::after { content: ''; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; background: transparent; }
@@ -47,10 +47,10 @@
 body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 /* A section you drag, the small picture of it that follows the pointer, and a line where it goes. */
 .board-section.dragging { opacity: .45; }
-.board-section.drop, .board-col.drop-end { position: relative; }
-.board-section.drop::before, .board-col.drop-end::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
+.board-section.drop, .board-col.drop-end > .board-section { position: relative; }
+.board-section.drop::before, .board-col.drop-end > .board-section:last-of-type::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
 .board-section.drop::before { top: -6px; }
-.board-col.drop-end::after { top: calc(100% + 4px); }
+.board-col.drop-end > .board-section:last-of-type::after { top: calc(100% + 4px); }
 .board-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; overflow: hidden; border-radius: 4px; background: var(--panel); box-shadow: 0 6px 20px rgba(0, 0, 0, .3); opacity: .95; }
 .board-ghost > * { transform: scale(.35); transform-origin: 0 0; margin: 0; }
 .board-band .chevron { transition: transform .15s; transform: rotate(90deg); color: var(--muted); }
@@ -287,7 +287,7 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 /* In work: one column. A crossed-off step has its check at the right edge, level with its text. */
 .bw-who { display: flex; align-items: center; gap: 6px; font-weight: 650; }
 .bw-status.st-working { --c: var(--ok); }
-.bw-status.st-asking, .bw-status.st-permission { --c: var(--hot); }
+.bw-status.st-asking, .bw-status.st-permission { border-color: #e3b51a; background: color-mix(in srgb, #f5c518 26%, var(--card)); color: light-dark(#735400, #f3d56a); }
 .bw-now { margin-top: 3px; display: flex; }
 .bw-now .card-icon { flex: none; }
 .bw-next { margin: 4px 0 2px; padding-left: 0; }
