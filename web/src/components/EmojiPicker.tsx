@@ -16,6 +16,10 @@ export function EmojiPicker({ onPick, onClose, sid }: { onPick(e: string): void;
   const [tones, setTones] = useState(false)
   const hold = useRef<{ timer?: number; opened?: boolean }>({})
   useEffect(() => { void allEmoji().then(setList) }, [])
+  // Not autoFocus, which scrolls the pane to the field. Not on a touch screen, where the keyboard
+  // would come up and move the emoji under the finger.
+  const field = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (!matchMedia('(pointer: coarse)').matches) field.current?.focus({ preventScroll: true }) }, [])
   // Opens below its button, unless that runs past the bottom of the pane that scrolls it
   // (the composer sits under the transcript): then above, or if there's no room there either,
   // scroll the pane until it fits.
@@ -66,8 +70,7 @@ export function EmojiPicker({ onPick, onClose, sid }: { onPick(e: string): void;
   return (
     <div className="emoji-picker" ref={box} style={up ? { top: 'auto', bottom: 'calc(100% + 4px)' } : undefined} onMouseDown={(e) => { if (e.target !== e.currentTarget.querySelector('input')) e.preventDefault() }}>
       <div className="emoji-search">
-      {/* Not on a touch screen, where the keyboard would come up and move the emoji under the finger. */}
-      <input autoFocus={!matchMedia('(pointer: coarse)').matches} placeholder="Search emoji" value={q} onChange={(e) => { setQ(e.target.value); setAt(-1) }} onKeyDown={(e) => {
+      <input ref={field} placeholder="Search emoji" value={q} onChange={(e) => { setQ(e.target.value); setAt(-1) }} onKeyDown={(e) => {
         const grid = at >= 0
         if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => i < 0 ? 0 : Math.min(flat.length - 1, i + COLS)) }
         else if (e.key === 'ArrowUp' && grid) { e.preventDefault(); setAt((i) => i - COLS < 0 ? -1 : i - COLS) }

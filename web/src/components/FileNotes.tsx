@@ -380,6 +380,9 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
       </div>, document.body)
   }
   const hereKey = target && key(target.line, target.end, target.old)
+  // The picker goes in the row of its passage, so that it opens beside it.
+  const searchKey = search && key(search.line, search.end, search.old)
+  const picker = search && <EmojiPicker sid={sid} onPick={(e) => toggle(e, search)} onClose={() => setSearch(null)} />
   return (
     <div ref={gut} className="fb-gutter" style={at}>
       {[...marked].map(([k, m]) => tops.has(k) && (
@@ -390,6 +393,7 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
                 const x = targets().find((el) => keyOf(el) === k)
                 if (x) { const t = targetOf(x); press(t, () => comment(t))(e) }
               }}>{m.emoji.map((em) => <span key={em} className="em">{em}</span>)}</button>
+            {searchKey === k && picker}
           </div>
         </div>
       ))}
@@ -399,11 +403,11 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
             <button ref={row ? btn : undefined} className="ack-btn" aria-label="React with your last emoji" onPointerDown={press(target, () => toggle(lastEmoji(), target))}>
               <span>{lastEmoji()}</span>
             </button>
+            {searchKey === hereKey && picker}
           </div>
         </div>
       )}
       {row && popFor(row)}
-      {search && <EmojiPicker sid={sid} onPick={(e) => toggle(e, search)} onClose={() => setSearch(null)} />}
     </div>
   )
 }
