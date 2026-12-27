@@ -2205,8 +2205,11 @@ a.side-artifacts.on { color: var(--accent); }
 /* As high as with its buttons, so a stop does not move the page. */
 .artifact-detail-head:has(> .app-menu) { box-sizing: border-box; min-height: 49px; gap: 8px; }
 /* The menu of an app (Artifacts.tsx: AppMenu). */
-.app-menu { flex: none; }
-.app-menu-btn { display: inline-flex; padding: 7px; margin: -2px; color: var(--muted); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* flex: as a line of text, the wrap is taller than its button, and the dots sit higher than the icon beside them. */
+.app-menu { flex: none; display: flex; }
+/* The menu and "Open in a new tab": hover boxes of one size. */
+.app-menu-btn, .artifact-detail-head > .app-open { flex: none; display: inline-flex; padding: 7px; margin: -2px; }
+.app-menu-btn { color: var(--muted); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .app-menu-btn.on { color: var(--text); background: rgba(127, 127, 127, .15); }
 .app-menu .menu button { border: none; background: none; text-align: left; height: auto; padding: 6px 10px; border-radius: 5px; font-size: calc(13px * var(--fs, 1)); white-space: nowrap; }
 .app-menu .menu button:hover, .app-menu .menu button.hot { background: rgba(127, 127, 127, .12); }

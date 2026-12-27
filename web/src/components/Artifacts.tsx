@@ -954,7 +954,7 @@ export function ArtifactsView() {
             <button className="icon-btn artifact-back" aria-label="Back to the list" onClick={() => setPicked(false)}><BackIcon size={16} /></button>
             <div className="grow"><h2><span className="artifact-h2-text">{app.a.name}</span>{!app.s.readOnly && <><AppStar s={app.s} a={app.a} /><AppArchive s={app.s} a={app.a} /></>}</h2></div>
             <AppMenu key={app.a.id} s={app.s} a={app.a} />
-            <a className="icon-btn" aria-label="Open in a new tab" href={appUrl(app.a.id)} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>
+            <a className="icon-btn app-open" aria-label="Open in a new tab" href={appUrl(app.a.id)} target="_blank" rel="noreferrer"><OpenIcon size={14} /></a>
           </div>
           <AppBody s={app.s} id={app.a.id} onOpen={(n, ver) => { state.artifact = n; state.artifactV = ver; changed() }} />
         </div>
