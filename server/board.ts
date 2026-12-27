@@ -73,8 +73,8 @@ export function boardTool(sid: string): Tool {
       + 'add {id, kind: decide|do|info|todo, title, body?, details?, progress?, options?, input?, later?, who?, blocks?, urgent?, important?, tag?, icon?, badge?, color?, section?, steps?, files?, sessions?} (adds, or replaces the item with that id; body: a short description, in markdown; details: longer markdown that shows when the user opens it; progress: {text?, at?, of?}, a short line on how far the work is, with a bar when at and of are numbers; icon: a Lucide icon name, in place of the kind\'s icon; badge: its state in a word or two, a pill beside the title; color: of the icon and the badge; steps: its checklist, each {text, who?, done?}, who: user, agent or a name; files: each {path, name?}, opened with a click); '
       + 'update {id, ...fields} (changes some fields; null clears details, progress, later, blocks, tag, icon, badge, color, section); progress {id?, text?, at?, of?} (sets only the progress of an item or a live entry, or with no id of your own row of In work, and does not mark the card as new; with no fields, takes it off); due {id} (a future decision or a to-do becomes due now); check {id, step, done?} (ticks a step of the checklist: its number, from 1, or the start of its text; done: false takes the tick off); '
       + 'reply {id, text} (your answer under the item, to a comment of the user); file {id, result, quote?, source?, files?, badge?, color?, icon?, details?} (moves it to Filed; it keeps its body, files, badge, color, icon and details unless you give others or null; on an item that is filed already, changes the fields you give; Codinger adds the user\'s reply and its message when it came on the board); '
-      + 'remove {id}; live {id, label, value, url?, note?, lines?, session?, section?, icon?, badge?, color?, details?, progress?} (as on an item; each line a string, or {text, note?, url?, image?}: details shown when the user points at it; image: an absolute path to a screenshot) / unlive {id} (You can test now; url can be a chrome:// page; lines: short lines the user reacts to one by one); '
-      + 'your own row of In work, which a child\'s parent sees on its board too: work {now?, next?, icon?, badge?, color?, details?, progress?} (sets what you do now, and the queue when given; the rest as on an item: what you do not give stays, null takes it off), step {text} (adds a step to the queue), done {step} (crosses off a step: its number among the open steps, from 1, or the start of its text), clear_done {}; title {text}; '
+      + 'remove {id}; live {id, label, value, url?, note?, lines?, session?, section?, icon?, badge?, color?, details?, progress?, files?} (as on an item; each line a string, or {text, note?, url?, image?}: details shown when the user points at it; image: an absolute path to a screenshot) / unlive {id} (You can test now; url can be a chrome:// page; lines: short lines the user reacts to one by one); '
+      + 'your own row of In work, which a child\'s parent sees on its board too: work {now?, next?, files?, icon?, badge?, color?, details?, progress?} (sets what you do now, and the queue when given: each step a string or {text, done?}, and the steps you crossed off stay; files: your output, such as a report; the rest as on an item: what you do not give stays, null takes it off), step {text} (adds a step to the queue), done {step} (crosses off a step: its number among the open steps, from 1, or the start of its text; it stays in view with a line through it), unstep {step} (takes a step off that you will not do), clear_done {} (takes off the crossed-off steps); title {text}; '
       + 'sections {list: [{id, name?, icon?}]} (all the sections, in order: needs, later, live and work are the usual four, which you can rename; any other id is a section of your own, for the items and live entries that name it in section; icon: a Lucide icon name; an empty list gives the usual four again).',
     inputSchema: {
       type: 'object',
@@ -84,7 +84,7 @@ export function boardTool(sid: string): Tool {
           items: {
             type: 'object',
             properties: {
-              op: { type: 'string', enum: ['add', 'update', 'progress', 'due', 'check', 'reply', 'file', 'remove', 'live', 'unlive', 'work', 'step', 'done', 'clear_done', 'unwork', 'title', 'sections'] },
+              op: { type: 'string', enum: ['add', 'update', 'progress', 'due', 'check', 'reply', 'file', 'remove', 'live', 'unlive', 'work', 'step', 'done', 'unstep', 'clear_done', 'unwork', 'title', 'sections'] },
               id: { type: 'string' }, kind: { type: 'string', enum: BOARD_KINDS }, title: { type: 'string' }, body: { type: 'string' }, details: { type: ['string', 'null'] },
               progress: { type: ['object', 'null'], properties: { text: { type: 'string' }, at: { type: 'number' }, of: { type: 'number' } } }, at: { type: 'number' }, of: { type: 'number' },
               options: { type: 'array', items: { type: 'string' } }, input: { type: 'boolean' }, later: { type: ['string', 'null'] },
@@ -94,7 +94,7 @@ export function boardTool(sid: string): Tool {
               list: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, icon: { type: 'string' } }, required: ['id'] } },
               sessions: { type: 'array', items: { type: 'string' } }, text: { type: 'string' }, result: { type: 'string' }, quote: { type: 'string' },
               source: { type: 'string' }, label: { type: 'string' }, value: { type: 'string' }, url: { type: 'string' }, note: { type: 'string' },
-              now: { type: 'string' }, next: { type: 'array', items: { type: 'string' } }, step: { type: ['number', 'string'] }, lines: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { text: { type: 'string' }, note: { type: 'string' }, url: { type: 'string' }, image: { type: 'string' } }, required: ['text'] }] } }, session: { type: 'string' },
+              now: { type: 'string' }, next: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { text: { type: 'string' }, done: { type: 'boolean' } }, required: ['text'] }] } }, step: { type: ['number', 'string'] }, lines: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { text: { type: 'string' }, note: { type: 'string' }, url: { type: 'string' }, image: { type: 'string' } }, required: ['text'] }] } }, session: { type: 'string' },
             },
             required: ['op'],
           },
@@ -106,7 +106,15 @@ export function boardTool(sid: string): Tool {
       const b = structuredClone(boardOf(sid))
       if (!ops.length) return summary(b, sid)
       const before = new Set(boardOf(sid).items.filter(blocking).map((i) => i.id))
-      const notes = applyOps(b, ops, sid)
+      // A path under the session's directory becomes a whole one: a child's row shows on its parent's board too.
+      const cwd = deps.meta(sid)?.cwd, missing: string[] = []
+      const whole = (p: string) => {
+        const at = p.startsWith('~') || path.isAbsolute(p) || !cwd ? p : path.join(cwd, p)
+        if (path.isAbsolute(at) && !fs.existsSync(at) && !fs.existsSync(at.replace(/(:\d+){1,2}$/, ''))) missing.push(`files: no file at "${at}"`)
+        return at
+      }
+      for (const o of ops as { files?: unknown }[]) if (Array.isArray(o.files)) o.files = o.files.map((x) => typeof x === 'string' ? whole(x) : typeof x?.path === 'string' ? { ...x, path: whole(x.path) } : x)
+      const notes = [...applyOps(b, ops, sid), ...missing]
       // A screenshot on a line is copied into Codinger's images, so the page can show it.
       for (const e of b.live) for (const l of e.lines ?? []) if (typeof l !== 'string' && l.image && !l.image.startsWith('/api/images/')) {
         const got = copyImage(l.image)
@@ -118,7 +126,7 @@ export function boardTool(sid: string): Tool {
       const m = deps.meta(sid)
       for (const i of b.items) if (blocking(i) && !before.has(i.id)) deps.push?.({ title: m?.title ?? 'Board', body: `Blocks work: ${stripIcons(i.title)}`.slice(0, 180), session: sid })
       // A child's row goes on its parent's board too.
-      const work = ops.filter((o) => ['work', 'unwork', 'step', 'done', 'clear_done'].includes(o.op) || (o.op === 'progress' && !o.id))
+      const work = ops.filter((o) => ['work', 'unwork', 'step', 'done', 'unstep', 'clear_done'].includes(o.op) || (o.op === 'progress' && !o.id))
       const parent = deps.meta(sid)?.parentId
       if (work.length && parent && parent !== sid) {
         const pb = structuredClone(boardOf(parent))

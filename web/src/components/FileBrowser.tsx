@@ -56,6 +56,9 @@ export function openFile(sid: string, p: string, changes = false, group?: string
   changed()
 }
 
+// The address of a link to a file on this machine, in a message or on the board.
+export const LOCAL_HREF = /^(?![a-z][a-z0-9+.-]*:|\/\/|#|\/api\/)/i
+
 // A document to read (markdown, PDF, HTML): from a message, it opens alone, without the list.
 export const isDoc = (p: string) => /\.(md|markdown|mdx|pdf|html?)(:\d+){0,2}$/i.test(p.trim())
 

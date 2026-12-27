@@ -35,6 +35,7 @@ export type CardLook = {
   color?: BoardColor       // the colour of its icon, badge and bar
   details?: string         // markdown that shows when the user opens it
   progress?: BoardProgress
+  files?: BoardFile[]      // documents and other files it is about, or its output
 }
 export type BoardFile = { path: string; name?: string }
 
@@ -53,7 +54,6 @@ export type BoardItem = CardLook & {
   auto?: 'permission' | 'critical'   // Codinger put it there (server/board.ts syncAuto), and takes it off
   tag?: string
   steps?: CheckStep[]
-  files?: BoardFile[]      // documents and other files the item is about
   section?: string         // the agent's own section it goes in (Board.sections); else its kind and later say where
   sessions?: string[]      // ids of the sessions that work on it
   since: number
@@ -81,7 +81,7 @@ export const stepsOf = (r: { next?: unknown }): WorkStep[] => Array.isArray(r.ne
 // source: where the user's reply is: "<seq>" of a message of this session (set by Codinger), or
 // what the agent gave ("session:<id>", a key such as "206.0:r1").
 // section: where it was on the board when it was filed (none: filed before the board kept it).
-export type FiledItem = Omit<CardLook, 'progress'> & { id: string; kind?: BoardKind; title: string; result: string; quote?: string; source?: string; t: number; tag?: string; section?: string; body?: string; files?: BoardFile[] }
+export type FiledItem = Omit<CardLook, 'progress'> & { id: string; kind?: BoardKind; title: string; result: string; quote?: string; source?: string; t: number; tag?: string; section?: string; body?: string }
 
 // A section of the board, in the agent's order. Codinger's own four keep their ids, and the agent can
 // give them another name; any other id is a section of the agent's, which items and live entries
@@ -129,7 +129,7 @@ export const blocking = (i: BoardItem) => !i.hidden && !i.later && (!!i.urgent |
 // ---- operations ---------------------------------------------------------------------
 
 type ProgressIn = string | { text?: string; at?: number; of?: number }
-type LookIn = { icon?: string | null; badge?: string | null; color?: BoardColor | null; details?: string | null; progress?: ProgressIn | null }
+type LookIn = { icon?: string | null; badge?: string | null; color?: BoardColor | null; details?: string | null; progress?: ProgressIn | null; files?: (string | BoardFile)[] | null }
 type StepIn = string | { text: string; who?: string; done?: boolean }
 export type BoardOp =
   | { op: 'add'; id: string; kind: BoardKind; title: string; body?: string; details?: string; progress?: ProgressIn; options?: string[]; input?: boolean; later?: string; who?: 'user' | 'agent'; blocks?: string; urgent?: boolean; important?: boolean; tag?: string; icon?: string; badge?: string; color?: BoardColor; section?: string; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
@@ -138,13 +138,14 @@ export type BoardOp =
   | { op: 'progress'; id?: string; text?: string; at?: number; of?: number }
   | { op: 'due'; id: string }
   | { op: 'reply'; id: string; text: string }
-  | { op: 'file'; id: string; result: string; quote?: string; source?: string; files?: (string | BoardFile)[] } & LookIn
+  | { op: 'file'; id: string; result: string; quote?: string; source?: string } & LookIn
   | { op: 'remove'; id: string }
   | { op: 'live'; id: string; label: string; value: string; url?: string; note?: string; lines?: LiveLine[]; session?: string; section?: string } & LookIn
   | { op: 'unlive'; id: string }
-  | { op: 'work'; now?: string; next?: string[] } & LookIn
+  | { op: 'work'; now?: string; next?: (string | { text: string; done?: boolean })[] } & LookIn
   | { op: 'step'; text: string }
   | { op: 'done'; step: number | string }
+  | { op: 'unstep'; step: number | string }
   | { op: 'clear_done' }
   | { op: 'unwork'; session: string }
   | { op: 'title'; text: string }
@@ -174,6 +175,7 @@ function setLook(it: CardLook, o: any, now: number) {
   if (BOARD_COLORS.includes(o.color)) it.color = o.color; else if (o.color === null || o.color === '') delete it.color
   if (typeof o.details === 'string' || o.details === null) { if (o.details) it.details = str(o.details, 12000); else delete it.details }
   if (o.progress !== undefined) { const pr = progressIn(o.progress, now); if (pr) it.progress = pr; else delete it.progress }
+  if (Array.isArray(o.files) || o.files === null) { const files = filesIn(o.files); if (files.length) it.files = files; else delete it.files }
 }
 
 // A checklist as the agent gives it, whole. A step with the same text as before keeps its id and its
@@ -200,6 +202,27 @@ function stepBy<T extends { text: string }>(steps: T[], k: unknown): T | undefin
   if (typeof k === 'number') return steps[k - 1]
   const q = String(k ?? '').trim().toLowerCase()
   return q ? steps.find((s) => s.text.toLowerCase() === q) ?? steps.find((s) => s.text.toLowerCase().startsWith(q)) : undefined
+}
+
+// Crossed-off steps stay in view; only the last 8 of them.
+function lastDone(steps: WorkStep[]): WorkStep[] {
+  const done = steps.filter((x) => x.done), drop = new Set(done.slice(0, Math.max(0, done.length - 8)))
+  return steps.filter((x) => !drop.has(x))
+}
+// The queue as the agent gives it, whole. Steps crossed off before stay, first, and a step with the same text
+// stays crossed off. An open step that is not in the new list goes, and the agent hears of it.
+function queueIn(v: unknown[], was: WorkStep[], now: number, notes: string[]): WorkStep[] {
+  const next = v.slice(0, 30).flatMap((x: any): WorkStep[] => {
+    const text = str(typeof x === 'string' ? x : x?.text, 400).trim()
+    if (!text) return []
+    const old = was.find((s) => s.text === text)
+    const done = typeof x?.done === 'boolean' ? (x.done ? old?.done ?? now : undefined) : old?.done
+    return [{ text, ...(done ? { done } : {}) }]
+  })
+  const left = was.filter((s) => !next.some((n) => n.text === s.text))
+  const gone = left.filter((s) => !s.done)
+  if (gone.length) notes.push(`work: these open steps are off your queue: ${gone.map((s) => `"${s.text.slice(0, 60)}"`).join(', ')}. If one is done, add it to next with done: true, so that the user sees it crossed off`)
+  return lastDone([...left.filter((s) => s.done), ...next])
 }
 
 // Applies the agent's operations in order; sid: the session that calls (its row of In work).
@@ -229,7 +252,6 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         setLook(it, o, now)
         if (o.section) it.section = str(o.section, 60)
         const steps = stepsIn(o.steps, was?.steps, now); if (steps.length) it.steps = steps
-        const files = filesIn(o.files); if (files.length) it.files = files
         const ss = list(o.sessions, 12, 80); if (ss.length) it.sessions = ss
         if (was) b.items[b.items.indexOf(was)] = it
         else { if (b.items.length >= MAX_ITEMS) throw new Error(`The board has ${MAX_ITEMS} items: file or remove some first`); b.items.push(it) }
@@ -252,7 +274,6 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         setLook(it, o, now)
         if (o.section === null || o.section === '') delete it.section; else if (typeof o.section === 'string') it.section = str(o.section, 60)
         if (Array.isArray(o.steps)) { const steps = stepsIn(o.steps, it.steps, now); if (steps.length) it.steps = steps; else delete it.steps }
-        if (Array.isArray(o.files)) { const files = filesIn(o.files); if (files.length) it.files = files; else delete it.files }
         if (Array.isArray(o.sessions)) { const ss = list(o.sessions, 12, 80); if (ss.length) it.sessions = ss; else delete it.sessions }
         // A changed item asks for a new look: an acknowledgment and a hide were for the old one.
         // A change answers the user's last reply on it.
@@ -302,7 +323,6 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
           const f = b.filed.find((x) => x.id === id)
           if (!f) { notes.push(`file: no item "${id}"`); break }
           if (o.result) f.result = str(o.result, 1000)
-          if (Array.isArray(o.files)) { const files = filesIn(o.files); if (files.length) f.files = files; else delete f.files }
           setLook(f, { ...o, progress: undefined }, now)
           break
         }
@@ -311,10 +331,9 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         const quote = str(o.quote, 600) || (r ? [r.choices?.join('; '), r.text].filter(Boolean).join(' · ') : '') || (it.ack ? 'Acknowledged' : it.hidden ? 'Hidden' : lastUser?.text ?? '')
         const seq = r?.seq ?? lastUser?.seq
         const source = str(o.source, 120) || (seq != null ? String(seq) : '')
-        const look: CardLook = { ...(it.icon ? { icon: it.icon } : {}), ...(it.badge ? { badge: it.badge } : {}), ...(it.color ? { color: it.color } : {}), ...(it.details ? { details: it.details } : {}) }
+        const look: CardLook = { ...(it.icon ? { icon: it.icon } : {}), ...(it.badge ? { badge: it.badge } : {}), ...(it.color ? { color: it.color } : {}), ...(it.details ? { details: it.details } : {}), ...(it.files ? { files: it.files } : {}) }
         setLook(look, { ...o, progress: undefined }, now)
-        const files = Array.isArray(o.files) ? filesIn(o.files) : it.files ?? []
-        b.filed.unshift({ ...look, ...(it.body ? { body: it.body } : {}), ...(files.length ? { files } : {}), id, kind: it.kind, title: it.title, result: str(o.result, 1000), ...(quote ? { quote: quote.slice(0, 600) } : {}), ...(source ? { source } : {}), ...(it.tag ? { tag: it.tag } : {}), section: sectionOfItem(b, it), t: now })
+        b.filed.unshift({ ...look, ...(it.body ? { body: it.body } : {}), id, kind: it.kind, title: it.title, result: str(o.result, 1000), ...(quote ? { quote: quote.slice(0, 600) } : {}), ...(source ? { source } : {}), ...(it.tag ? { tag: it.tag } : {}), section: sectionOfItem(b, it), t: now })
         b.filed = b.filed.slice(0, MAX_FILED)
         b.items = b.items.filter((x) => x !== it)
         break
@@ -352,7 +371,7 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
       // off (its number among the open steps, from 1, or the start of its text); clear_done drops them.
       case 'work': {
         const was = b.work[sid]
-        b.work[sid] = { ...was, now: typeof o.now === 'string' ? str(o.now, 600) : was?.now ?? '', next: Array.isArray(o.next) ? list(o.next, 30, 400).map((text) => ({ text })) : was ? stepsOf(was) : [], t: now }
+        b.work[sid] = { ...was, now: typeof o.now === 'string' ? str(o.now, 600) : was?.now ?? '', next: Array.isArray(o.next) ? queueIn(o.next, was ? stepsOf(was) : [], now, notes) : was ? stepsOf(was) : [], t: now }
         setLook(b.work[sid], o, now)
         break
       }
@@ -371,10 +390,15 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
           : open.find((x) => x.text === String(o.step)) ?? open.find((x) => x.text.toLowerCase().startsWith(String(o.step ?? '').toLowerCase().trim()) && String(o.step ?? '').trim())
         if (!r || !hit) { notes.push(`done: no open step "${o.step}" in your queue`); break }
         hit.done = now
-        // Crossed-off steps stay in view; only the last 8 of them.
-        const done = steps.filter((x) => x.done)
-        const drop = new Set(done.slice(0, Math.max(0, done.length - 8)))
-        b.work[sid] = { ...r, next: steps.filter((x) => !drop.has(x)), t: now }
+        b.work[sid] = { ...r, next: lastDone(steps), t: now }
+        break
+      }
+      // Takes a step off without crossing it off: its number among the open steps, or the start of the text of any step.
+      case 'unstep': {
+        const r = b.work[sid], steps = r ? stepsOf(r) : []
+        const hit = stepBy(typeof o.step === 'number' ? steps.filter((x) => !x.done) : steps, o.step)
+        if (!r || !hit) { notes.push(`unstep: no step "${o.step}" in your queue`); break }
+        b.work[sid] = { ...r, next: steps.filter((x) => x !== hit), t: now }
         break
       }
       case 'clear_done': { const r = b.work[sid]; if (r) b.work[sid] = { ...r, next: stepsOf(r).filter((x) => !x.done), t: now }; break }

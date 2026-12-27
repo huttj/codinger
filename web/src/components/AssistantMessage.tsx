@@ -22,7 +22,7 @@ import { revealItem, type TrackedItem } from '../items.ts'
 import { focusField, RichInput, sendFromComment, Thumbs } from './Inputs.tsx'
 import { CheckIcon, ChevronIcon, CommentIcon, PlusIcon, TerminalIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
-import { isDoc, openFile } from './FileBrowser.tsx'
+import { isDoc, LOCAL_HREF, openFile } from './FileBrowser.tsx'
 import { ReviewCard } from './Review.tsx'
 import { ArtifactCard } from './Artifacts.tsx'
 import { focusPassage, onPassage } from './Margin.tsx'
@@ -648,7 +648,6 @@ function useBlockCopy(root: React.RefObject<HTMLDivElement | null>, pieces: Piec
 // (FileBrowser.tsx), and on this machine it gets a folder button after it too: a click shows it
 // in Finder. Only paths that are there get them. A link to a path opens it in the pane too.
 const PATH = /^(?:(?:~|\.{0,2})\/[^\n<>"|*?]*|[\w.@+-]+\/[^\s<>"|*?]*|[\w@+-][\w.@+-]*\.\w{1,8}(?::\d+){0,2})$/
-const LOCAL_HREF = /^(?![a-z][a-z0-9+.-]*:|\/\/|#|\/api\/)/i
 const found = new Map<string, string | null>()   // machine + cwd + session + message + path → the full path, or null
 const FOLDER = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 4.5V12a1 1 0 001 1h10a1 1 0 001-1V6a1 1 0 00-1-1H8L6.5 3.5H3A1 1 0 002 4.5z"/></svg>'
 

@@ -422,7 +422,9 @@ What goes where:
   chrome:// page. Give session: the id of the session that made it, when that is not you. Codinger adds the tasks that run now.
 - In work: your own row: what you do now, and your queue. Write only your own row. Set it with
   op work, add a step with op step, and cross a step off with op done as soon as it is done:
-  these are cheap, so use them as you go. A child's row shows on its parent's board.
+  these are cheap, so use them as you go. A step that is done stays in view, crossed off: the user wants
+  to see what is finished. Do not drop it from next. Take a step off with op unstep only when you will not
+  do it. When you made a report or another file, link it with files. A child's row shows on its parent's board.
 - Filed: the items you filed, with the user's reply.
 
 Make the sections fit the work. The four sections above fit the work on code. For other work, change

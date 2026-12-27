@@ -16,7 +16,7 @@ import { renderInline, renderText, timeAgo } from '../util.ts'
 import { addLine } from '../review.ts'
 import { RichInput } from './Inputs.tsx'
 import { TasksDialog } from './TasksDialog.tsx'
-import { FileTypeIcon, isDoc, openFile } from './FileBrowser.tsx'
+import { FileTypeIcon, LOCAL_HREF, isDoc, openFile } from './FileBrowser.tsx'
 import { FileNotes } from './FileNotes.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
 import { lastEmoji, topEmoji, usedEmoji } from '../emoji.ts'
@@ -282,7 +282,7 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
       <div ref={box} className="board-box">
         {/* The sections in columns (1, 2 or 4). A section that folds lets the one
             under it move up. The archive takes their place, in the same columns. */}
-        <div ref={root} className={`board-body${wide ? ' wide' : ''} cols-${ncols}`} onClick={copyOnClick}>
+        <div ref={root} className={`board-body${wide ? ' wide' : ''} cols-${ncols}`} onClick={(e) => { if (!openLocal(e, sid)) copyOnClick(e) }}>
           {columns.map((g, i) => <div key={i} className={`board-col${drag?.to?.col === i && drag.to.before === null ? ' drop-end' : ''}`}>{g.map((k) => drawn[k])}</div>)}
         </div>
         <FileNotes sid={sid} path={BOARD_PATH} rel="Board" root={root} box={box} column={root} unit="[data-line]" gutter={false} deps={`${b.updated}:${[...folded].join()}:${wide}:${archive}`} reactions={false} />
@@ -306,6 +306,16 @@ function Section({ k, foldKey, icon, text, n, folded, fold, grab, drag, children
 }
 
 const Empty = ({ text }: { text: string }) => <div className="board-none muted">{text}</div>
+
+// A click on a link to a file on this machine opens it in the Files tab, as in a message.
+function openLocal(e: React.MouseEvent, sid: string): boolean {
+  const a = (e.target as Element).closest<HTMLAnchorElement>('a[href]'), href = a?.getAttribute('href') ?? ''
+  if (!a || a.classList.contains('session-link') || !LOCAL_HREF.test(href)) return false
+  e.preventDefault()
+  const p = decodeURI(href.split('#')[0])
+  openFile(sid, p, false, undefined, undefined, isDoc(p))
+  return true
+}
 
 // A click on a value in inline code, or on a value marked data-copy, copies it; not the end of a selection.
 function copyOnClick(e: React.MouseEvent) {
@@ -727,6 +737,7 @@ function LiveCards({ sid, list }: { sid: string; list: LiveEntry[] }) {
               <ul className="bl-lines">{x.lines!.map((l, i) => <ListLine key={i} sid={sid} code={`live:${x.id}`} part={`live:${x.id}:${lineText(l)}`} text={lineText(l)} marker="•" detail={typeof l === 'string' ? undefined : l} />)}</ul>
               <Progress sid={sid} id={`live:${x.id}`} card={x} />
               <Details sid={sid} code={`live:${x.id}`} id={`live:${x.id}`} text={x.details} />
+              {x.files?.length ? <div className="bi-foot"><span className="grow" /><Files sid={sid} files={x.files} /></div> : null}
             </div>
           ))}
         </div>
@@ -790,6 +801,7 @@ function LiveRow({ sid, x }: { sid: string; x: LiveEntry }) {
         {x.note && <CardText sid={sid} code={`live:${x.id}`} part={`live:${x.id}:note`} className="bl-note" html={renderInline(x.note)} />}
         <Progress sid={sid} id={`live:${x.id}`} card={x} />
         <Details sid={sid} code={`live:${x.id}`} id={`live:${x.id}`} text={x.details} />
+              {x.files?.length ? <div className="bi-foot"><span className="grow" /><Files sid={sid} files={x.files} /></div> : null}
       </div>
     </div>
   )
@@ -834,7 +846,7 @@ function Work({ sid }: { sid: string }) {
                 ))}
               </ol>
             )}
-            <div className="bi-foot"><span className="bi-time" data-tip={`Updated ${timeAgo(w.t)}`}>{ago(w.t)}</span></div>
+            <div className="bi-foot"><span className="bi-time" data-tip={`Updated ${timeAgo(w.t)}`}>{ago(w.t)}</span><span className="grow" /><Files sid={sid} files={w.files} /></div>
           </div>
         )
       })}

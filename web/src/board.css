@@ -282,7 +282,7 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bw-next li.done .board-marker { color: var(--muted); }
 .bw-next li.done .bw-step { text-decoration: line-through; }
 /* The check of a crossed-off step, right after its text, level with it. */
-.bw-check { color: var(--ok); margin-left: 6px; vertical-align: -0.14em; }
+.bw-check { color: var(--ok); margin: calc((1lh - 13px) / 2) 0 0 6px; }
 
 .bf-row { padding: 5px 10px; }
 .bf-row .bf-title { flex: 1; min-width: 0; font-weight: 600; }
