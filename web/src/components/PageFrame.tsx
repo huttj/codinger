@@ -21,21 +21,26 @@ export function Loading({ what, since, over }: { what: string; since?: number; o
 
 // A page that never says it loaded (a request that hangs) can be of use anyway.
 const GIVE_UP = 60_000
+// Until its page has loaded the frame is transparent: a browser paints a page that has no dark mode, or
+// nothing in it yet, white. A slow page shows after this time anyway, with what it has so far (or its error).
+const SHOW_AFTER = 6_000
 
 export function PageFrame({ src, name, frameRef, sandbox }: { src: string; name: string; frameRef?: React.Ref<HTMLIFrameElement>; sandbox: string }) {
   // With an encrypted connection, the frame's first page gets a key, then goes to the page itself (sw/frame.ts).
   const pages = src.includes('/_codinger/start#') ? 2 : 1
   const loads = useRef(0)
   const [done, setDone] = useState(false)
+  const [slow, setSlow] = useState(false)
   useEffect(() => {
     loads.current = 0
     setDone(false)
-    const t = setTimeout(() => setDone(true), GIVE_UP)
-    return () => clearTimeout(t)
+    setSlow(false)
+    const t = setTimeout(() => setDone(true), GIVE_UP), u = setTimeout(() => setSlow(true), SHOW_AFTER)
+    return () => { clearTimeout(t); clearTimeout(u) }
   }, [src])
   return (
     <div className="page-frame">
-      <iframe ref={frameRef} className="artifact-frame" aria-label={name} aria-busy={!done} sandbox={sandbox} src={src} onLoad={() => { if (++loads.current >= pages) setDone(true) }} />
+      <iframe ref={frameRef} className={`artifact-frame${done || slow ? '' : ' unseen'}`} aria-label={name} aria-busy={!done} sandbox={sandbox} src={src} onLoad={() => { if (++loads.current >= pages) setDone(true) }} />
       {!done && <Loading key={src} what={`Loading ${name}`} over />}
     </div>
   )

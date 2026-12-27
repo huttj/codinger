@@ -625,7 +625,7 @@ ${again ? `<p>A machine with this name is connected already. It will be disconne
   // No answer of a machine is in these, so they are the same for all.
   private async frameFile(scope: string, name: string, url: URL): Promise<Response> {
     const head = { 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }
-    if (name === 'start') return new Response('<!doctype html><meta charset="utf-8"><title>Codinger</title><body><script src="frame.js"></script>', { headers: { ...head, 'content-type': 'text/html; charset=utf-8' } })
+    if (name === 'start') return new Response('<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>Codinger</title><body><script src="frame.js"></script>', { headers: { ...head, 'content-type': 'text/html; charset=utf-8' } })
     const file = name === 'frame.js' ? '/frame.js' : name === 'sw.js' ? '/frame-sw.js' : null
     const r = file && await this.env.ASSETS.fetch(new Request(new URL(file, url)))
     if (!r || !r.ok) return new Response('Not found', { status: 404 })

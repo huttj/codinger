@@ -2154,6 +2154,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 /* What loads in an app's or an artifact's frame (PageFrame.tsx). Over the frame it takes no clicks, and it
    waits a moment, so a page that loads at once shows no spinner. */
 .page-frame { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+/* Not visibility: a hidden frame may not draw, and its page may wait for that. */
+.page-frame > .artifact-frame.unseen { opacity: 0; }
 .page-loading { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; color: var(--muted); font-size: calc(13px * var(--fs, 1)); text-align: center; animation: page-loading-in .15s .3s both; }
 .page-loading.over { position: absolute; inset: 0; pointer-events: none; }
 .page-spin { width: 24px; height: 24px; border: 2.5px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: ri-spin .8s linear infinite; }
