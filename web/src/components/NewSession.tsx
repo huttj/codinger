@@ -2,27 +2,60 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSegCorners } from '../segCorners.ts'
 import { useEscape } from '../escape.ts'
 import type { ImageRef, PermissionMode, SessionMeta } from '../../../shared/types.ts'
-import { api, currentMachine, folderWorkspace, globalId, groupWsOf, localId, LOCAL, machineList, machineOf, newThingWs, select, setComposer, state, workspaces } from '../store.ts'
+import { api, currentMachine, folderWorkspace, globalId, groupWsOf, localId, LOCAL, machineList, machineOf, media, newThingWs, select, setComposer, state, workspaces } from '../store.ts'
+import { mfetch } from '../e2e.ts'
+import { uploadImage } from '../util.ts'
+import { splitImages } from '../../../shared/images.ts'
 import { DirPicker } from './DirPicker.tsx'
 import { FlagPicker } from './FlagPicker.tsx'
 import { McpPicker } from './McpDialog.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
 import { focusField, RichInput } from './Inputs.tsx'
 import { ChevronIcon } from './Icons.tsx'
+import { confirmDialog } from './ConfirmDialog.tsx'
 import { WorkspaceField } from './Workspaces.tsx'
 import { FAMILIES, modelLabel, parseModel, VERSIONS } from '../../../shared/models.ts'
 import { effortLabel, PROVIDER_NAMES, type ModelFamily, type ModelVersion, type ProviderId, type ProviderInfo } from '../../../shared/providers.ts'
 import { AgentLogo } from './AgentLogos.tsx'
 import { Select } from './Select.tsx'
 
+// The title and first message you typed and didn't send, kept as you type: closing the dialog
+// (Esc, Cancel, a reload) loses nothing, and the next new session starts with it. Images are links
+// in the message (shared/images.ts); machine: the one that has their files.
+const DRAFT = 'codinger.newSession.draft'
+type Draft = { title: string; prompt: string; machine: string }
+function readDraft(): Draft | null {
+  try { const d = JSON.parse(localStorage.getItem(DRAFT) ?? 'null') as Draft | null; return d && (d.prompt || d.title) ? d : null } catch { return null }
+}
+function writeDraft(d: Draft | null) {
+  try { if (d && (d.prompt.trim() || d.title.trim())) localStorage.setItem(DRAFT, JSON.stringify(d)); else localStorage.removeItem(DRAFT) } catch { /* no storage: nothing kept */ }
+}
+
+// Copies the images in a message from one machine to another. Returns the message with their links there.
+async function copyImages(text: string, from: string, to: string): Promise<string> {
+  const urls = new Set(splitImages(text).flatMap((p) => 'url' in p ? [p.url] : []))
+  for (const url of urls) {
+    const r = await mfetch(media(url, from))
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    text = text.replaceAll(url, (await uploadImage(await r.blob(), to)).url)
+  }
+  return text
+}
+
 // machine: where it runs; the current session's by default.
 // title and prompt: filled in already (a link from another app, url.ts).
 export function NewSession({ cwd: initial, machine: start = currentMachine(), group, title: initialTitle = '', prompt: initialPrompt = '', onClose }: { cwd: string; machine?: string; group?: string; title?: string; prompt?: string; onClose(): void }) {
   const agentBar = useSegCorners<HTMLDivElement>()
-  useEscape(onClose)
+  // With something typed, Esc asks first.
+  useEscape(() => { void (async () => {
+    if (!typed || await confirmDialog({ title: 'Close this new session?', body: linked ? 'What you typed is not kept.' : 'What you typed is kept for the next new session.', action: 'Close', cancel: 'Keep editing' })) onClose()
+  })() })
   const [machine, setMachine] = useState(start)
   const [cwd, setCwd] = useState(initial)
-  const [title, setTitle] = useState(initialTitle)
+  // A link's own title and message (url.ts) come first, and don't touch the kept draft.
+  const linked = !!(initialTitle || initialPrompt)
+  const [restored] = useState(() => linked ? null : readDraft())
+  const [title, setTitle] = useState(restored?.title ?? initialTitle)
   // The folder's workspace (the one with most of its sessions), else the workspace on view, until you
   // pick one. The + on a group starts in the group's workspace, the one on view.
   const start0 = newThingWs(group ? groupWsOf(start, group) : undefined)
@@ -48,8 +81,29 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   // The MCP servers it starts with; null: not changed, so the default of your settings.
   const [mcp, setMcp] = useState<string[] | null>(null)
   const mcpOff = state.machines[machine]?.settings.mcpStartOff !== false
-  const [prompt, setPrompt] = useState(initialPrompt)
+  const [prompt, setPrompt] = useState(restored?.prompt ?? initialPrompt)
   const [images, setImages] = useState<ImageRef[]>([])
+  const sent = useRef(false)
+  // The machine that has the images in the message: the draft's, until they are copied to the one picked.
+  const [imagesOn, setImagesOn] = useState(restored?.machine ?? start)
+  const [copying, setCopying] = useState(false)
+  useEffect(() => {
+    if (imagesOn === machine) return
+    let live = true
+    setCopying(true)
+    copyImages(prompt, imagesOn, machine).then((moved) => {
+      if (!live) return
+      // Only the links change: what you typed since stays.
+      const was = splitImages(prompt), now = splitImages(moved)
+      setPrompt((p) => was.reduce((t, x, i) => { const y = now[i]; return 'url' in x && 'url' in y ? t.replaceAll(x.url, y.url) : t }, p))
+      setImagesOn(machine)
+    }).catch(() => { if (live) setErr('The images in the message could not be copied to this machine. Remove them and add them again.') })
+      .finally(() => { if (live) setCopying(false) })
+    return () => { live = false; setCopying(false); setErr(null) }
+  }, [machine])
+  useEffect(() => { if (!linked && !sent.current) writeDraft({ title, prompt, machine: imagesOn }) }, [title, prompt, linked, imagesOn])
+  // With something typed, a click outside doesn't close it: only Esc or Cancel do (and the draft stays).
+  const typed = !!(prompt.trim() || title.trim() || images.length)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // Whether the typed directory exists; if it doesn't, Create makes it first.
@@ -194,12 +248,15 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
 
 
   const create = async () => {
+    if (copying) return
     setBusy(true); setErr(null)
     try {
       const meta = await api<SessionMeta>('/api/sessions', 'POST', { cwd, title, ...(claude ? {} : { provider }), model: model || null, ...(effort ? { effort } : {}), permissionMode: mode, flags, parentId: parentId ? localId(parentId) : null, ...(mcp ? { mcp } : {}), group: machine === start && workspace === start0 ? group : undefined, workspace, mkdir: missing }, machine)
       const id = globalId(machine, meta.id)
       if (prompt.trim() || images.length) await api(`/api/sessions/${id}/send`, 'POST', { parts: [{ kind: 'text', text: prompt, images }] })
       else setComposer(id, { text: '' })
+      sent.current = true
+      if (!linked) writeDraft(null)
       select(id)
       onClose()
     } catch (e) {
@@ -209,7 +266,7 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
   }
 
   return (
-    <div className="modal-back top scroll ns-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="modal-back top scroll ns-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !typed) onClose() }}>
       <form ref={form} className="modal wide ns-modal" onSubmit={(e) => { e.preventDefault(); void create() }}
         onPointerDownCapture={() => { auto.current = false }} onKeyDownCapture={() => { auto.current = false }}>
         <h2>New session</h2>
@@ -283,13 +340,13 @@ export function NewSession({ cwd: initial, machine: start = currentMachine(), gr
             <SessionPicker sessions={state.sessions.filter((s) => s.kind === 'worker' && !s.archived && machineOf(s.id) === machine)} value={parentId} onChange={setParentId} placeholder="None. Type to search sessions" />
           </div>
         </>}
-        <div className="field" ref={first}>First message (optional)
-          <RichInput value={prompt} onChange={setPrompt} images={images} onImages={setImages} onSubmit={() => void create()} minRows={4} machine={machine} autoFocus={!!initial} uploadDir={cwd} />
+        <div className="field" ref={first}><span>First message (optional){restored && (prompt || title) && <> · <span className="muted">your unsent draft</span> <button type="button" className="link" onClick={() => { setPrompt(''); setTitle(''); setImages([]) }}>Clear</button></>}</span>
+          <RichInput key={imagesOn} value={prompt} onChange={setPrompt} images={images} onImages={setImages} onSubmit={() => void create()} minRows={4} machine={machine} autoFocus={!!initial} uploadDir={cwd} />
         </div>
         {err && <div className="notice error">{err}</div>}
         <div className="modal-actions ns-actions" ref={bar}>
           <button type="button" onClick={onClose}>Cancel</button>
-          <button type="submit" className="primary" disabled={busy || !cwd.trim()}>{busy ? 'Starting…' : missing ? 'Create directory and start' : 'Create'}</button>
+          <button type="submit" className="primary" disabled={busy || copying || !cwd.trim()}>{busy ? 'Starting…' : missing ? 'Create directory and start' : 'Create'}</button>
         </div>
       </form>
     </div>
