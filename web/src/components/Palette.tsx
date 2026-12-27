@@ -1,5 +1,5 @@
 // The command palette: ⌘K (Ctrl+K off a Mac) opens a search over the sessions (archived ones
-// too), the apps, the artifacts, the tasks, the files of the open session's folder and the folders of the
+// too), the artifacts with the local apps, the tasks, the files of the open session's folder and the folders of the
 // sessions. Each type has its own tab, and All shows a few of each under a head. The tabs sit in
 // a row of columns as wide as the palette, so one shows at a time, and a change of tab slides the
 // row sideways. Each tab shows the most recent first, also for a query; a button changes a query's
@@ -41,11 +41,11 @@ import { filesIn } from '../../../shared/files.ts'
 import { baseName, dirName, ltr } from './FileView.tsx'
 import { mfetch } from '../e2e.ts'
 
-type Tab = 'all' | 'sessions' | 'apps' | 'artifacts' | 'tasks' | 'files' | 'folders'
+type Tab = 'all' | 'sessions' | 'artifacts' | 'tasks' | 'files' | 'folders'
 const TABS: { id: Tab; label: string }[] = [
   // Folders next to Sessions: a folder is where sessions run, and a pick on one starts a session there.
   { id: 'all', label: 'All' }, { id: 'sessions', label: 'Sessions' }, { id: 'folders', label: 'Folders' },
-  { id: 'apps', label: 'Apps' }, { id: 'artifacts', label: 'Artifacts' }, { id: 'tasks', label: 'Tasks' }, { id: 'files', label: 'Files' },
+  { id: 'artifacts', label: 'Artifacts' }, { id: 'tasks', label: 'Tasks' }, { id: 'files', label: 'Files' },
 ]
 // How many of each type the All tab shows.
 const ALL_MAX = 5
@@ -259,15 +259,17 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       sessions.push(...workers.filter((s) => (!hideArchived || !s.archived) && !shown.has(s.id) && tx.has(s.id)).sort((a, b) => b.lastActivity - a.lastActivity)
         .map((s) => ({ x: s, why: `${tx.get(s.id)!.count > 1 ? `In ${tx.get(s.id)!.count} messages` : 'In a message'}: ${tx.get(s.id)!.snippet}` })))
     }
-    const apps = ranked(appList.filter(({ a }) => !hideArchived || !a.archived).sort((x, y) => y.a.ts - x.a.ts), query, best, ({ s, a }) => [
-      ['', a.name], ['', a.reason], ['Port', String(a.port)], ['Opened by', s.title], ['Machine', machineOf(s.id) ? labelOf(machineOf(s.id)) : undefined],
-      ['Folder', a.start?.cwd ?? s.cwd], ['Start command', a.start?.command],
-    ])
-    const artifacts = ranked(st.artifacts.filter((a) => machineShown(machineOf(a.name))).sort((a, b) => b.mtime - a.mtime), query, best, (a) => {
-      const made = new Set([...(a.created ? [a.created] : []), ...a.edits].map((e) => e.sid))
+    // The apps are in one list with the artifacts, each at the time it was opened.
+    const arts = ranked<AppEntry | Artifact>([...appList.filter(({ a }) => !hideArchived || !a.archived), ...st.artifacts.filter((a) => machineShown(machineOf(a.name)))]
+      .sort((x, y) => ('s' in y ? y.a.ts : y.mtime) - ('s' in x ? x.a.ts : x.mtime)), query, best, (x) => {
+      if ('s' in x) return [
+        ['', x.a.name], ['', x.a.reason], ['Port', String(x.a.port)], ['Opened by', x.s.title], ['Machine', machineOf(x.s.id) ? labelOf(machineOf(x.s.id)) : undefined],
+        ['Folder', x.a.start?.cwd ?? x.s.cwd], ['Start command', x.a.start?.command],
+      ]
+      const made = new Set([...(x.created ? [x.created] : []), ...x.edits].map((e) => e.sid))
       return [
-        ['', a.title], ['', a.description], ['Folder', localId(a.name)], ['Made in', titles(made)], ['Machine', machineOf(a.name) ? labelOf(machineOf(a.name)) : undefined],
-        ['Made in', [...made].map((id) => byId.get(id)?.cwd).filter(Boolean).join(', ')], ['Published', a.published?.url],
+        ['', x.title], ['', x.description], ['Folder', localId(x.name)], ['Made in', titles(made)], ['Machine', machineOf(x.name) ? labelOf(machineOf(x.name)) : undefined],
+        ['Made in', [...made].map((id) => byId.get(id)?.cwd).filter(Boolean).join(', ')], ['Published', x.published?.url],
       ]
     })
     // A running task is active now, so it counts as the most recent.
@@ -298,8 +300,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
     both.sort((a, b) => away(machineOfRow(a)) - away(machineOfRow(b)))
     return {
       sessions: both,
-      apps: apps.map(({ x, why }): Row => ({ kind: 'apps', key: x.a.id, x, why })),
-      artifacts: artifacts.map(({ x: a, why }): Row => ({ kind: 'artifacts', key: a.name, a, why })),
+      artifacts: arts.map(({ x, why }): Row => 's' in x ? { kind: 'apps', key: x.a.id, x, why } : { kind: 'artifacts', key: x.name, a: x, why }),
       tasks: tasks.map(({ x: t, why }): Row => ({ kind: 'tasks', key: t.id, t, why })),
       files: files.map((p): Row => ({ kind: 'files', key: p, path: p })),
       folders: folders.sort((a, b) => away(a.x.machine) - away(b.x.machine)).map(({ x: f, why }): Row => ({ kind: 'folders', key: `${f.machine}\n${f.cwd}`, f, why })),
