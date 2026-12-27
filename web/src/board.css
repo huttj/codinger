@@ -3,7 +3,7 @@
    Normal text is dark; only what does not matter now is muted. Colour means urgency (red) and
    importance (a glowing yellow border). A selection comments (FileNotes.tsx, no gutter); the kind
    icon at the start of a card's title is its reaction button. */
-.board { display: flex; flex-direction: column; --fs: var(--read-scale, 1); --gut: 12px; --hover-line: color-mix(in srgb, var(--text) 28%, var(--line)); flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); padding: 0 12px 24px 0; font-size: calc(14px * var(--fs)); line-height: 1.45; color: var(--text); }
+.board { --fs: var(--read-scale, 1); --gut: 12px; --hover-line: color-mix(in srgb, var(--text) 28%, var(--line)); flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); padding: 0 12px 24px 0; font-size: calc(14px * var(--fs)); line-height: 1.45; color: var(--text); }
 .board .grow { flex: 1; }
 .board-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 12px; }
 .board-empty p { margin: 0; }
@@ -14,24 +14,15 @@
 .board-updated { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; font-size: calc(12.5px * var(--fs, 1)); }
 /* The Send button keeps its size; the title and the time give way. */
 .board-send { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; border-radius: 4px; padding: 2px 10px; align-self: center; }
-.board-box { position: relative; flex: 1 0 auto; display: flex; }
-.board-body { position: relative; flex: 1; min-width: 0; padding-left: var(--gut); }
-/* One column for each section when there is room; the band then heads its column. */
-.board-body.cols-2, .board-body.cols-4 { display: flex; gap: 12px; align-items: stretch; }
-.board-body.cols-2 > .board-col, .board-body.cols-4 > .board-col { flex: 1 1 0; }
+.board-box { position: relative; }
+.board-body { position: relative; padding-left: var(--gut); }
+/* Needs you with the columns under it, then the columns beside it (Board.tsx layOut). */
+.board-body:not(.cols-1), .board-body:not(.cols-1) .board-under { display: flex; gap: 12px; align-items: flex-start; }
+.board-body:not(.cols-1) .board-col { flex: 1 1 0; }
+.board-main { min-width: 0; }
 .board-body:not(.cols-1) .board-band { width: 100%; margin: 0 0 8px; padding: 4px 8px; border-radius: 4px; }
 .board-body:not(.cols-1) .board-section.closed .board-band { margin-bottom: 0; }
-.board-body:not(.cols-1) .bl-split { grid-template-columns: 1fr !important; }
-/* Each column is as tall as the board, so that its edge can be dragged at any height. */
-.board-col { position: relative; min-width: 0; }
-/* An empty column: a narrow place to drop a section, only during a drag. */
-.board-col.none { display: none; }
-.board-body:not(.cols-1) > .board-col.none.dropping { display: block; flex: 0 0 48px; align-self: stretch; min-height: 120px; margin-top: 10px; border: 1px dashed var(--line); border-radius: 4px; }
-.board-body:not(.cols-1) > .board-col.none.drop-end { border-color: var(--accent); background: var(--accent-soft); }
-/* The edge between two columns, in the gap. */
-.board-resize { position: absolute; z-index: 3; left: 100%; top: 10px; bottom: 0; width: 12px; cursor: col-resize; touch-action: none; }
-.board-resize::after { content: ''; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; background: transparent; }
-.board-resize:hover::after, .board-resize.on::after { background: var(--accent); }
+.board-col { min-width: 0; }
 /* Packed cards (Pack in Board.tsx): columns of cards, each card in the shortest column. */
 .board-pack { display: flex; align-items: flex-start; }
 .board-pack-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
@@ -47,10 +38,10 @@
 body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 /* A section you drag, the small picture of it that follows the pointer, and a line where it goes. */
 .board-section.dragging { opacity: .45; }
-.board-section.drop, .board-col.drop-end > .board-section { position: relative; }
-.board-section.drop::before, .board-col.drop-end > .board-section:last-of-type::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
+.board-section.drop, .board-section.drop-after { position: relative; }
+.board-section.drop::before, .board-section.drop-after::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
 .board-section.drop::before { top: -6px; }
-.board-col.drop-end > .board-section:last-of-type::after { top: calc(100% + 4px); }
+.board-section.drop-after::after { top: calc(100% + 4px); }
 .board-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; overflow: hidden; border-radius: 4px; background: var(--panel); box-shadow: 0 6px 20px rgba(0, 0, 0, .3); opacity: .95; }
 .board-ghost > * { transform: scale(.35); transform-origin: 0 0; margin: 0; }
 .board-band .chevron { transition: transform .15s; transform: rotate(90deg); color: var(--muted); }
@@ -58,7 +49,9 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .board-section.closed .board-band .chevron { transform: none; }
 .board-band .icon { position: relative; top: -0.04em; }
 .board-n { font-weight: 500; color: var(--muted); }
-.board-none { font-size: calc(13px * var(--fs, 1)); padding: 2px 0 4px; }
+.board-band.empty { cursor: default; }
+.board-band.empty:hover { background: light-dark(color-mix(in srgb, var(--muted) 9%, transparent), rgba(0, 0, 0, .28)); }
+.board-none { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
 
 /* Cards fill each column from the top, then the next column. The gap between columns holds the
    gutter of the cards at its right. */
@@ -266,7 +259,6 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 
 /* You can test now: values at the left, the lists to react to at the right (stacked when narrow). */
 .bl-split { display: grid; grid-template-columns: 1fr; gap: 8px var(--gut); align-items: start; }
-.board-body.wide .bl-split:has(> :nth-child(2)) { grid-template-columns: 1fr 1fr; }
 .bl-row { padding: 3px 0; }
 .bl-row + .bl-row { margin-top: 4px; }
 /* The label above its value. */

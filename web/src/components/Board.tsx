@@ -35,55 +35,39 @@ const session = (id: string) => renderInline(`[](session:${id})`)
 const seenKey = (sid: string) => `codinger.boardSeen.${sid}`
 const seenAt = (sid: string) => Number(localStorage.getItem(seenKey(sid)) ?? 0)
 
-// The order of the sections (this browser), for a layout that you did not arrange. One order for every
-// board with the usual sections; a board with the agent's own sections has its own, which holds until
-// the agent adds or removes a section.
+// The order of the sections after you dragged one (this browser): one order for every board with the
+// usual sections; a board with the agent's own sections has its own, which holds until the agent adds
+// or removes a section. Needs you is always first.
 const ORDER_KEY = 'codinger.board.order'
 const savedOrder = (key: string, ids: string[]): string[] => { try { const o = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(o) && o.length === ids.length && ids.every((k) => o.includes(k)) ? o : ids } catch { return ids } }
 
-// The sections of each column, after you dragged one (this browser), for each number of columns. A
-// column can hold any number of sections. A section that is not in it yet goes at the end of the
-// column with the fewest.
+// The layout, which the board makes itself. Needs you is at the top left, as wide as its cards need; each
+// other section is one column wide, and goes in order where there is the most room: beside it or under it.
+// n: how many columns fit; cols: the other sections in each column that the board uses (fewer when there
+// are few sections); the first `wide` columns are under Needs you.
 type Columns = string[][]
-function savedColumns(key: string, n: number, ids: string[]): Columns | null {
-  try {
-    const saved = JSON.parse(localStorage.getItem(`${key}.cols${n}`) ?? 'null') as Columns | null
-    if (!Array.isArray(saved) || saved.length !== n) return null
-    return fillColumns(saved.map((c) => c.filter((k) => ids.includes(k))), ids)
-  } catch { return null }
+type Layout = { sig: string; counts: string; n: number; wide: number; cols: Columns }
+// The columns of Needs you, of n. On a wide board at least one column stays for the rest.
+const wideOf = (n: number, cards: number, small: boolean) => small || cards < 2 ? 1 : Math.min(n > 2 ? n - 1 : n, cards < 6 ? 2 : 3)
+function layOut(ids: string[], n: number, wide: number, needs: number, height: (id: string) => number): { cols: Columns; tall: number } {
+  const cols: Columns = Array.from({ length: n }, () => []), tall = cols.map((_, c) => c < wide ? needs : 0)
+  for (const k of ids) {
+    const c = tall.indexOf(Math.min(...tall))
+    cols[c].push(k)
+    tall[c] += height(k)
+  }
+  return { cols, tall: Math.max(...tall) }
 }
+// The sections on view in a layout made before: one that is new goes at the end of the shortest column.
 function fillColumns(cols: Columns, ids: string[]): Columns {
-  const next = cols.map((c) => [...c])
-  for (const k of ids) if (!next.some((c) => c.includes(k))) next.reduce((a, c) => c.length < a.length ? c : a).push(k)
+  const next = cols.map((c) => c.filter((k) => ids.includes(k)))
+  for (const k of ids) if (!next.some((c) => c.includes(k))) next.reduceRight((a, c) => c.length < a.length ? c : a).push(k)
   return next
 }
+const typingIn = (el: HTMLElement) => el.contains(document.activeElement) && !!document.activeElement?.matches('input, textarea, [contenteditable]')
 
-// How wide each column on view is, in units: a board of n columns has n units. A column with nothing in
-// it does not show, and its unit goes to the column where it brings the most cards up beside others
-// (Needs you first when equal); when it does so in none, all columns share it.
-// cards: for each column on view, the number of cards in each of its open sections.
-function autoSpans(n: number, cards: number[][], first: number): number[] {
-  const spans = cards.map(() => 1)
-  const gain = (c: number) => cards[c].reduce((a, x) => a + Math.ceil(x / spans[c]) - Math.ceil(x / (spans[c] + 1)), 0)
-  for (let left = n - cards.length; left > 0; left--) {
-    const gains = cards.map((_, c) => gain(c)), best = Math.max(...gains)
-    if (best <= 0) return spans.map((x) => x + left / spans.length)
-    spans[gains[first] === best ? first : gains.indexOf(best)]++
-  }
-  return spans
-}
-// The widths after you dragged the edge of a column (this browser), for each set of columns on view.
-type Spans = Record<string, number[]>
-const spansKey = (key: string, n: number) => `${key}.spans${n}`
-function savedSpans(key: string, n: number): Spans { try { return (JSON.parse(localStorage.getItem(spansKey(key, n)) ?? '{}') ?? {}) as Spans } catch { return {} } }
-function saveSpans(key: string, n: number, set: string, spans: number[] | null) {
-  const { [set]: _, ...rest } = savedSpans(key, n)
-  localStorage.setItem(spansKey(key, n), JSON.stringify(spans ? { ...rest, [set]: spans } : rest))
-  changed()
-}
-
-// Where a dragged section goes: in a column, before a section, or at the end (null).
-type Drop = { col: number; before: string | null }
+// Where a dragged section goes: before or after another one.
+type Drop = { at: string; after: boolean }
 
 const OWN_ICONS: Record<string, string> = { needs: 'decide', later: 'later', live: 'live', work: 'work' }
 
@@ -140,13 +124,14 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const b = st.boards[sid]
   useEffect(() => { if (visible && b) { localStorage.setItem(seenKey(sid), String(Date.now())); changed() } }, [visible, b?.updated, sid])
   const box = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null)
-  const [wide, setWide] = useState(false)
-  // How many columns of sections: 1, 2 or 4 (each 300px or more), never 3.
+  const [layout, setLayout] = useState<Layout | null>(null)
+  const [, setTick] = useState(0)
+  // How many columns: 1 to 4, each 300px or more.
   const [ncols, setNcols] = useState(1)
   const [folded, setFolded] = useState(foldedSet)
   const list = b ? sectionsOf(b) : []
-  const orderKey = b?.sections ? `${ORDER_KEY}.${sid}` : ORDER_KEY
-  const order = savedOrder(orderKey, list.map((s) => s.id))
+  const orderKey = b?.sections ? `${ORDER_KEY}.${sid}.auto` : `${ORDER_KEY}.auto`
+  const order = savedOrder(orderKey, b?.sections ? list.map((s) => s.id) : ['needs', 'live', 'work', 'later'])
   // The agent's own sections fold on this board only.
   const foldKey = (k: string) => k in OWN_ICONS ? k : `${sid}:${k}`
   const [drag, setDrag] = useState<{ from: string; to: Drop | null } | null>(null)
@@ -155,14 +140,20 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const archive = !!st.boardFiled[sid]
   const setArchive = (on: boolean) => { st.boardFiled = { ...st.boardFiled, [sid]: on }; changed() }
   // A press on a band: a click folds its section; a drag (5px or more) moves it to
-  // another place, in any column.
+  // another place in the order. Needs you stays first.
   const grab = (k: string, click: () => void) => (e: React.PointerEvent) => {
     if (e.button !== 0) return
+    if (k === 'needs') { document.addEventListener('pointerup', (u) => { if ((u.target as Element).closest?.('[data-section="needs"] > .board-band')) click() }, { once: true }); return }
     const x0 = e.clientX, y0 = e.clientY
     let moving = false, to: Drop | null = null
     // A small picture of the whole section follows the pointer, as a row does in the sidebar.
     let ghost: HTMLElement | null = null, grabAt = { x: 0, y: 0 }
     const sectionEl = (e.currentTarget as HTMLElement).closest<HTMLElement>('[data-section]')
+    const reorder = ({ at, after }: Drop) => {
+      const next = order.filter((x) => x !== k)
+      next.splice(next.indexOf(at) + (after ? 1 : 0), 0, k)
+      return next
+    }
     const move = (m: PointerEvent) => {
       if (!moving && Math.hypot(m.clientX - x0, m.clientY - y0) < 5) return
       if (!moving && sectionEl) {
@@ -185,17 +176,13 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
       }
       moving = true
       if (ghost) ghost.style.transform = `translate(${m.clientX - grabAt.x}px, ${m.clientY - grabAt.y}px)`
-      // Where it goes: in the column under the pointer, before the first section whose middle is
-      // below the pointer, else at the end. No line shows where the section is already.
-      const cols = [...(sectionEl?.closest('.board-body')?.querySelectorAll<HTMLElement>(':scope > .board-col') ?? [])]
-      const col = cols.findIndex((c) => { const r = c.getBoundingClientRect(); return m.clientX >= r.left && m.clientX <= r.right })
-      to = null
-      if (col >= 0) {
-        const secs = [...cols[col].querySelectorAll<HTMLElement>(':scope > [data-section]')]
-        const next = secs.findIndex((x) => { const r = x.getBoundingClientRect(); return m.clientY < r.top + r.height / 2 })
-        const at = next < 0 ? secs.length : next, own = secs.findIndex((x) => x.dataset.section === k)
-        if (own < 0 || (at !== own && at !== own + 1)) to = { col, before: secs[at]?.dataset.section ?? null }
-      }
+      // Where it goes: before the first section under the pointer's column whose middle is below the
+      // pointer, else after the last one there. No line shows where the order would not change.
+      const col = [...(sectionEl?.closest('.board-body')?.querySelectorAll<HTMLElement>('[data-section]') ?? [])]
+        .filter((x) => { const r = x.getBoundingClientRect(); return x.dataset.section !== 'needs' && x.dataset.section !== k && m.clientX >= r.left && m.clientX <= r.right })
+      const next = col.find((x) => { const r = x.getBoundingClientRect(); return m.clientY < r.top + r.height / 2 }), last = col.at(-1)
+      to = next ? { at: next.dataset.section!, after: false } : last ? { at: last.dataset.section!, after: true } : null
+      if (to && reorder(to).join() === order.join()) to = null
       setDrag({ from: k, to })
     }
     const up = () => {
@@ -206,17 +193,12 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
       setDrag(null)
       if (!moving) return click()
       if (!to) return
-      const { col, before } = to
-      const next = fillColumns(columnsRef.current, order).map((c) => c.filter((x) => x !== k))
-      next[col].splice(before === null ? next[col].length : next[col].indexOf(before), 0, k)
-      localStorage.setItem(`${orderKey}.cols${next.length}`, JSON.stringify(next))
+      localStorage.setItem(orderKey, JSON.stringify(reorder(to)))
       changed()
     }
     document.addEventListener('pointermove', move)
     document.addEventListener('pointerup', up)
   }
-  // The columns as drawn, for a drop.
-  const columnsRef = useRef<Columns>([])
   const fold = (k: string) => {
     const next = new Set(folded)
     if (next.has(k)) next.delete(k); else next.add(k)
@@ -226,10 +208,29 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   useLayoutEffect(() => {
     const el = root.current
     if (!el) return
-    const ro = new ResizeObserver(() => { const w = el.clientWidth; setWide(w >= 620); setNcols(w >= 4 * 300 + 3 * 12 ? 4 : w >= 2 * 300 + 12 ? 2 : 1) })
+    const ro = new ResizeObserver(() => { const w = el.clientWidth; setNcols(Math.max(1, Math.min(4, Math.floor((w + 12) / 312)))) })
     ro.observe(el)
     return () => ro.disconnect()
   }, [!!b])
+  // The layout changes when a section comes or goes, or when Needs you gets another width; also when the
+  // number of cards changes and another layout is much shorter. It never changes while you type in a card.
+  const plan = useRef<{ sig: string; counts: string; ids: string[]; use: number; wide: number; now: Columns } | null>(null)
+  useLayoutEffect(() => {
+    const el = root.current, p = plan.current
+    if (!el || !p || !el.clientWidth || (layout?.sig === p.sig && layout.counts === p.counts)) return
+    if (layout?.n === ncols && typingIn(el)) return
+    const at = (k: string) => el.querySelector<HTMLElement>(`[data-section="${CSS.escape(k)}"]`)
+    const height = (k: string) => (at(k)?.offsetHeight ?? 0) + 10
+    // Needs you by its cards, which are one column wide in each width it can have.
+    const cards = [...at('needs')?.querySelectorAll<HTMLElement>('.board-section-body:not([hidden]) :is(.board-item, .bf-row)') ?? []]
+    const needs = cards.length ? 45 + cards.reduce((a, c) => a + c.offsetHeight + 10, 0) / Math.max(1, p.wide) : height('needs')
+    const next = layOut(p.ids, p.use, p.wide, needs, height)
+    if (layout?.sig === p.sig) {
+      const tall = Math.max(...p.now.map((c, i) => c.reduce((a, k) => a + height(k), i < p.wide ? needs : 0)))
+      if (next.tall > tall * 0.8) next.cols = p.now
+    }
+    setLayout({ sig: p.sig, counts: p.counts, n: ncols, wide: p.wide, cols: next.cols })
+  })
   const send = <BoardSend sid={sid} />
 
   if (!b || !boardUsed(b)) {
@@ -267,72 +268,44 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const work = Object.keys(b.work).filter((id) => !dismissed(id)), oldWork = Object.keys(b.work).filter(dismissed)
   const hidden = b.items.filter((i) => i.hidden)
   const iconOf = (k: string, icon?: string) => icon ? <WsIcon name={icon} size={13} /> : <Lucide name={OWN_ICONS[k] ?? 'board'} size={13} />
-  // A section with nothing in it does not show; Needs you and You can test now say so, unless the
-  // agent chose sections and left them out.
+  // A section with nothing in it does not show; Needs you and You can test now say so in their band, unless
+  // the agent chose sections and left them out.
+  const mine = new Set([sid, ...st.sessions.filter((s) => s.parentId === sid).map((s) => s.id)]), runs = st.tasks.some((t) => mine.has(t.sid) && !t.ended)
   const section = ({ id: k, name, icon }: BoardSection): React.ReactNode => {
     const items = shown.filter((i) => sectionOfItem(b, i) === k), live = b.live.filter((e) => sectionOfLive(b, e) === k)
     const chosen = !b.sections || b.sections.some((s) => s.id === k)
-    let n: number | undefined = items.length, body: React.ReactNode
+    let n: number | undefined = items.length, body: React.ReactNode, note: string | undefined
     if (k === 'work') { if (!work.length) return null; n = work.length; body = <Work sid={sid} ids={work} /> }
-    else if (k === 'live') { if (!live.length && !chosen) return null; n = undefined; body = <Live sid={sid} /> }
-    else if (k === 'needs') { if (!items.length && !chosen) return null; body = items.length ? cards(items) : <Empty text="Nothing needs you now." /> }
+    else if (k === 'live') { if (!live.length && !chosen) return null; n = undefined; body = <Live sid={sid} />; if (!live.length && !runs) note = 'Nothing to test now' }
+    else if (k === 'needs') { if (!items.length && !chosen) return null; body = cards(items); if (!items.length) note = 'Nothing needs you now' }
     else { if (!items.length && !live.length) return null; n += live.length; body = <>{items.length > 0 && cards(items)}{live.length > 0 && <LiveCards sid={sid} list={live} />}</> }
-    return <Section key={k} k={k} foldKey={foldKey(k)} grab={grab} drag={drag} icon={iconOf(k, icon)} text={name} n={n} folded={folded} fold={fold}>{body}</Section>
+    return <Section key={k} k={k} foldKey={foldKey(k)} grab={grab} drag={drag} icon={iconOf(k, icon)} text={name} n={n} note={note} folded={folded} fold={fold}>{body}</Section>
   }
   const sections: Record<string, React.ReactNode> = Object.fromEntries(list.map((s) => [s.id, section(s)]))
-  // With sections of the agent's own, one that does not show leaves no gap in the columns.
-  const placed = b.sections ? order.filter((k) => sections[k]) : order
-  // The columns as you arranged them; else they take the sections in order, left to right, then top
-  // to bottom: 1 2 3 4, or 1 2 / 3 4, or all in one.
-  const boardColumns = savedColumns(orderKey, ncols, order) ?? Array.from({ length: ncols }, (_, c) => placed.filter((_, i) => i % ncols === c))
-  // The archive has the same columns, also for a section that shows only there. It folds on its own.
+  // The archive has the same layout, also for a section that shows only there. It folds on its own.
   const filedSection = ({ id: k, name, icon }: BoardSection): React.ReactNode => {
     const gone = hidden.filter((i) => sectionOfItem(b, i) === k), filed = b.filed.filter((f) => sectionOfFiled(b, f) === k)
     const rows = k === 'work' ? oldWork : []
     if (!gone.length && !filed.length && !rows.length) return null
     return <Section key={k} k={k} foldKey={`filed:${foldKey(k)}`} grab={grab} drag={drag} icon={iconOf(k, icon)} text={name} n={gone.length + filed.length + rows.length} folded={folded} fold={fold}>{rows.length > 0 && <Work sid={sid} ids={rows} />}{gone.length + filed.length > 0 && <Filed sid={sid} filed={filed} hidden={gone} />}</Section>
   }
-  const columns = archive ? fillColumns(boardColumns, order) : boardColumns
   const drawn = archive ? Object.fromEntries(list.map((s) => [s.id, filedSection(s)])) : sections
-  columnsRef.current = columns
-  const used = columns.flatMap((g, i) => g.some((k) => drawn[k]) ? [i] : [])
-  // The cards of a section that can go side by side; You can test now is always one column.
-  const countOf = (k: string): number => {
-    if (!drawn[k] || folded.has(`${archive ? 'filed:' : ''}${foldKey(k)}`)) return 0
-    if (archive) return Math.max(hidden.filter((i) => sectionOfItem(b, i) === k).length + b.filed.filter((f) => sectionOfFiled(b, f) === k).length, k === 'work' ? oldWork.length : 0)
-    return k === 'work' ? work.length : Math.max(1, shown.filter((i) => sectionOfItem(b, i) === k).length)
+  const inNeeds = archive ? [] : shown.filter((i) => sectionOfItem(b, i) === 'needs')
+  const nNeeds = archive ? hidden.filter((i) => sectionOfItem(b, i) === 'needs').length + b.filed.filter((f) => sectionOfFiled(b, f) === 'needs').length : inNeeds.length
+  const small = folded.has(`${archive ? 'filed:' : ''}${foldKey('needs')}`) || (inNeeds.length > 0 && inNeeds.every((i) => minisOf(sid)[i.id] === i.changed))
+  const ids = order.filter((k) => k !== 'needs' && drawn[k])
+  const wantWide = drawn.needs ? wideOf(ncols, nNeeds, small) : 0
+  const own = layout?.n === ncols ? layout : null
+  const wide = !drawn.needs ? 0 : Math.max(1, own?.wide ?? wantWide)
+  // A section that is only its band gets no column of its own: the next section goes under it.
+  const bare = (k: string) => !archive && ((k === 'needs' && !nNeeds) || (k === 'live' && !b.live.some((e) => sectionOfLive(b, e) === 'live') && !runs))
+  const use = Math.max(1, Math.min(ncols, (drawn.needs && !bare('needs') ? wantWide : 0) + ids.filter((k) => !bare(k)).length))
+  const columns = own ? fillColumns(own.cols, ids) : layOut(ids, use, wantWide, bare('needs') ? 35 : 300, (k) => bare(k) ? 35 : 200).cols
+  plan.current = {
+    sig: [sid, archive, ncols, use, wantWide, ...ids].join('|'), counts: [nNeeds, b.items.length, b.live.length, work.length, b.filed.length].join(), ids, use, wide: wantWide, now: columns,
   }
-  const set = used.join(), mySpans = savedSpans(orderKey, ncols)[set]
-  const spans = Array.isArray(mySpans) && mySpans.length === used.length && mySpans.every((x) => x >= 1) && mySpans.reduce((a, x) => a + x, 0) === ncols ? mySpans
-    : autoSpans(ncols, used.map((i) => columns[i].map(countOf)), used.findIndex((i) => columns[i].includes('needs')))
-  // A drag of the edge between two columns moves whole units from one to the other.
-  const resize = (at: number) => (e: React.PointerEvent) => {
-    if (e.button !== 0) return
-    e.preventDefault()
-    const handle = e.currentTarget as HTMLElement, col = handle.parentElement!
-    const unit = (root.current!.querySelector('.board-cols-end')!.getBoundingClientRect().right - root.current!.querySelector('.board-col:not(.none)')!.getBoundingClientRect().left + 12) / ncols
-    const left = col.getBoundingClientRect().left
-    const base = spans.map((x) => Math.floor(x))
-    const pair = ncols - base.reduce((a, x, i) => i === at || i === at + 1 ? a : a + x, 0)
-    let now = spans
-    handle.setPointerCapture(e.pointerId)
-    handle.classList.add('on')
-    const move = (m: PointerEvent) => {
-      if (Math.abs(m.clientX - e.clientX) < 5 && now === spans) return
-      const k = Math.max(1, Math.min(pair - 1, Math.round((m.clientX - left) / unit)))
-      const next = base.map((x, i) => i === at ? k : i === at + 1 ? pair - k : x)
-      if (next.join() !== now.join()) { now = next; saveSpans(orderKey, ncols, set, next) }
-    }
-    const up = () => {
-      handle.classList.remove('on')
-      handle.removeEventListener('pointermove', move)
-      handle.removeEventListener('pointerup', up)
-      handle.removeEventListener('pointercancel', up)
-    }
-    handle.addEventListener('pointermove', move)
-    handle.addEventListener('pointerup', up)
-    handle.addEventListener('pointercancel', up)
-  }
+  const column = (i: number) => <div key={i} className="board-col">{columns[i].map((k) => drawn[k])}</div>
+  const all = columns.map((_, i) => i)
   return (
     <div className="board" data-pid="board">
       <div className="board-top">
@@ -347,22 +320,17 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
         {send}
       </div>
       <div ref={box} className="board-box">
-        {/* The sections in columns (1, 2 or 4). A section that folds lets the one
-            under it move up. The archive takes their place, in the same columns. */}
-        <div ref={root} className={`board-body${wide ? ' wide' : ''} cols-${ncols}`} onClick={(e) => { if (!openLocal(e, sid)) copyOnClick(e) }}>
-          {columns.map((g, i) => {
-            // A column with nothing in it shows only while you drag a section, as a place for it.
-            const at = used.indexOf(i), span = spans[at] ?? 0
-            return (
-              <div key={i} className={`board-col${at < 0 ? ' none' : ''}${at === used.length - 1 ? ' board-cols-end' : ''}${drag ? ' dropping' : ''}${drag?.to?.col === i && drag.to.before === null ? ' drop-end' : ''}`}
-                style={ncols > 1 && at >= 0 ? { flex: `${span} 1 ${(span - 1) * 12}px` } : undefined}>
-                {g.map((k) => drawn[k])}
-                {at >= 0 && at < used.length - 1 && ncols > used.length && <div className="board-resize" data-pid={`board-resize-${i}`} data-tip="Drag to resize · double-click for automatic widths" onPointerDown={resize(at)} onDoubleClick={() => saveSpans(orderKey, ncols, set, null)} />}
-              </div>
-            )
-          })}
+        {/* Needs you with the columns under it, then the columns beside it. The archive takes their place. */}
+        <div ref={root} className={`board-body cols-${columns.length}`} onBlur={() => setTimeout(() => setTick((x) => x + 1))} onClick={(e) => { if (!openLocal(e, sid)) copyOnClick(e) }}>
+          {wide > 0 && (
+            <div key="main" className="board-main" style={{ flex: `${wide} 1 ${(wide - 1) * 12}px` }}>
+              {drawn.needs}
+              <div className="board-under">{all.slice(0, wide).map(column)}</div>
+            </div>
+          )}
+          {all.slice(wide).map(column)}
         </div>
-        <FileNotes sid={sid} path={BOARD_PATH} rel="Board" root={root} box={box} column={root} unit="[data-line]" gutter={false} deps={`${b.updated}:${[...folded].join()}:${wide}:${archive}`} reactions={false} />
+        <FileNotes sid={sid} path={BOARD_PATH} rel="Board" root={root} box={box} column={root} unit="[data-line]" gutter={false} deps={`${b.updated}:${[...folded].join()}:${ncols}:${wide}:${columns.join('|')}:${archive}`} reactions={false} />
       </div>
     </div>
   )
@@ -370,10 +338,16 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
 
 // A section: a band from edge to edge with its name; a click folds what is under it.
 // foldKey: what the page keeps its fold under.
-function Section({ k, foldKey, icon, text, n, folded, fold, grab, drag, children }: { k: string; foldKey: string; icon: React.ReactNode; text: string; n?: number; folded: Set<string>; fold(k: string): void; grab(k: string, click: () => void): (e: React.PointerEvent) => void; drag: { from: string; to: Drop | null } | null; children: React.ReactNode }) {
+function Section({ k, foldKey, icon, text, n, note, folded, fold, grab, drag, children }: { k: string; foldKey: string; icon: React.ReactNode; text: string; n?: number; note?: string; folded: Set<string>; fold(k: string): void; grab(k: string, click: () => void): (e: React.PointerEvent) => void; drag: { from: string; to: Drop | null } | null; children: React.ReactNode }) {
   const closed = folded.has(foldKey)
+  // Nothing in it: only its band, which says so.
+  if (note) return (
+    <section className={`board-section closed${drag?.from === k ? ' dragging' : ''}${drag?.to?.at === k ? drag.to.after ? ' drop-after' : ' drop' : ''}`} data-pid={`board-${k}`} data-section={k}>
+      <div className="board-band empty" onPointerDown={k === 'needs' ? undefined : grab(k, () => {})}>{icon} <span><IconText text={text} /></span><span className="board-none">{note}</span></div>
+    </section>
+  )
   return (
-    <section className={`board-section${closed ? ' closed' : ''}${drag?.from === k ? ' dragging' : ''}${drag?.to?.before === k ? ' drop' : ''}`} data-pid={`board-${k}`} data-section={k}>
+    <section className={`board-section${closed ? ' closed' : ''}${drag?.from === k ? ' dragging' : ''}${drag?.to?.at === k ? drag.to.after ? ' drop-after' : ' drop' : ''}`} data-pid={`board-${k}`} data-section={k}>
       <button className="board-band" aria-expanded={!closed} onPointerDown={grab(k, () => fold(foldKey))} onClick={(e) => { if (e.detail === 0) fold(foldKey) }}>
         <ChevronIcon size={11} className="chevron" />{icon} <span><IconText text={text} /></span>{n ? <span className="board-n">{n}</span> : null}
       </button>
@@ -381,8 +355,6 @@ function Section({ k, foldKey, icon, text, n, folded, fold, grab, drag, children
     </section>
   )
 }
-
-const Empty = ({ text }: { text: string }) => <div className="board-none muted">{text}</div>
 
 // A click on a link to a file on this machine opens it in the Files tab, as in a message.
 function openLocal(e: React.MouseEvent, sid: string): boolean {
@@ -908,7 +880,7 @@ function Live({ sid }: { sid: string }) {
   if (!b) return null
   const entries = b.live.filter((x) => sectionOfLive(b, x) === 'live')
   return <>
-    {entries.length ? <LiveCards sid={sid} list={entries} /> : <Empty text="Nothing to test now." />}
+    {entries.length > 0 && <LiveCards sid={sid} list={entries} />}
     {running.length > 0 && <>
       <button className={`board-fold${open ? ' on' : ''}`} data-pid="board-running" onClick={() => setOpen(!open)}><ChevronIcon size={11} className="chevron" /> Running now <span className="board-n">{running.length}</span></button>
       {open && (
