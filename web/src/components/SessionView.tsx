@@ -180,9 +180,10 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
             </button>
           </>}
         </div>
-        {/* Claude renamed a session you had named: your name stays one click away. */}
-        {!editing && m.titleBefore != null && (
-          <span className="title-before muted">was “{m.titleBefore}” <button className="link" onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { title: m.titleBefore, undo: true })}>Undo</button></span>
+        {/* Claude renamed a session you had named: your name stays one click away.
+            While you edit the title it is hidden but keeps its space, so nothing moves. */}
+        {m.titleBefore != null && (
+          <span className="title-before muted" style={editing ? { visibility: 'hidden' } : undefined}>was “{m.titleBefore}” <button className="link" onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { title: m.titleBefore, undo: true })}>Undo</button></span>
         )}
         <div className="head-sub">
           {/* The critter shows the status; only compacting, which it does not show, has a tag. */}

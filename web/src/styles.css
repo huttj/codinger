@@ -833,6 +833,9 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .head-main h1.rename { width: fit-content; max-width: calc(100% + 8px); box-sizing: border-box; padding: 1px 4px; margin: -1px -4px; }
 .head-main .title-edit { box-sizing: border-box; width: calc(100% + 8px); margin: -2px -4px; padding: 1px 3px; font-size: calc(17px * var(--fs, 1)); font-weight: 700; border-radius: 5px; }
 .narrow .head-main .title-edit { font-size: calc(15.5px * var(--fs, 1)); }
+/* As high as the title it replaces (one line, plus its padding and border, which the margin takes
+   back), so the line under it does not move when you edit the title. */
+.head-title .title-edit { height: calc(1lh + 4px); }
 /* All text on one baseline, whatever its font (the monospace path and id, the model, the parent). */
 .head-sub { display: flex; gap: 10px; align-items: baseline; font-size: calc(12px * var(--fs, 1)); min-width: 0; }
 .head-sub .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; min-width: 0; }
@@ -842,6 +845,8 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
    size less half the capitals, so the middle of its drawing is the middle of the capitals. */
 .head-sub .head-agent, .head-sub .head-effort, .head-sub .head-effort > .dropdown-btn, .head-sub .head-browser { align-items: baseline; }
 .head-sub .head-agent .icon, .head-sub .head-effort .icon, .head-sub .head-browser .icon { position: relative; top: calc(6.5px - .5cap); vertical-align: baseline; }
+/* The path has the size of the model name. */
+.head-sub .path { font-size: inherit; }
 .head-sub .head-at { position: relative; top: -1px; }
 /* The agent's logo goes with the model name, as close as the brain icon to the level. */
 .head-sub > .head-agent + .head-model { margin-left: -7px; }
@@ -864,7 +869,7 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
    controls; all three in the middle of the head's height. Little padding, so the head is low. */
 .session-head:not(.narrow) { gap: 10px; padding: 4px 12px; }
 .session-head:not(.narrow) .head-main { display: flex; flex-direction: column; min-width: 0; }
-.session-head:not(.narrow) .head-title h1 { line-height: 1.2; }
+.session-head:not(.narrow) .head-title h1, .session-head:not(.narrow) .head-title .title-edit { line-height: 1.2; }
 /* The title and its two buttons sit 1px higher than the line under them, which keeps its place. */
 .session-head:not(.narrow) .head-title { position: relative; top: -1px; }
 /* The critter's box has room for its badges at the bottom, so its body sits low: lift it a little. */
