@@ -125,7 +125,7 @@ type State = {
   email: string | null               // signed in there as
   self: string                       // this machine's name on web.codinger.app, once connected
   chatRemote: Record<string, boolean>  // by session: does the @ menu of the chat beside an app or an artifact list the other machines' sessions (ArtifactChat.tsx)
-  remoteIn: Record<string, boolean>  // for each workspace, on a machine's own page: do the sidebar and the search show the other machines' sessions too (remoteOn)
+  remoteShown: boolean  // on a machine's own page: do the sidebar and the search show the other machines' sessions too, in all workspaces (remoteOn)
   sideOpen: boolean                  // on a phone the sidebar covers the page: is it showing
   sideHiddenIn: Record<string, boolean>  // for each workspace, on a wide screen: you hid the sidebar (a click on its splitter, main.tsx; sideHidden)
   collapsed: string[]                // shut panes (pane:<workspace>:<machine>; open:<workspace>:<machine> for an open one that is not connected) and groups (group:<machine>:<id>)
@@ -212,7 +212,7 @@ export const state = {
   email: null,
   self: '',
   chatRemote: saved('codinger.chatRemote', {}),
-  remoteIn: saved('codinger.remoteByWorkspace', {}),
+  remoteShown: saved('codinger.remoteShown', remoteBefore()),
   collapsed: saved('codinger.collapsed', []),
   sideAll: saved('codinger.sideAll', false),
   archiveQuery: '',
@@ -259,17 +259,20 @@ export const sendAsksOf = (sessions: SessionMeta[], id: string) =>
 // Whether the sidebar and the search show a machine's sessions: this page's own always; the
 // other machines while you show remote sessions; on the web (no machine of its own) all.
 export const hasRemotes = () => !state.web && !!state.machines[LOCAL] && (Object.keys(state.machines).some((n) => n !== LOCAL) || offline().length > 0)
-// Each workspace has its own choice. One with none yet takes the one choice there was before
-// (codinger.showRemote; before that, a tab on Remote: codinger.sideTab).
-const remoteBefore = saved('codinger.showRemote', saved<string>('codinger.sideTab', 'local') === 'remote')
-export const remoteOn = (ws = currentWorkspace().id) => state.remoteIn[ws] ?? remoteBefore
-export function setRemoteOn(on: boolean, ws = currentWorkspace().id) { state.remoteIn = { ...state.remoteIn, [ws]: on }; changed() }
+// One choice for all workspaces. With none yet, it is the last workspace's choice from when each had its
+// own (codinger.remoteByWorkspace), or the one from before that (codinger.showRemote, codinger.sideTab).
+function remoteBefore(): boolean {
+  return saved<Record<string, boolean>>('codinger.remoteByWorkspace', {})[saved('codinger.workspace', MAIN)]
+    ?? saved('codinger.showRemote', saved<string>('codinger.sideTab', 'local') === 'remote')
+}
+export const remoteOn = () => state.remoteShown
+export function setRemoteOn(on: boolean) { state.remoteShown = on; changed() }
 // Each workspace has its own choice to hide the sidebar. Before the page loads, the workspace
 // list has only main: the choice is the one of the workspace you chose last.
 const wsKey = () => state.loaded ? currentWorkspace().id : state.workspace
 export const sideHidden = () => !!state.sideHiddenIn[wsKey()]
 export function setSideHidden(on: boolean) { state.sideHiddenIn = { ...state.sideHiddenIn, [wsKey()]: on }; changed() }
-export const machineShown = (name: string, ws?: string) => name === LOCAL || state.web || !state.machines[LOCAL] || remoteOn(ws)
+export const machineShown = (name: string) => name === LOCAL || state.web || !state.machines[LOCAL] || remoteOn()
 
 const blank = (name: string): Machine => ({ name, connected: false, loaded: false, sessions: [], settings: {}, usage: {}, tasks: [], artifacts: [], artifactsPort: 0, artifactsDir: '', prolifica: null, platform: '', home: '', auth: { state: 'ok' }, stale: false })
 
@@ -610,7 +613,7 @@ function persistSoon() {
     localStorage.setItem('codinger.touchPick', JSON.stringify(state.touchPick))
     localStorage.setItem('codinger.preview', JSON.stringify(state.preview))
     localStorage.setItem('codinger.chatRemote', JSON.stringify(state.chatRemote))
-    localStorage.setItem('codinger.remoteByWorkspace', JSON.stringify(state.remoteIn))
+    localStorage.setItem('codinger.remoteShown', JSON.stringify(state.remoteShown))
     localStorage.setItem('codinger.collapsed', JSON.stringify(state.collapsed))
     localStorage.setItem('codinger.sideAll', JSON.stringify(state.sideAll))
     localStorage.setItem('codinger.archiveByFolder', JSON.stringify(state.archiveByFolder))

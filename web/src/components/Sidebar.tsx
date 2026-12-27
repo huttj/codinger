@@ -372,8 +372,8 @@ export function Sidebar({ width }: { width: number }) {
 }
 
 // Next to the workspace selector, on a machine's own page that knows other machines: whether the
-// list (and the search) shows their sessions too, under a head for each machine. Each workspace
-// keeps its own choice. A grey outline when off, filled in the accent colour when on.
+// list (and the search) shows their sessions too, under a head for each machine. One
+// choice for all workspaces. A grey outline when off, filled in the accent colour when on.
 export function RemoteToggle({ labeled = false }: { labeled?: boolean }) {
   useStore()
   const on = remoteOn()

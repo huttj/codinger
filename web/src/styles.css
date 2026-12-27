@@ -1125,7 +1125,7 @@ button.done-mark:hover { background: color-mix(in srgb, var(--ok) 12%, transpare
 .react-badge.hover { box-shadow: 0 0 0 2px var(--hl-focus); }
 .note-card.sent { border-left-color: var(--line); padding-right: 8px; font-size: calc(13px * var(--fs, 1)); color: var(--muted); box-shadow: none; }
 .note-card.sent.hover, .note-card.sent:hover { color: var(--text); box-shadow: 0 2px 8px rgba(0, 0, 0, .08); }
-.note-card.sent .md img, .note-card .ri-img { height: 24px; max-width: 96px; object-fit: cover; vertical-align: middle; margin: -6px 0 -4px; border-radius: 4px; border: 1px solid var(--line); cursor: zoom-in; }
+.note-card.sent .md img, .note-card .ri-img { width: auto; height: 24px; max-width: 96px; object-fit: cover; vertical-align: middle; margin: -6px 0 -4px; border-radius: 4px; border: 1px solid var(--line); cursor: zoom-in; }
 .note-card.sent .md > :first-child { margin-top: 0; } .note-card.sent .md > :last-child { margin-bottom: 0; }
 .note-fold.long:not(.open) { max-height: 10em; overflow: hidden; mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5em), transparent); }
 .note-more { display: block; margin: 2px 0 -2px; font-size: calc(12px * var(--fs, 1)); }
@@ -1351,8 +1351,11 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
 .ri-edit .md-table:not(.md-active) > .md-thead > .md-td { background: var(--panel); font-weight: 600; }
 .ri-edit:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
 .ri-edit[data-empty]::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; position: absolute; }
-.ri-img { height: 24px; max-width: 96px; object-fit: cover; vertical-align: middle; margin: -6px 0 -4px; border-radius: 4px; border: 1px solid var(--line); cursor: zoom-in; }
-.ri-img.loading { opacity: .45; }
+.ri-img { width: auto; height: 24px; max-width: 96px; object-fit: cover; vertical-align: middle; margin: -6px 0 -4px; border-radius: 4px; border: 1px solid var(--line); cursor: zoom-in; }
+.ri-img.loading, .ri-img[data-pending] { animation: ri-pulse 1.2s ease-in-out infinite alternate; }
+.ri-img[data-pending] { min-width: 24px; background: color-mix(in srgb, var(--text) 14%, var(--panel)); }
+@keyframes ri-pulse { from { opacity: .75; } to { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .ri-img.loading, .ri-img[data-pending] { animation: none; opacity: .5; } }
 /* No wider than the field: Chrome breaks the line between a gap (mdlive.ts) and a pill wider than the line, so the pill shows under an empty line. */
 .ri-file { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; margin: -4px 1px -2px; padding: 1px 4px 1px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: .9em; line-height: 1.4; cursor: grab; user-select: none; -webkit-user-select: none; white-space: nowrap; max-width: min(260px, calc(100% - 2px)); }
 .ri-file .icon { flex: none; opacity: .6; }
@@ -1380,7 +1383,7 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
 .ri-caret { position: absolute; width: 1px; background: var(--text); pointer-events: none; animation: ri-blink 1s step-end infinite; }
 .ri-caret[hidden] { display: none; }
 @keyframes ri-blink { 50% { opacity: 0; } }
-.user-part .md img, .ask-answer .md img { height: 24px; max-width: 96px; object-fit: cover; vertical-align: middle; position: relative; top: -1px; margin: -5px 2px; border-radius: 4px; border: 1px solid var(--line); cursor: zoom-in; }
+.user-part .md img, .ask-answer .md img { width: auto; height: 24px; max-width: 96px; object-fit: cover; vertical-align: middle; position: relative; top: -1px; margin: -5px 2px; border-radius: 4px; border: 1px solid var(--line); cursor: zoom-in; }
 /* The image viewer (Lightbox.tsx): the stage with a strip of three slides (before, this one, after),
    and on the right (at the bottom on a narrow screen) a copy of the message the image came from. */
 .lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .78); display: flex; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }

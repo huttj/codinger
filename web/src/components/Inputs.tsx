@@ -9,7 +9,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ImageRef } from '../../../shared/types.ts'
 import { htmlToMarkdown } from '../htmlmd.ts'
-import { activate, arrowKey, mentioned, deleteKey, enterKey, fenceKey, fromDom, gapKey, imageCaret, imgNode, nodeOffset, pasteText, pillText, rangeAt, rangeOffset, render, select, selectionOffsets, snapCaret, uploadNode, wrapKey } from '../mdlive.ts'
+import { activate, arrowKey, mentioned, deleteKey, enterKey, fenceKey, fromDom, gapKey, imageCaret, imgNode, nodeOffset, pasteText, pillText, rangeAt, rangeOffset, render, select, selectionOffsets, snapCaret, sizeImg, uploadNode, wrapKey } from '../mdlive.ts'
 import { imagesFrom, uploadImage } from '../util.ts'
 import { machineOf, media, uploadFile } from '../store.ts'
 import { ChatRemote, MentionMenu, mentionMatches, mentionText } from './Mentions.tsx'
@@ -350,11 +350,13 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
     return () => { document.removeEventListener('selectionchange', save); el.removeEventListener('load', loaded, true) }
   }, [])
 
-  // Each image shows at once and fills in when its upload is done.
+  // Each image shows at once, from the file here. When its upload is done, the server's copy takes its
+  // place once that has loaded: on another machine that takes a moment, and the image would go blank.
   async function add(files: File[], at: Range | null) {
     const el = ed.current!
     for (const f of files) {
-      const img = imgNode(URL.createObjectURL(f))
+      const local = URL.createObjectURL(f)
+      const img = imgNode(local)
       const r = at && el.contains(at.startContainer) ? at : caret.current ? rangeAt(el, caret.current[0], caret.current[1]) : endOf(el)
       r.deleteContents()
       r.insertNode(img)
@@ -365,10 +367,14 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
       el.removeAttribute('data-empty')
       try {
         const ref = await uploadImage(f, machine)
-        img.src = media(ref.url, machine)
+        if (img.naturalWidth) sizeImg(img, { w: img.naturalWidth, h: img.naturalHeight })
         img.dataset.url = ref.url
         img.classList.remove('loading')
-      } catch { img.remove() /* the store shows the error */ }
+        const kept = new Image()
+        kept.src = media(ref.url, machine)
+        // If it does not load, the image stays the local one.
+        kept.decode().then(() => { img.src = kept.src; URL.revokeObjectURL(local) }, () => {})
+      } catch { img.remove(); URL.revokeObjectURL(local) /* the store shows the error */ }
       sync()
       at = caret.current ? rangeAt(el, caret.current[1]) : null
     }

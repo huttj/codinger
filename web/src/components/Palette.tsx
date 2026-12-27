@@ -236,7 +236,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
   }, [])
 
   // The local apps of all workspaces, open and closed, as the Artifacts page lists them.
-  const appList = useMemo(() => appEntriesOf(allSessions.filter((s) => machineShown(machineOf(s.id)))), [allSessions, st.remoteIn, st.workspace])
+  const appList = useMemo(() => appEntriesOf(allSessions.filter((s) => machineShown(machineOf(s.id)))), [allSessions, st.remoteShown, st.workspace])
   useAppsOff(appList)
 
   const rows = useMemo(() => {
@@ -304,7 +304,7 @@ function PaletteDialog({ onClose, onTask, onFolder }: { onClose(): void; onTask(
       files: files.map((p): Row => ({ kind: 'files', key: p, path: p })),
       folders: folders.sort((a, b) => away(a.x.machine) - away(b.x.machine)).map(({ x: f, why }): Row => ({ kind: 'folders', key: `${f.machine}\n${f.cwd}`, f, why })),
     }
-  }, [allSessions, appList, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, terminals, history, st.remoteIn, st.workspace, tx])
+  }, [allSessions, appList, st.artifacts, st.tasks, st.events, query, best, hideArchived, found, sel?.id, terminals, history, st.remoteShown, st.workspace, tx])
   // The rows of a tab, in the order the keys move through them.
   const rowsOf = (t: Tab): Row[] => t === 'all' ? TABS.slice(1).flatMap((x) => rows[x.id as Exclude<Tab, 'all'>].slice(0, ALL_MAX)) : rows[t]
   const list = rowsOf(tab)

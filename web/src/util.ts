@@ -1,3 +1,4 @@
+import { imageSize } from '../../shared/images.ts'
 import { Marked, type TokenizerAndRendererExtension } from 'marked'
 import { markedHighlight } from 'marked-highlight'
 import { highlight } from './highlight.ts'
@@ -181,6 +182,16 @@ DOMPurify.addHook('uponSanitizeElement', (node, data) => {
 })
 DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
   if (node.tagName === 'IFRAME' && ['allow', 'allowfullscreen', 'sandbox'].includes(data.attrName)) data.forceKeepAttr = true
+})
+
+// An image pasted into a message has its size in its text (shared/images.ts): as attributes, they keep
+// its place at the right width while it loads.
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  const size = node.tagName === 'IMG' && imageSize(node.getAttribute('alt') ?? '')
+  if (!size) return
+  node.setAttribute('width', String(size.w))
+  node.setAttribute('height', String(size.h))
+  node.setAttribute('alt', 'image')
 })
 
 // Web links open in a new tab, everywhere markdown is rendered (all of it goes through DOMPurify).

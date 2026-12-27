@@ -10,7 +10,7 @@
 // (mention). Unlike a file pill, it stays text: the caret goes through it, and while the caret
 // is in it, the pill shows its text to edit. A caret just before or after it leaves it a pill.
 
-import { imageToken, splitImages } from '../../shared/images.ts'
+import { imageSize, imageToken, splitImages, type ImageSize } from '../../shared/images.ts'
 import { fileToken, splitFiles } from '../../shared/files.ts'
 import { pasteLabel, pasteToken, splitPastes } from '../../shared/pastes.ts'
 import { currentMachine, idFrom, localId, machineOf, media, state } from './store.ts'
@@ -19,13 +19,25 @@ import { highlight } from './highlight.ts'
 
 // ---- text ↔ DOM ---------------------------------------------------------------
 
-export function imgNode(src: string, url?: string): HTMLImageElement {
+// size: its place has this size before it loads (the CSS sets the height, the attributes the shape).
+export function imgNode(src: string, url?: string, size?: ImageSize | null): HTMLImageElement {
   const img = document.createElement('img')
+  if (size) sizeImg(img, size)
+  // Until it loads, its place pulses (styles.css).
+  img.dataset.pending = ''
+  const done = () => { delete img.dataset.pending }
+  img.addEventListener('load', done, { once: true })
+  img.addEventListener('error', done, { once: true })
   img.src = src
   img.className = 'ri-img'
   if (url) img.dataset.url = url
   else img.classList.add('loading')
   return img
+}
+export function sizeImg(img: HTMLImageElement, { w, h }: ImageSize) {
+  img.width = w
+  img.height = h
+  img.dataset.size = `image ${w}x${h}`
 }
 
 const CLIP = '<svg class="icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 7.5l-5.3 5.3a3.2 3.2 0 01-4.5-4.5L8.6 2.9a2.1 2.1 0 013 3L6.3 11.2a1 1 0 01-1.5-1.5L9.5 5" /></svg>'
@@ -111,7 +123,7 @@ export const pillText = (n: HTMLElement) => n.dataset.paste != null ? pasteToken
 // The text a node stands for.
 function textOf(n: Node, last: boolean): string {
   if (n.nodeType === Node.TEXT_NODE) return textIn(n)
-  if (n instanceof HTMLImageElement) return n.dataset.url ? imageToken(n.dataset.url) : ''
+  if (n instanceof HTMLImageElement) return n.dataset.url ? imageToken(n.dataset.url, imageSize(n.dataset.size ?? '')) : ''
   if (isPill(n)) return pillText(n)
   // The browser keeps a <br> at the very end so a final newline shows; it is not text.
   if (n.nodeName === 'BR') return last ? '' : '\n'
@@ -335,9 +347,9 @@ function fence(lines: string[], closed: boolean): HTMLElement {
 // on a phone, and until then the text beside it moves. One that did not load is made again.
 export function render(el: HTMLElement, value: string, machine?: string) {
   const had = [...el.querySelectorAll<HTMLImageElement>('img.ri-img[data-url]')].filter((x) => !x.complete || x.naturalWidth > 0)
-  const image = (url: string) => {
+  const image = (url: string, size: ImageSize | null) => {
     const i = had.findIndex((x) => x.dataset.url === url)
-    return i < 0 ? imgNode(media(url, machine), url) : had.splice(i, 1)[0]
+    return i < 0 ? imgNode(media(url, machine), url, size) : had.splice(i, 1)[0]
   }
   const nodes: Node[] = []
   // A list line (.md-hang) is a block as wide as the box. Until its line ends, what follows
@@ -352,7 +364,7 @@ export function render(el: HTMLElement, value: string, machine?: string) {
   for (const c of splitPastes(value)) {
     if ('paste' in c) { pill(pasteNode(c.paste)); continue }
     for (const r of splitImages(c.text)) {
-      if ('url' in r) { push(image(r.url)); continue }
+      if ('url' in r) { push(image(r.url, r.size)); continue }
       for (const f of splitFiles(r.text)) {
         if ('file' in f) { pill(fileNode(f.file)); continue }
         let list = false
