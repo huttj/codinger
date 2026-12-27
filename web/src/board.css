@@ -127,6 +127,20 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .board-marker:hover .br-stack { border-color: var(--hover-line); }
 .board-marker .br-last { left: auto; right: -4px; transform: translateY(-50%); font-size: calc(18px * var(--fs, 1)); padding: 0 3px; line-height: calc(24px * var(--fs, 1)); border: 1px solid var(--hover-line); border-radius: 6px; background: var(--bg); }
 /* The details of a line: while the pointer is on the line or on them, or after a click on the line. */
+/* The reaction button of a line of text in a card (CardText): at the left of its first line, in the card's
+   padding, or over the bullet of a list. Smaller than on a bullet of the board's own lists: it fits there. */
+.card-text { position: relative; min-width: 0; }
+.line-react { display: flex; position: absolute; z-index: 2; width: 18px; height: 20px; transform: translate(-100%, -50%); font-size: calc(14px * var(--fs, 1)); }
+.line-react .board-marker { width: 100%; height: 100%; margin: 0; }
+.line-react .br-last, .line-react .br-stack { right: 2px; padding: 0; height: auto; line-height: calc(20px * var(--fs, 1)); border-radius: 4px; }
+.line-react .br-last, .line-react .br-stack .em { font-size: calc(15px * var(--fs, 1)); }
+.line-react .br-stack { background: var(--card); }
+.line-react .board-marker.draft .br-stack { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--card); }
+.line-react .br-stack .em + .em { margin-left: -11px; }
+.line-react.near .board-react:not(.has) .br-last { display: block; }
+.bi-steps li { position: relative; }
+.bi-steps .line-react { left: 4px; top: 50%; }
+.bi-steps li:hover .board-react:not(.has) .br-last { display: block; }
 .board-li.has-detail { cursor: pointer; }
 .bl-info { flex: none; margin: 0 0 0 5px; position: relative; top: .2em; color: var(--muted); }
 .bl-detail { display: none; position: absolute; left: calc(1.6em + 7px); top: 100%; z-index: 6; width: min(380px, 100%); padding: 6px 10px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); cursor: auto; }
@@ -152,23 +166,25 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bi-later { margin-top: 1px; }
 .board-item.urgent .bi-blocks { color: var(--bad); }
 .bi-blocks .icon, .bi-later .icon { position: relative; top: -0.02em; }
-.bi-body { overflow-wrap: anywhere; margin-top: 1px; }
+.bi-body { overflow-wrap: anywhere; margin-top: 3px; }
 .bi-body > :first-child { margin-top: 0; }
 .bi-body > :last-child { margin-bottom: 0; }
 .bi-body p { margin: 3px 0; white-space: pre-line; }
 /* An item's checklist, and its files. */
 /* How far the work is: a line and a bar, in the card's colour. */
-.bi-progress { margin-top: 6px; padding-bottom: 5px; font-size: calc(13px * var(--fs, 1)); color: var(--muted); }
+.bi-progress { margin-top: 6px; padding-bottom: 3px; font-size: calc(13px * var(--fs, 1)); color: var(--muted); }
 .bp-line { display: flex; align-items: baseline; gap: 8px; }
-.bp-text { min-width: 0; overflow-wrap: anywhere; }
+.bp-text { overflow-wrap: anywhere; }
 .bp-meta { flex: none; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.bp-bar { height: 4px; margin-top: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--muted) 20%, transparent); }
+.bp-bar { height: 4px; margin: 4px 0 2px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--muted) 20%, transparent); }
 .bp-bar > span { display: block; height: 100%; background: var(--c, var(--accent)); transition: width .3s; }
 .bi-more { display: flex; width: fit-content; align-items: center; align-self: flex-start; gap: 5px; margin-top: 5px; padding: 0; border: none; background: none; font: inherit; font-size: calc(13px * var(--fs, 1)); color: var(--muted); cursor: pointer; }
 .bi-more:hover { color: var(--text); }
 .bi-more .chevron { transition: transform .15s; }
 .bi-more.on .chevron { transform: rotate(90deg); }
 .bi-details { margin-top: 4px; }
+/* Closed, Details is as far from the last line as from the progress above it. */
+.bi-more:not(.on) + .bi-foot { padding-top: 8px; }
 .bi-steps { list-style: none; margin: 4px 0 0; padding: 0; }
 .bi-steps li { display: flex; align-items: baseline; gap: 7px; margin: 0 -6px; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
 .bi-steps li:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
@@ -257,7 +273,8 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bw-status { font-size: calc(12px * var(--fs, 1)); font-weight: 500; border-radius: 4px; padding: 0 5px; background: var(--panel); }
 .bw-status.st-working { color: var(--ok); }
 .bw-status.st-asking, .bw-status.st-permission { color: var(--hot); }
-.bw-now { margin-top: 2px; }
+.bw-now { margin-top: 3px; display: flex; }
+.bw-now .card-icon { flex: none; }
 .bw-next { margin: 4px 0 2px; padding-left: 0; }
 .bw-next li { margin: 2px 0; }
 .bw-next li > .bw-step { display: inline; }
@@ -269,7 +286,7 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 
 .bf-row { padding: 5px 10px; }
 .bf-row .bf-title { flex: 1; min-width: 0; font-weight: 600; }
-.bf-result { margin-top: 1px; }
+.bf-result { margin-top: 3px; }
 .bf-quote { margin-top: 2px; font-style: italic; }
 .bf-source { display: block; margin-top: 2px; font-size: calc(13px * var(--fs, 1)); }
 .board button.bf-source { padding: 0; margin-left: 0; }

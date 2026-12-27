@@ -381,9 +381,9 @@ function ItemCard({ sid, item }: { sid: string; item: BoardItem }) {
       </div>
       {item.blocks && <div className="bi-blocks" {...P(`${item.id}:blocks`)}><Lucide name="blocks" size={13} /> <b>Holds back:</b> <IconText text={item.blocks} /></div>}
       {item.later && <div className="bi-later" {...P(`${item.id}:later`)}><IconText text={item.later} /></div>}
-      {item.body && <div className="bi-body md" {...P(`${item.id}:body`)} dangerouslySetInnerHTML={{ __html: renderText(item.body) }} />}
-      <Progress id={item.id} card={item} />
-      <Details id={item.id} text={item.details} />
+      {item.body && <CardText sid={sid} code={item.id} part={`${item.id}:body`} className="bi-body md" html={renderText(item.body)} />}
+      <Progress sid={sid} id={item.id} card={item} />
+      <Details sid={sid} code={item.id} id={item.id} text={item.details} />
       {item.steps?.length ? <Steps sid={sid} item={item} /> : null}
       {item.options?.length ? (
         <div className="bi-options">{item.options.map((o) => <button key={o} className={`chip${picked.has(o) ? ' on' : ''}`} onClick={() => pick(o)} dangerouslySetInnerHTML={{ __html: renderInline(o) }} />)}</div>
@@ -441,24 +441,80 @@ const Files = ({ sid, files }: { sid: string; files?: BoardFile[] }) => files?.l
   <div className="bi-files">{files.map((f) => <button key={f.path} className="reply-btn" onClick={() => openFile(sid, f.path, false, undefined, undefined, isDoc(f.path))}><FileTypeIcon name={f.path} /><span>{f.name ? <IconText text={f.name} /> : f.path.split(/[\\/]/).pop()}</span></button>)}</div>
 ) : null
 
+// Text of a card, with a reaction button at the left of each of its lines: a paragraph, an item of a list
+// (over its bullet), a heading, a row of a table; a text with none of these is one line. It shows beside the
+// line under the pointer, and stays where there are reactions. All lines have the number of the whole text
+// (part), which a selection has too, and differ by their quote. html: made from markdown.
+const LINES = 'li, p, h1, h2, h3, h4, h5, h6, tr, pre'
+type TextLine = { quote: string; left: number; mid: number; top: number; bottom: number }
+function linesIn(root: HTMLElement, from: DOMRect): TextLine[] {
+  const found = [...root.querySelectorAll<HTMLElement>(LINES)].filter((x) => !x.parentElement?.closest('li, pre, tr') || x.tagName === 'LI')
+  return (found.length ? found : [root]).flatMap((el): TextLine[] => {
+    // A list in an item has lines of its own.
+    const own = el.cloneNode(true) as HTMLElement
+    if (el.tagName === 'LI') own.querySelectorAll('ul, ol').forEach((x) => x.remove())
+    if (el.tagName === 'TR') own.querySelectorAll('td, th').forEach((x) => x.append(' '))
+    const quote = (own.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const first = [...range.getClientRects()].find((x) => x.height > 0 && x.width > 0), b = el.getBoundingClientRect()
+    if (!quote || !first) return []
+    const left = el.tagName === 'TR' || el.tagName === 'PRE' ? b.left : first.left
+    return [{ quote, left: left - from.left, mid: (el.tagName === 'TR' ? (b.top + b.bottom) / 2 : first.top + first.height / 2) - from.top, top: b.top - from.top, bottom: b.bottom - from.top }]
+  })
+}
+function CardText({ sid, code, part, html, className = '' }: { sid: string; code: string; part: string; html: string; className?: string }) {
+  const box = useRef<HTMLDivElement>(null), text = useRef<HTMLDivElement>(null)
+  const [lines, setLines] = useState<TextLine[]>([])
+  const [near, setNear] = useState(-1)
+  useLayoutEffect(() => {
+    const el = text.current
+    if (!el) return
+    const measure = () => {
+      const next = linesIn(el, box.current!.getBoundingClientRect())
+      setLines((was) => JSON.stringify(was) === JSON.stringify(next) ? was : next)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [html])
+  // The smallest line at the pointer's height: an item in a list, not the item around that list.
+  const move = (e: React.MouseEvent) => {
+    const y = e.clientY - box.current!.getBoundingClientRect().top
+    let best = -1
+    lines.forEach((l, i) => { if (y >= l.top - 2 && y <= l.bottom + 2 && (best < 0 || l.bottom - l.top < lines[best].bottom - lines[best].top)) best = i })
+    setNear(best)
+  }
+  return (
+    <div ref={box} className="card-text" onMouseMove={move} onMouseLeave={() => setNear(-1)}>
+      <div ref={text} className={className} {...P(part)} dangerouslySetInnerHTML={{ __html: html }} />
+      {lines.map((l, i) => <LineReact key={i} sid={sid} place={{ code, line: lineOf(part), quote: l.quote }} near={near === i} style={{ left: l.left, top: l.mid }} />)}
+    </div>
+  )
+}
+const LineReact = ({ sid, place, near, style }: { sid: string; place: Place; near?: boolean; style?: React.CSSProperties }) => (
+  <span className={`line-react${near ? ' near' : ''}`} style={style}><ReactButton sid={sid} place={place} mode="marker" className="board-marker" /></span>
+)
+
 // The longer text of a card, closed at first.
-function Details({ id, text }: { id: string; text?: string }) {
+function Details({ sid, code, id, text }: { sid: string; code: string; id: string; text?: string }) {
   const [open, setOpen] = useState(false)
   if (!text) return null
   return <>
     <button className={`bi-more${open ? ' on' : ''}`} aria-expanded={open} data-pid={`board-details-${id}`} onClick={() => setOpen(!open)}>Details<ChevronIcon size={11} className="chevron" /></button>
-    {open && <div className="bi-body bi-details md" {...P(`${id}:details`)} dangerouslySetInnerHTML={{ __html: renderText(text) }} />}
+    {open && <CardText sid={sid} code={code} part={`${id}:details`} className="bi-body bi-details md" html={renderText(text)} />}
   </>
 }
 
 // How far the work of a card is: its line, its count, and how old that is; under them a bar for the count.
-function Progress({ id, card }: { id: string; card: CardLook }) {
+function Progress({ sid, id, card }: { sid: string; id: string; card: CardLook }) {
   if (!card.progress) return null
   const { text, at, of, t } = card.progress
   return (
-    <div className={`bi-progress${colorOf(card)}`} {...P(`${id}:progress`)}>
+    <div className={`bi-progress${colorOf(card)}`}>
       <div className="bp-line">
-        {text && <span className="bp-text" dangerouslySetInnerHTML={{ __html: renderInline(text) }} />}
+        {text && <CardText sid={sid} code={id} part={`${id}:progress`} className="bp-text" html={renderInline(text)} />}
         <span className="bp-meta">{of ? `${at} of ${of} · ` : ''}{ago(t)}</span>
       </div>
       {of ? <div className="bp-bar" role="progressbar" aria-valuenow={at} aria-valuemin={0} aria-valuemax={of}><span style={{ width: `${(at! / of) * 100}%` }} /></div> : null}
@@ -480,6 +536,7 @@ function Steps({ sid, item }: { sid: string; item: BoardItem }) {
         return (
           <li key={s.id} className={`${done ? 'done' : ''}${t ? ' draft' : ''}`} {...P(`${item.id}:step:${s.id}`)}
             onClick={(e) => { if (!(e.target as Element).closest('a, button, code, input') && getSelection()?.isCollapsed !== false) toggle() }}>
+            <LineReact sid={sid} place={{ code: item.id, line: lineOf(`${item.id}:step:${s.id}`), quote: plainText(s.text) }} />
             <input type="checkbox" checked={done} onChange={toggle} aria-label={plainText(s.text)} />
             <span className="bs-text" dangerouslySetInnerHTML={{ __html: renderInline(s.text) }} />
             {s.who && <span className="bs-who">{s.who === 'user' ? 'You' : s.who === 'agent' ? 'Agent' : s.who}</span>}
@@ -666,10 +723,10 @@ function LiveCards({ sid, list }: { sid: string; list: LiveEntry[] }) {
           ) : (
             <div key={x.id} className="bl-list" data-item={`live:${x.id}`} data-pid={`board-live-${x.id}`}>
               <div className="bl-list-head" {...P(`live:${x.id}:head`)} {...minimizes(sid, `live:${x.id}`, versionOf(x))}>{x.badge && <span className="card-ctl"><Badge card={x} /></span>}<CardIcon card={x} /><IconText text={x.label} />{x.value && <span className="muted"> · <IconText text={x.value} /></span>}{x.session && <Critter id={x.session} />}</div>
-              {x.note && <div className="bl-note" dangerouslySetInnerHTML={{ __html: renderInline(x.note) }} />}
+              {x.note && <CardText sid={sid} code={`live:${x.id}`} part={`live:${x.id}:note`} className="bl-note" html={renderInline(x.note)} />}
               <ul className="bl-lines">{x.lines!.map((l, i) => <ListLine key={i} sid={sid} code={`live:${x.id}`} part={`live:${x.id}:${lineText(l)}`} text={lineText(l)} marker="•" detail={typeof l === 'string' ? undefined : l} />)}</ul>
-              <Progress id={`live:${x.id}`} card={x} />
-              <Details id={`live:${x.id}`} text={x.details} />
+              <Progress sid={sid} id={`live:${x.id}`} card={x} />
+              <Details sid={sid} code={`live:${x.id}`} id={`live:${x.id}`} text={x.details} />
             </div>
           ))}
         </div>
@@ -730,9 +787,9 @@ function LiveRow({ sid, x }: { sid: string; x: LiveEntry }) {
           : x.url ? <ChromeLink url={x.url} text={x.value} />
           : <span className={`bl-value${plain ? ' copyable' : ''}`} {...(plain ? { 'data-copy': stripIcons(x.value) } : {})} dangerouslySetInnerHTML={{ __html: renderInline(x.value) }} />}
         {x.session && <Critter id={x.session} />}
-        {x.note && <div className="bl-note" dangerouslySetInnerHTML={{ __html: renderInline(x.note) }} />}
-        <Progress id={`live:${x.id}`} card={x} />
-        <Details id={`live:${x.id}`} text={x.details} />
+        {x.note && <CardText sid={sid} code={`live:${x.id}`} part={`live:${x.id}:note`} className="bl-note" html={renderInline(x.note)} />}
+        <Progress sid={sid} id={`live:${x.id}`} card={x} />
+        <Details sid={sid} code={`live:${x.id}`} id={`live:${x.id}`} text={x.details} />
       </div>
     </div>
   )
@@ -766,9 +823,9 @@ function Work({ sid }: { sid: string }) {
         return (
           <div key={id} className="board-card bw-row" data-pid={`board-work-${id}`} data-item={`work:${id}`} data-note-box="">
             <div className="bw-who" {...minimizes(sid, `work:${id}`, w.t)}><span dangerouslySetInnerHTML={{ __html: session(id) }} />{s && <span className={`bw-status st-${s.status}`}>{s.status === 'working' ? 'working' : s.status === 'asking' ? 'waits for you' : s.status === 'permission' ? 'needs permission' : 'idle'}</span>}<span className="grow" /><Badge card={w} /></div>
-            {(w.now || w.icon) && <div className="bw-now" {...P(`work:${id}:now:${w.now}`)}><CardIcon card={w} /><span dangerouslySetInnerHTML={{ __html: renderInline(w.now) }} /></div>}
-            <Progress id={`work:${id}`} card={w} />
-            <Details id={`work:${id}`} text={w.details} />
+            {(w.now || w.icon) && <div className="bw-now"><CardIcon card={w} /><CardText sid={sid} code={`work:${id}`} part={`work:${id}:now:${w.now}`} html={renderInline(w.now)} /></div>}
+            <Progress sid={sid} id={`work:${id}`} card={w} />
+            <Details sid={sid} code={`work:${id}`} id={`work:${id}`} text={w.details} />
             {steps.length > 0 && (
               <ol className="bw-next">
                 {steps.map((n, i) => (
@@ -842,8 +899,8 @@ function Filed({ sid, filed, hidden }: { sid: string; filed: FiledItem[]; hidden
             <div className="bf-title" {...P(`filed:${f.id}:${f.t}`)} {...minimizes(sid, `filed:${f.id}:${f.t}`, versionOf(f))}><CardIcon card={f} /><IconText text={f.title} /></div>
             {f.badge && <span className="card-ctl"><Badge card={f} /></span>}
           </div>
-          {f.result && <div className="bf-result" dangerouslySetInnerHTML={{ __html: renderInline(f.result) }} />}
-          <Details id={`filed:${f.id}:${f.t}`} text={[f.body, f.details].filter(Boolean).join('\n\n')} />
+          {f.result && <CardText sid={sid} code={f.id} part={`filed:${f.id}:${f.t}:result`} className="bf-result" html={renderInline(f.result)} />}
+          <Details sid={sid} code={f.id} id={`filed:${f.id}:${f.t}`} text={[f.body, f.details].filter(Boolean).join('\n\n')} />
           {f.quote && <div className="bf-quote">You: {f.quote}</div>}
           {f.source && (/^\d+$/.test(f.source)
             ? <button className="link bf-source" onClick={() => showMessage(sid, f.source!)}>Show your reply in the chat</button>
