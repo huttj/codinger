@@ -286,10 +286,8 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 
 /* In work: one column. A crossed-off step has its check at the right edge, level with its text. */
 .bw-who { display: flex; align-items: center; gap: 6px; font-weight: 650; }
-.bw-status { font-size: calc(12px * var(--fs, 1)); font-weight: 500; border-radius: 4px; padding: 0 5px; background: var(--panel); }
-.bw-status.st-archived { color: var(--muted); }
-.bw-status.st-working { color: var(--ok); }
-.bw-status.st-asking, .bw-status.st-permission { color: var(--hot); }
+.bw-status.st-working { --c: var(--ok); }
+.bw-status.st-asking, .bw-status.st-permission { --c: var(--hot); }
 .bw-now { margin-top: 3px; display: flex; }
 .bw-now .card-icon { flex: none; }
 .bw-next { margin: 4px 0 2px; padding-left: 0; }

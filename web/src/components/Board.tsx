@@ -516,10 +516,29 @@ function miniOf(sid: string, id: string, version: number) {
 
 // The parts that every kind of card can have (shared/board.ts CardLook).
 const colorOf = (c: CardLook) => c.color ? ` c-${c.color}` : ''
-// mini: on a minimized card, only its icon, with its words in the tip; a badge with no icon keeps its words.
+// The icons of the usual states, for a badge that an agent wrote with no icon: the first that matches.
+const STATE_ICONS: [RegExp, string][] = [
+  [/\b(paused?|on hold|parked)\b/i, 'circle-pause'],
+  [/\b(blocked|stuck|failed|failing|broken|error)\b/i, 'octagon-alert'],
+  [/\b(cancell?ed|dropped|rejected|closed)\b/i, 'circle-x'],
+  [/\b(waiting|waits|pending|queued|scheduled|later|soon)\b/i, 'hourglass'],
+  [/\b(discussion|discussing|talking)\b/i, 'messages-square'],
+  [/\b(review|reviewing|in review)\b/i, 'eye'],
+  [/\b(testing|in test)\b/i, 'flask-conical'],
+  [/\b(ready|to try)\b/i, 'circle-play'],
+  [/\b(draft|drafting|writing)\b/i, 'pencil'],
+  [/\b(live|deployed|shipped|launched|released)\b/i, 'rocket'],
+  [/\b(working|building|in progress|in work|started|running)\b/i, 'hammer'],
+  [/\b(done|finished|complete|completed|fixed|merged|approved)\b/i, 'circle-check'],
+]
+const stateIcon = (text: string) => {
+  const name = /\b(not|no|never|un\w+)\b|n't\b/i.test(text) ? undefined : STATE_ICONS.find(([re]) => re.test(text))?.[1]
+  return name && `:lucide-${name}:`
+}
+// mini: on a minimized card, only its icon, with its words in the tip; a state that has no icon keeps its words.
 function Badge({ card, mini }: { card: CardLook; mini?: boolean }) {
   if (!card.badge) return null
-  const icon = mini && ICON_CODE.exec(card.badge)?.[0], words = icon ? stripIcons(card.badge).trim() : ''
+  const icon = mini && (ICON_CODE.exec(card.badge)?.[0] ?? stateIcon(card.badge)), words = icon ? stripIcons(card.badge).trim() : ''
   return <span className={`bi-tag bi-badge${icon ? ' only-icon' : ''}${colorOf(card)}`} {...(words ? { 'data-tip': words, 'aria-label': words, role: 'img' } : {})}><IconText text={icon || card.badge} /></span>
 }
 const CardIcon = ({ card }: { card: CardLook }) => card.icon ? <span className={`card-icon${colorOf(card)}`}><WsIcon name={card.icon} size={13} /></span> : null
@@ -950,6 +969,15 @@ function ChromeLink({ url, text }: { url: string; text: string }) {
   return <><button className="link bl-value" onClick={() => void go()}><IconText text={text} /></button>{note && <span className="muted bl-flash"> {note}</span>}</>
 }
 
+// What a session in In work does now, as small as a tag; on a minimized card, only its icon.
+const WORK_STATUS: Record<string, [string, string]> = {
+  archived: ['archived', 'archive'], working: ['working', 'hammer'], asking: ['your turn', 'message-circle-question'], permission: ['permission', 'lock-keyhole'], idle: ['idle', 'moon'],
+}
+function WorkStatus({ s, mini }: { s: { archived?: boolean; status: string }; mini?: boolean }) {
+  const key = s.archived ? 'archived' : s.status in WORK_STATUS ? s.status : 'idle', [words, icon] = WORK_STATUS[key]
+  return <span className={`bi-tag bi-badge bw-status st-${key}${mini ? ' only-icon' : ''}`} {...(mini ? { 'data-tip': words[0].toUpperCase() + words.slice(1), 'aria-label': words, role: 'img' } : {})}><IconText text={mini ? `:lucide-${icon}:` : words} /></span>
+}
+
 // In work: one card for each session, one column. A crossed-off step has its check at the right.
 function Work({ sid, ids }: { sid: string; ids: string[] }) {
   const st = useStore()
@@ -965,7 +993,7 @@ function Work({ sid, ids }: { sid: string; ids: string[] }) {
         const m = miniOf(sid, `work:${id}`, w.t)
         return (
           <div key={id} className={`board-card bw-row${m.cls}`} data-pid={`board-work-${id}`} data-item={`work:${id}`} data-note-box="" {...m.card}>
-            <div className="bw-who" {...m.title}><span dangerouslySetInnerHTML={{ __html: session(id) }} />{s && <span className={`bw-status st-${s.archived ? 'archived' : s.status}`}>{s.archived ? 'archived' : s.status === 'working' ? 'working' : s.status === 'asking' ? 'waits for you' : s.status === 'permission' ? 'needs permission' : 'idle'}</span>}<span className="grow" /><span className="card-ctl"><Badge card={w} mini={m.mini} />{id !== sid && s?.archived && (minisOf(sid)[goneKey(id)] === w.t
+            <div className="bw-who" {...m.title}><span dangerouslySetInnerHTML={{ __html: session(id) }} />{s && <WorkStatus s={s} mini={m.mini} />}<span className="grow" /><span className="card-ctl"><Badge card={w} mini={m.mini} />{id !== sid && s?.archived && (minisOf(sid)[goneKey(id)] === w.t
               ? <button className="icon-btn bi-hide" aria-label="Put it back on the board" data-tip="Put it back on the board" data-pid={`board-back-work-${id}`} onClick={() => setMini(sid, goneKey(id), null)}><UndoIcon size={13} /></button>
               : <button className="icon-btn bi-hide" aria-label="Dismiss" data-pid={`board-hide-work-${id}`} onClick={() => setMini(sid, goneKey(id), w.t)}><XIcon size={13} /></button>)}</span></div>
             {!m.mini && <>
