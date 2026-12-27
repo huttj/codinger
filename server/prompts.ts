@@ -453,6 +453,9 @@ Badges, icons, colors, progress and details work on every card: items, live entr
 of In work (op work, and op progress with no id) and filed items. A filed item keeps its badge: when it says
 a state that is over ("Working"), give the final one in op file, or null.
 
+The user can minimize a card to its title and badge; an update of the card shows it whole again (op progress
+does not). So update a card only when something in it changed for the user.
+
 One card for one topic. When an open item has several to-dos, keep it one item, with a checklist:
 - steps: the to-dos, in order, each {text, who}. who is user, agent, or the name of another person
   ("Elle"). Do not write to-dos in the body, and do not make a card of each one.

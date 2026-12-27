@@ -70,6 +70,29 @@ const GHOST = 0.35
 const FOLD_KEY = 'codinger.board.folded'
 const foldedSet = () => { try { return new Set<string>(JSON.parse(localStorage.getItem(FOLD_KEY) ?? '[]')) } catch { return new Set<string>() } }
 
+// The cards you minimized to their title, on each board (this browser): the version of each card then.
+// A card with another version, because the agent updated it, shows whole again.
+const MINI_KEY = 'codinger.board.mini'
+const minis = new Map<string, Record<string, number>>()
+function minisOf(sid: string): Record<string, number> {
+  let m = minis.get(sid)
+  if (!m) {
+    try { m = JSON.parse(localStorage.getItem(`${MINI_KEY}.${sid}`) ?? '{}') as Record<string, number> } catch { m = {} }
+    minis.set(sid, m)
+  }
+  return m
+}
+function setMini(sid: string, key: string, version: number | null) {
+  const { [key]: _, ...rest } = minisOf(sid)
+  // The newest at the end; the oldest go first.
+  const next = Object.fromEntries(Object.entries(version == null ? rest : { ...rest, [key]: version }).slice(-300))
+  minis.set(sid, next)
+  localStorage.setItem(`${MINI_KEY}.${sid}`, JSON.stringify(next))
+  changed()
+}
+// For a card with no time of its last change: a number from what it says. Its progress does not count.
+const versionOf = (card: CardLook) => lineOf(JSON.stringify({ ...card, progress: undefined }))
+
 // The line number of a passage for comments (FileNotes.tsx): from its item and part, so that a
 // comment stays on its passage when the board changes around it.
 function lineOf(key: string): number {
@@ -105,7 +128,9 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const foldKey = (k: string) => k in OWN_ICONS ? k : `${sid}:${k}`
   const [drag, setDrag] = useState<{ from: string; to: Drop | null } | null>(null)
   // The archive: the filed items, newest first, in the sections and columns of the board.
-  const [archive, setArchive] = useState(false)
+  // A click on the Board tab leaves it too (SessionView.tsx again).
+  const archive = !!st.boardFiled[sid]
+  const setArchive = (on: boolean) => { st.boardFiled = { ...st.boardFiled, [sid]: on }; changed() }
   // A press on a band: a click folds its section; a drag (5px or more) moves it to
   // another place, in any column.
   const grab = (k: string, click: () => void) => (e: React.PointerEvent) => {
@@ -338,6 +363,11 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
       </button>
     )
   }
+  const kindIcon = item.icon ? <WsIcon name={item.icon} size={13} /> : <Lucide name={item.kind} size={13} />
+  if (minisOf(sid)[item.id] === item.changed) {
+    return <MiniCard sid={sid} id={item.id} card={item} title={plainText(item.title)} className={`board-item folded${blocking(item) ? ' urgent' : item.important ? ' important' : ''}${d ? ' drafted' : ''}`}
+      icon={<span className={`bi-kindreact k-${item.kind}${colorOf(item)}`}><span className="br-idle">{kindIcon}</span></span>} />
+  }
   const value = d?.act === 'reply' ? d : undefined
   const picked = new Set(value?.choices ?? [])
   const pick = (o: string) => set('reply', { choices: picked.has(o) ? [] : [o] })
@@ -346,9 +376,10 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
     <div className={`board-item${blocking(item) ? ' urgent' : item.important ? ' important' : ''}${value && hasContent(value) ? ' drafted' : ''}`} data-pid={pid} data-item={item.id} data-note-box="">
       <div className="bi-head">
         {fresh && <span className="bi-new" aria-label="New" />}
-        <div className="bi-title" {...P(`${item.id}:title`)}><ReactButton sid={sid} place={titlePlace} mode="icon" className={`bi-kindreact k-${item.kind}${item.color ? ` c-${item.color}` : ''}`} idle={item.icon ? <WsIcon name={item.icon} size={13} /> : <Lucide name={item.kind} size={13} />} /><span dangerouslySetInnerHTML={{ __html: renderInline(item.title) }} /></div>
+        <div className="bi-title" {...P(`${item.id}:title`)}><ReactButton sid={sid} place={titlePlace} mode="icon" className={`bi-kindreact k-${item.kind}${item.color ? ` c-${item.color}` : ''}`} idle={kindIcon} /><span dangerouslySetInnerHTML={{ __html: renderInline(item.title) }} /></div>
         <Badge card={item} />
         {item.sessions?.map((s) => <Critter key={s} id={s} />)}
+        <MiniButton sid={sid} id={item.id} version={item.changed} />
         <button className="icon-btn bi-hide" aria-label="Hide" data-pid={`board-hide-${item.id}`} onClick={() => set('hide')}><XIcon size={13} /></button>
       </div>
       {item.blocks && <div className="bi-blocks" {...P(`${item.id}:blocks`)}><Lucide name="blocks" size={13} /> <b>Holds back:</b> <IconText text={item.blocks} /></div>}
@@ -381,6 +412,21 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
           disabled={!!item.input && !(value && hasContent(value))}
           onClick={() => set(primary.act, item.input && value ? { text: value.text, images: value.images } : {})}><Lucide name={primary.icon} size={13} /> {primary.label}</button>}
       </div>
+    </div>
+  )
+}
+
+// The button that minimizes a card to its title, and a card that is minimized: a click shows it whole.
+const MiniButton = ({ sid, id, version }: { sid: string; id: string; version: number }) => (
+  <button className="icon-btn bi-min" aria-label="Minimize" aria-expanded data-pid={`board-min-${id}`} onClick={() => setMini(sid, id, version)}><ChevronIcon size={12} /></button>
+)
+function MiniCard({ sid, id, icon, title, card, className = 'board-item folded' }: { sid: string; id: string; icon?: React.ReactNode; title: React.ReactNode; card: CardLook; className?: string }) {
+  const show = () => setMini(sid, id, null)
+  return (
+    <div className={`${className} mini`} role="button" tabIndex={0} aria-expanded={false} data-pid={`board-mini-${id}`}
+      onClick={(e) => { if (!(e.target as Element).closest('a')) show() }}
+      onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show() } }}>
+      {icon}<span className="bi-title">{title}</span><Badge card={card} /><span className="bi-min"><ChevronIcon size={12} /></span>
     </div>
   )
 }
@@ -612,12 +658,14 @@ function LiveCards({ sid, list }: { sid: string; list: LiveEntry[] }) {
   const values = list.filter((x) => !x.lines?.length), lists = list.filter((x) => x.lines?.length)
   return (
     <div className="bl-split">
-      {values.length > 0 && <div className="board-card" data-note-box="">{values.map((x) => <LiveRow key={x.id} x={x} />)}</div>}
+      {values.length > 0 && <div className="board-card" data-note-box="">{values.map((x) => <LiveRow key={x.id} sid={sid} x={x} />)}</div>}
       {lists.length > 0 && (
         <div className="board-card" data-note-box="">
-          {lists.map((x) => (
+          {lists.map((x) => minisOf(sid)[`live:${x.id}`] === versionOf(x) ? (
+            <MiniCard key={x.id} sid={sid} id={`live:${x.id}`} card={x} icon={<CardIcon card={x} />} title={<IconText text={x.label} />} className="bl-mini" />
+          ) : (
             <div key={x.id} className="bl-list" data-item={`live:${x.id}`} data-pid={`board-live-${x.id}`}>
-              <div className="bl-list-head" {...P(`live:${x.id}:head`)}><Badge card={x} /><CardIcon card={x} /><IconText text={x.label} />{x.value && <span className="muted"> · <IconText text={x.value} /></span>}{x.session && <Critter id={x.session} />}</div>
+              <div className="bl-list-head" {...P(`live:${x.id}:head`)}><MiniButton sid={sid} id={`live:${x.id}`} version={versionOf(x)} /><Badge card={x} /><CardIcon card={x} /><IconText text={x.label} />{x.value && <span className="muted"> · <IconText text={x.value} /></span>}{x.session && <Critter id={x.session} />}</div>
               {x.note && <div className="bl-note" dangerouslySetInnerHTML={{ __html: renderInline(x.note) }} />}
               <ul className="bl-lines">{x.lines!.map((l, i) => <ListLine key={i} sid={sid} code={`live:${x.id}`} part={`live:${x.id}:${lineText(l)}`} text={lineText(l)} marker="•" detail={typeof l === 'string' ? undefined : l} />)}</ul>
               <Progress id={`live:${x.id}`} card={x} />
@@ -668,13 +716,15 @@ function Live({ sid }: { sid: string }) {
   </>
 }
 
-function LiveRow({ x }: { x: LiveEntry }) {
+function LiveRow({ sid, x }: { sid: string; x: LiveEntry }) {
   const web = !!x.url && /^https?:/.test(x.url)
   // A value with no link and no inline code is one block to copy.
   const plain = !x.url && !/`/.test(x.value)
+  const mini = `live:${x.id}`
+  if (minisOf(sid)[mini] === versionOf(x)) return <MiniCard sid={sid} id={mini} card={x} icon={<CardIcon card={x} />} title={<IconText text={x.label} />} className="bl-mini" />
   return (
     <div className="bl-row" data-item={`live:${x.id}`} data-pid={`board-live-${x.id}`} {...P(`live:${x.id}`)}>
-      <div className="bl-label"><Badge card={x} /><CardIcon card={x} /><IconText text={x.label} /></div>
+      <div className="bl-label"><MiniButton sid={sid} id={mini} version={versionOf(x)} /><Badge card={x} /><CardIcon card={x} /><IconText text={x.label} /></div>
       <div>
         {web ? <a className="bl-value" href={x.url} target="_blank" rel="noopener"><IconText text={x.value} /></a>
           : x.url ? <ChromeLink url={x.url} text={x.value} />
@@ -712,9 +762,10 @@ function Work({ sid }: { sid: string }) {
       {rows.map(([id, w]) => {
         const s = st.sessions.find((x) => x.id === id || localId(x.id) === id)
         const steps = stepsOf(w)
+        if (minisOf(sid)[`work:${id}`] === w.t) return <MiniCard key={id} sid={sid} id={`work:${id}`} card={w} title={<span dangerouslySetInnerHTML={{ __html: session(id) }} />} />
         return (
           <div key={id} className="board-card bw-row" data-pid={`board-work-${id}`} data-item={`work:${id}`} data-note-box="">
-            <div className="bw-who"><span dangerouslySetInnerHTML={{ __html: session(id) }} />{s && <span className={`bw-status st-${s.status}`}>{s.status === 'working' ? 'working' : s.status === 'asking' ? 'waits for you' : s.status === 'permission' ? 'needs permission' : 'idle'}</span>}<span className="grow" /><Badge card={w} /><span className="bi-time" data-tip={`Updated ${timeAgo(w.t)}`}>{ago(w.t)}</span></div>
+            <div className="bw-who"><span dangerouslySetInnerHTML={{ __html: session(id) }} />{s && <span className={`bw-status st-${s.status}`}>{s.status === 'working' ? 'working' : s.status === 'asking' ? 'waits for you' : s.status === 'permission' ? 'needs permission' : 'idle'}</span>}<span className="grow" /><Badge card={w} /><span className="bi-time" data-tip={`Updated ${timeAgo(w.t)}`}>{ago(w.t)}</span><MiniButton sid={sid} id={`work:${id}`} version={w.t} /></div>
             {(w.now || w.icon) && <div className="bw-now" {...P(`work:${id}:now:${w.now}`)}><CardIcon card={w} /><span dangerouslySetInnerHTML={{ __html: renderInline(w.now) }} /></div>}
             <Progress id={`work:${id}`} card={w} />
             <Details id={`work:${id}`} text={w.details} />
@@ -782,9 +833,11 @@ function Filed({ sid, filed, hidden }: { sid: string; filed: FiledItem[]; hidden
           <div className="bf-title"><IconText text={i.title} /></div>
           <div className="muted">You hid it. The agent files or removes it.</div>
         </div>
-      )), ...filed.map((f) => (
+      )), ...filed.map((f) => minisOf(sid)[`filed:${f.id}:${f.t}`] === versionOf(f) ? (
+        <MiniCard sid={sid} id={`filed:${f.id}:${f.t}`} card={f} icon={<CardIcon card={f} />} title={<IconText text={f.title} />} />
+      ) : (
         <div className="board-card bf-row" data-pid={`board-filed-${f.id}`} data-item={f.id} data-note-box="">
-          <div className="bf-meta"><span className="muted bi-time">{new Date(f.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>{f.tag && <TagPill tag={f.tag} />}<Badge card={f} /></div>
+          <div className="bf-meta"><span className="muted bi-time">{new Date(f.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>{f.tag && <TagPill tag={f.tag} />}<span className="grow" /><Badge card={f} /><MiniButton sid={sid} id={`filed:${f.id}:${f.t}`} version={versionOf(f)} /></div>
           <div className="bf-title" {...P(`filed:${f.id}:${f.t}`)}><CardIcon card={f} /><IconText text={f.title} /></div>
           {f.result && <div className="bf-result" dangerouslySetInnerHTML={{ __html: renderInline(f.result) }} />}
           <Details id={`filed:${f.id}:${f.t}`} text={[f.body, f.details].filter(Boolean).join('\n\n')} />

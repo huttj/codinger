@@ -118,6 +118,7 @@ type State = {
   settingsPage: string | null        // Settings is open, on this page
   panels: Record<string, Panel>      // by session: the panel beside it (SidePanel.tsx)
   fileOpen: Record<string, { path: string; line?: number; changes?: boolean; group?: string; seq?: number; alone?: boolean; at: number }>   // by session: the file or folder its Files tab shows, the group for review it was opened from, and whether the list hides for it (a document that an agent shows, or a link in the chat)
+  boardFiled: Record<string, boolean>   // the sessions whose board shows its filed items (Board.tsx)
   artifacts: Artifact[]              // of all the machines
   preview: Record<string, { target: PreviewTarget; at: number }>   // what each session's preview pane shows
   machines: Record<string, Machine>
@@ -205,6 +206,7 @@ export const state = {
   settingsPage: null,
   panels,
   fileOpen: {},
+  boardFiled: {},
   preview: saved('codinger.preview', {}),
   machines: {},
   web: false,
