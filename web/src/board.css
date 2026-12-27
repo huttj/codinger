@@ -158,7 +158,7 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bp-meta { flex: none; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bp-bar { height: 4px; margin-top: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--muted) 20%, transparent); }
 .bp-bar > span { display: block; height: 100%; background: var(--c, var(--accent)); transition: width .3s; }
-.bi-more { display: inline-flex; align-items: center; align-self: flex-start; gap: 5px; margin-top: 5px; padding: 0; border: none; background: none; font: inherit; font-size: calc(13px * var(--fs, 1)); color: var(--muted); cursor: pointer; }
+.bi-more { display: flex; width: fit-content; align-items: center; align-self: flex-start; gap: 5px; margin-top: 5px; padding: 0; border: none; background: none; font: inherit; font-size: calc(13px * var(--fs, 1)); color: var(--muted); cursor: pointer; }
 .bi-more:hover { color: var(--text); }
 .bi-more .chevron { transition: transform .15s; }
 .bi-more.on .chevron { transform: rotate(90deg); }
@@ -211,7 +211,12 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .c-red { --c: light-dark(#c93a30, #f0817a); }
 .c-gray { --c: var(--muted); }
 .bi-kindreact[class*=" c-"] .br-idle { color: var(--c); }
-.bi-head .bi-badge { flex: none; margin: .15em 0 0; padding: 0 4px; text-transform: none; }
+.bi-badge { flex: none; margin: 0; padding: 0 4px; text-transform: none; }
+.bi-head .bi-badge { margin-top: .15em; }
+.bf-meta .bi-badge { margin-left: auto; }
+/* In a line of text (a live entry), the badge is at the right edge, on the first line. */
+.bl-label .bi-badge, .bl-list-head .bi-badge { float: right; margin-left: 8px; }
+.card-icon { color: var(--c, var(--muted)); margin-right: 6px; }
 /* A session as its critter alone. */
 .board .bi-critter { display: inline-flex; flex: none; text-decoration: none; padding: 0; gap: 0; }
 .board .bi-critter .session-link-critter { margin: 0; }

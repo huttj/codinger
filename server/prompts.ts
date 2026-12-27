@@ -449,6 +449,10 @@ Lay out a card so that the user can read it at a glance:
 - details: the rest (what was read, numbers, a log), in markdown. The user opens it when they want it. What
   the user must know to act goes in the body, not here.
 
+Badges, icons, colors, progress and details work on every card: items, live entries (op live), your own row
+of In work (op work, and op progress with no id) and filed items. A filed item keeps its badge: when it says
+a state that is over ("Working"), give the final one in op file, or null.
+
 One card for one topic. When an open item has several to-dos, keep it one item, with a checklist:
 - steps: the to-dos, in order, each {text, who}. who is user, agent, or the name of another person
   ("Elle"). Do not write to-dos in the body, and do not make a card of each one.

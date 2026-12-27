@@ -28,15 +28,21 @@ export type BoardReply = { choices?: string[]; text?: string; images?: number; s
 export type CheckStep = { id: string; text: string; who?: string; done?: number }
 // How far the work of an item is: a short line, and a bar when it has numbers (at of of). t: when it was set.
 export type BoardProgress = { text?: string; at?: number; of?: number; t: number }
+// What every kind of card can show: an item, a live entry, a row of In work, a filed item.
+export type CardLook = {
+  icon?: string            // a Lucide icon's name; on an item, in place of the kind's icon
+  badge?: string           // its state in a word or two ("Done"), as a pill
+  color?: BoardColor       // the colour of its icon, badge and bar
+  details?: string         // markdown that shows when the user opens it
+  progress?: BoardProgress
+}
 export type BoardFile = { path: string; name?: string }
 
-export type BoardItem = {
+export type BoardItem = CardLook & {
   id: string
   kind: BoardKind
   title: string
   body?: string            // markdown
-  details?: string         // markdown that shows when the user opens it
-  progress?: BoardProgress
   options?: string[]
   input?: boolean          // a box of its own for a value or an image
   later?: string           // decide: not due yet, and when it becomes due
@@ -46,9 +52,6 @@ export type BoardItem = {
   important?: boolean      // it matters more than the rest, but is not urgent: a glowing yellow border
   auto?: 'permission' | 'critical'   // Codinger put it there (server/board.ts syncAuto), and takes it off
   tag?: string
-  icon?: string            // a Lucide icon's name, in place of the kind's icon
-  badge?: string           // its state in a word or two ("Done"), as a pill beside the title
-  color?: BoardColor       // the colour of its icon and badge
   steps?: CheckStep[]
   files?: BoardFile[]      // documents and other files the item is about
   section?: string         // the agent's own section it goes in (Board.sections); else its kind and later say where
@@ -69,16 +72,16 @@ export type BoardItem = {
 // images, or an /api/images/ address).
 export type LiveLine = string | { text: string; note?: string; url?: string; image?: string }
 export const lineText = (l: LiveLine) => typeof l === 'string' ? l : l.text
-export type LiveEntry = { id: string; label: string; value: string; url?: string; note?: string; lines?: LiveLine[]; session?: string; section?: string }
+export type LiveEntry = CardLook & { id: string; label: string; value: string; url?: string; note?: string; lines?: LiveLine[]; session?: string; section?: string }
 // A step of a session's queue; done: when the session crossed it off.
 export type WorkStep = { text: string; done?: number }
-export type WorkRow = { now: string; next: WorkStep[]; t: number }
+export type WorkRow = CardLook & { now: string; next: WorkStep[]; t: number }
 // Rows written before steps had a state were lists of text.
 export const stepsOf = (r: { next?: unknown }): WorkStep[] => Array.isArray(r.next) ? r.next.map((x) => typeof x === 'string' ? { text: x } : x as WorkStep) : []
 // source: where the user's reply is: "<seq>" of a message of this session (set by Codinger), or
 // what the agent gave ("session:<id>", a key such as "206.0:r1").
 // section: where it was on the board when it was filed (none: filed before the board kept it).
-export type FiledItem = { id: string; kind?: BoardKind; title: string; result: string; quote?: string; source?: string; t: number; tag?: string; section?: string }
+export type FiledItem = Omit<CardLook, 'progress'> & { id: string; kind?: BoardKind; title: string; result: string; quote?: string; source?: string; t: number; tag?: string; section?: string; body?: string; files?: BoardFile[] }
 
 // A section of the board, in the agent's order. Codinger's own four keep their ids, and the agent can
 // give them another name; any other id is a section of the agent's, which items and live entries
@@ -126,19 +129,20 @@ export const blocking = (i: BoardItem) => !i.hidden && !i.later && (!!i.urgent |
 // ---- operations ---------------------------------------------------------------------
 
 type ProgressIn = string | { text?: string; at?: number; of?: number }
+type LookIn = { icon?: string | null; badge?: string | null; color?: BoardColor | null; details?: string | null; progress?: ProgressIn | null }
 type StepIn = string | { text: string; who?: string; done?: boolean }
 export type BoardOp =
   | { op: 'add'; id: string; kind: BoardKind; title: string; body?: string; details?: string; progress?: ProgressIn; options?: string[]; input?: boolean; later?: string; who?: 'user' | 'agent'; blocks?: string; urgent?: boolean; important?: boolean; tag?: string; icon?: string; badge?: string; color?: BoardColor; section?: string; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
   | { op: 'update'; id: string; kind?: BoardKind; title?: string; body?: string; details?: string | null; progress?: ProgressIn | null; options?: string[]; input?: boolean; later?: string | null; who?: 'user' | 'agent'; blocks?: string | null; urgent?: boolean; important?: boolean; tag?: string | null; icon?: string | null; badge?: string | null; color?: BoardColor | null; section?: string | null; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
   | { op: 'check'; id: string; step: number | string; done?: boolean }
-  | { op: 'progress'; id: string; text?: string; at?: number; of?: number }
+  | { op: 'progress'; id?: string; text?: string; at?: number; of?: number }
   | { op: 'due'; id: string }
   | { op: 'reply'; id: string; text: string }
-  | { op: 'file'; id: string; result: string; quote?: string; source?: string }
+  | { op: 'file'; id: string; result: string; quote?: string; source?: string; files?: (string | BoardFile)[] } & LookIn
   | { op: 'remove'; id: string }
-  | { op: 'live'; id: string; label: string; value: string; url?: string; note?: string; lines?: LiveLine[]; session?: string; section?: string }
+  | { op: 'live'; id: string; label: string; value: string; url?: string; note?: string; lines?: LiveLine[]; session?: string; section?: string } & LookIn
   | { op: 'unlive'; id: string }
-  | { op: 'work'; now?: string; next?: string[] }
+  | { op: 'work'; now?: string; next?: string[] } & LookIn
   | { op: 'step'; text: string }
   | { op: 'done'; step: number | string }
   | { op: 'clear_done' }
@@ -163,11 +167,13 @@ function progressIn(v: any, now: number): BoardProgress | undefined {
   return text || at != null ? { ...(text ? { text } : {}), ...(at != null ? { at, of } : {}), t: now } : undefined
 }
 
-// The icon, badge and colour of a card: null or an empty text takes one off; what is not given stays.
-function setLook(it: BoardItem, o: any) {
+// The look of a card (CardLook): null or an empty text takes one off; what is not given stays.
+function setLook(it: CardLook, o: any, now: number) {
   if (typeof o.icon === 'string' || o.icon === null) { const v = str(o.icon, 60).trim(); if (v) it.icon = v; else delete it.icon }
   if (typeof o.badge === 'string' || o.badge === null) { const v = short(o.badge, 24).trim(); if (v) it.badge = v; else delete it.badge }
   if (BOARD_COLORS.includes(o.color)) it.color = o.color; else if (o.color === null || o.color === '') delete it.color
+  if (typeof o.details === 'string' || o.details === null) { if (o.details) it.details = str(o.details, 12000); else delete it.details }
+  if (o.progress !== undefined) { const pr = progressIn(o.progress, now); if (pr) it.progress = pr; else delete it.progress }
 }
 
 // A checklist as the agent gives it, whole. A step with the same text as before keeps its id and its
@@ -212,8 +218,6 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         const was = find(id)
         const it: BoardItem = { id, kind, title, since: was?.since ?? now, changed: now, ...(was?.thread ? { thread: was.thread } : {}) }
         if (o.body) it.body = str(o.body, 4000)
-        if (o.details) it.details = str(o.details, 12000)
-        const pr = progressIn(o.progress, now); if (pr) it.progress = pr
         const opts = list(o.options, 12); if (opts.length) it.options = opts
         if (o.input) it.input = true
         if (o.later) it.later = str(o.later, 300)
@@ -222,7 +226,7 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         if (o.urgent) it.urgent = true
         if (o.important) it.important = true
         if (o.tag) it.tag = short(o.tag, 30).toLowerCase()
-        setLook(it, o)
+        setLook(it, o, now)
         if (o.section) it.section = str(o.section, 60)
         const steps = stepsIn(o.steps, was?.steps, now); if (steps.length) it.steps = steps
         const files = filesIn(o.files); if (files.length) it.files = files
@@ -237,8 +241,6 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         if (o.kind && BOARD_KINDS.includes(o.kind)) it.kind = o.kind
         if (typeof o.title === 'string' && o.title.trim()) it.title = str(o.title, 300).trim()
         if (typeof o.body === 'string') { if (o.body) it.body = str(o.body, 4000); else delete it.body }
-        if (o.details === null || o.details === '') delete it.details; else if (typeof o.details === 'string') it.details = str(o.details, 12000)
-        if (o.progress !== undefined) { const pr = progressIn(o.progress, now); if (pr) it.progress = pr; else delete it.progress }
         if (Array.isArray(o.options)) { const opts = list(o.options, 12); if (opts.length) it.options = opts; else delete it.options }
         if (typeof o.input === 'boolean') { if (o.input) it.input = true; else delete it.input }
         if (o.later === null || o.later === '') delete it.later; else if (typeof o.later === 'string') it.later = str(o.later, 300)
@@ -247,7 +249,7 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         if (typeof o.urgent === 'boolean') { if (o.urgent) it.urgent = true; else delete it.urgent }
         if (typeof o.important === 'boolean') { if (o.important) it.important = true; else delete it.important }
         if (o.tag === null || o.tag === '') delete it.tag; else if (typeof o.tag === 'string') it.tag = short(o.tag, 30).toLowerCase()
-        setLook(it, o)
+        setLook(it, o, now)
         if (o.section === null || o.section === '') delete it.section; else if (typeof o.section === 'string') it.section = str(o.section, 60)
         if (Array.isArray(o.steps)) { const steps = stepsIn(o.steps, it.steps, now); if (steps.length) it.steps = steps; else delete it.steps }
         if (Array.isArray(o.files)) { const files = filesIn(o.files); if (files.length) it.files = files; else delete it.files }
@@ -259,10 +261,10 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         it.changed = now
         break
       }
-      // How far it is. The item does not become new for it, and an acknowledgment or a hide stays.
+      // How far it is: an item or a live entry; with no id, the caller's own row of In work. The item does not become new for it, and an acknowledgment or a hide stays.
       case 'progress': {
-        const it = find(str(o.id, 60))
-        if (!it) { notes.push(`progress: no item "${o.id}"`); break }
+        const it: CardLook | undefined = o.id ? find(str(o.id, 60)) ?? b.live.find((x) => x.id === o.id) : b.work[sid] ??= { now: '', next: [], t: now }
+        if (!it) { notes.push(`progress: no item or live entry "${o.id}"`); break }
         const pr = progressIn(o, now); if (pr) it.progress = pr; else delete it.progress
         break
       }
@@ -295,13 +297,24 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
       case 'file': {
         const id = str(o.id, 60)
         const it = find(id)
-        if (!it) { notes.push(`file: no item "${id}"`); break }
+        if (!it) {
+          // Filed already: changes what is given on the newest one with that id.
+          const f = b.filed.find((x) => x.id === id)
+          if (!f) { notes.push(`file: no item "${id}"`); break }
+          if (o.result) f.result = str(o.result, 1000)
+          if (Array.isArray(o.files)) { const files = filesIn(o.files); if (files.length) f.files = files; else delete f.files }
+          setLook(f, { ...o, progress: undefined }, now)
+          break
+        }
         const r = it.reply
         const lastUser = it.thread?.findLast((m) => m.from === 'user')
         const quote = str(o.quote, 600) || (r ? [r.choices?.join('; '), r.text].filter(Boolean).join(' · ') : '') || (it.ack ? 'Acknowledged' : it.hidden ? 'Hidden' : lastUser?.text ?? '')
         const seq = r?.seq ?? lastUser?.seq
         const source = str(o.source, 120) || (seq != null ? String(seq) : '')
-        b.filed.unshift({ id, kind: it.kind, title: it.title, result: str(o.result, 1000), ...(quote ? { quote: quote.slice(0, 600) } : {}), ...(source ? { source } : {}), ...(it.tag ? { tag: it.tag } : {}), section: sectionOfItem(b, it), t: now })
+        const look: CardLook = { ...(it.icon ? { icon: it.icon } : {}), ...(it.badge ? { badge: it.badge } : {}), ...(it.color ? { color: it.color } : {}), ...(it.details ? { details: it.details } : {}) }
+        setLook(look, { ...o, progress: undefined }, now)
+        const files = Array.isArray(o.files) ? filesIn(o.files) : it.files ?? []
+        b.filed.unshift({ ...look, ...(it.body ? { body: it.body } : {}), ...(files.length ? { files } : {}), id, kind: it.kind, title: it.title, result: str(o.result, 1000), ...(quote ? { quote: quote.slice(0, 600) } : {}), ...(source ? { source } : {}), ...(it.tag ? { tag: it.tag } : {}), section: sectionOfItem(b, it), t: now })
         b.filed = b.filed.slice(0, MAX_FILED)
         b.items = b.items.filter((x) => x !== it)
         break
@@ -329,6 +342,7 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         if (lines.length) e.lines = lines
         if (o.session) e.session = str(o.session, 80)
         if (o.section) e.section = str(o.section, 60)
+        setLook(e, o, now)
         const at = b.live.findIndex((x) => x.id === id)
         if (at >= 0) b.live[at] = e; else b.live.push(e)
         break
@@ -338,7 +352,8 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
       // off (its number among the open steps, from 1, or the start of its text); clear_done drops them.
       case 'work': {
         const was = b.work[sid]
-        b.work[sid] = { now: typeof o.now === 'string' ? str(o.now, 600) : was?.now ?? '', next: Array.isArray(o.next) ? list(o.next, 30, 400).map((text) => ({ text })) : was ? stepsOf(was) : [], t: now }
+        b.work[sid] = { ...was, now: typeof o.now === 'string' ? str(o.now, 600) : was?.now ?? '', next: Array.isArray(o.next) ? list(o.next, 30, 400).map((text) => ({ text })) : was ? stepsOf(was) : [], t: now }
+        setLook(b.work[sid], o, now)
         break
       }
       case 'step': {
