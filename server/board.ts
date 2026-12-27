@@ -9,7 +9,7 @@ import { DATA, saveImage } from './store.ts'
 import { readSafe, writeSafeQuiet } from './safefile.ts'
 import type { Tool } from './mcp.ts'
 import type { Part, SessionMeta } from '../shared/types.ts'
-import { BOARD_KINDS, BOARD_PATH, applyOps, blocking, boardUsed, emptyBoard, openFor, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, unhandled, type Board, type BoardItem, type BoardOp } from '../shared/board.ts'
+import { BOARD_COLORS, BOARD_KINDS, BOARD_PATH, applyOps, blocking, boardUsed, emptyBoard, openFor, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, unhandled, type Board, type BoardItem, type BoardOp } from '../shared/board.ts'
 
 const DIR = path.join(DATA, 'boards')
 fs.mkdirSync(DIR, { recursive: true })
@@ -68,7 +68,7 @@ export function boardTool(sid: string): Tool {
   return {
     name: 'board',
     description: 'Change your session\'s board (the Board tab beside the chat) with a list of small operations, applied in order; with no operations, read it. The answer gives the board in short form, with what the user did on each item. Operations: '
-      + 'add {id, kind: decide|do|info|todo, title, body?, options?, input?, later?, who?, blocks?, urgent?, important?, tag?, section?, steps?, files?, sessions?} (adds, or replaces the item with that id; steps: its checklist, each {text, who?, done?}, who: user, agent or a name; files: each {path, name?}, opened with a click); '
+      + 'add {id, kind: decide|do|info|todo, title, body?, options?, input?, later?, who?, blocks?, urgent?, important?, tag?, icon?, badge?, color?, section?, steps?, files?, sessions?} (adds, or replaces the item with that id; icon: a Lucide icon name, in place of the kind\'s icon; badge: its state in a word or two, a pill beside the title; color: of the icon and the badge; steps: its checklist, each {text, who?, done?}, who: user, agent or a name; files: each {path, name?}, opened with a click); '
       + 'update {id, ...fields} (changes some fields; null clears later, blocks, tag, section); due {id} (a future decision or a to-do becomes due now); check {id, step, done?} (ticks a step of the checklist: its number, from 1, or the start of its text; done: false takes the tick off); '
       + 'reply {id, text} (your answer under the item, to a comment of the user); file {id, result, quote?, source?} (moves it to Filed; Codinger adds the user\'s reply and its message when it came on the board); '
       + 'remove {id}; live {id, label, value, url?, note?, lines?, session?, section?} (each line a string, or {text, note?, url?, image?}: details shown when the user points at it; image: an absolute path to a screenshot) / unlive {id} (You can test now; url can be a chrome:// page; lines: short lines the user reacts to one by one); '
@@ -85,7 +85,7 @@ export function boardTool(sid: string): Tool {
               op: { type: 'string', enum: ['add', 'update', 'due', 'check', 'reply', 'file', 'remove', 'live', 'unlive', 'work', 'step', 'done', 'clear_done', 'unwork', 'title', 'sections'] },
               id: { type: 'string' }, kind: { type: 'string', enum: BOARD_KINDS }, title: { type: 'string' }, body: { type: 'string' },
               options: { type: 'array', items: { type: 'string' } }, input: { type: 'boolean' }, later: { type: ['string', 'null'] },
-              who: { type: 'string', enum: ['user', 'agent'] }, blocks: { type: ['string', 'null'] }, urgent: { type: 'boolean' }, important: { type: 'boolean' }, tag: { type: ['string', 'null'] }, section: { type: ['string', 'null'] },
+              who: { type: 'string', enum: ['user', 'agent'] }, blocks: { type: ['string', 'null'] }, urgent: { type: 'boolean' }, important: { type: 'boolean' }, tag: { type: ['string', 'null'] }, icon: { type: ['string', 'null'] }, badge: { type: ['string', 'null'] }, color: { type: ['string', 'null'], enum: [...BOARD_COLORS, null] }, section: { type: ['string', 'null'] },
               steps: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, who: { type: 'string' }, done: { type: 'boolean' } }, required: ['text'] } },
               files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, name: { type: 'string' } }, required: ['path'] } }, done: { type: 'boolean' },
               list: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, icon: { type: 'string' } }, required: ['id'] } },

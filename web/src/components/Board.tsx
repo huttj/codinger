@@ -33,11 +33,31 @@ const session = (id: string) => renderInline(`[](session:${id})`)
 const seenKey = (sid: string) => `codinger.boardSeen.${sid}`
 const seenAt = (sid: string) => Number(localStorage.getItem(seenKey(sid)) ?? 0)
 
-// The order of the sections (this browser): a drag of a band onto another swaps them. One order for
-// every board with the usual sections; a board with the agent's own sections has its own, which holds
-// until the agent adds or removes a section.
+// The order of the sections (this browser), for a layout that you did not arrange. One order for every
+// board with the usual sections; a board with the agent's own sections has its own, which holds until
+// the agent adds or removes a section.
 const ORDER_KEY = 'codinger.board.order'
 const savedOrder = (key: string, ids: string[]): string[] => { try { const o = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(o) && o.length === ids.length && ids.every((k) => o.includes(k)) ? o : ids } catch { return ids } }
+
+// The sections of each column, after you dragged one (this browser), for each number of columns. A
+// column can hold any number of sections. A section that is not in it yet goes at the end of the
+// column with the fewest.
+type Columns = string[][]
+function savedColumns(key: string, n: number, ids: string[]): Columns | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(`${key}.cols${n}`) ?? 'null') as Columns | null
+    if (!Array.isArray(saved) || saved.length !== n) return null
+    return fillColumns(saved.map((c) => c.filter((k) => ids.includes(k))), ids)
+  } catch { return null }
+}
+function fillColumns(cols: Columns, ids: string[]): Columns {
+  const next = cols.map((c) => [...c])
+  for (const k of ids) if (!next.some((c) => c.includes(k))) next.reduce((a, c) => c.length < a.length ? c : a).push(k)
+  return next
+}
+
+// Where a dragged section goes: in a column, before a section, or at the end (null).
+type Drop = { col: number; before: string | null }
 
 const OWN_ICONS: Record<string, string> = { needs: 'decide', later: 'later', live: 'live', work: 'work' }
 
@@ -81,14 +101,15 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const order = savedOrder(orderKey, list.map((s) => s.id))
   // The agent's own sections fold on this board only.
   const foldKey = (k: string) => k in OWN_ICONS ? k : `${sid}:${k}`
-  const [drag, setDrag] = useState<{ from: string; over: string | null } | null>(null)
+  const [drag, setDrag] = useState<{ from: string; to: Drop | null } | null>(null)
   // The archive: the filed items, newest first, in place of the sections.
   const [archive, setArchive] = useState(false)
-  // A press on a band: a click folds its section; a drag (5px or more) onto another band swaps the two.
+  // A press on a band: a click folds its section; a drag (5px or more) moves it to
+  // another place, in any column.
   const grab = (k: string, click: () => void) => (e: React.PointerEvent) => {
     if (e.button !== 0) return
     const x0 = e.clientX, y0 = e.clientY
-    let moving = false, over: string | null = null
+    let moving = false, to: Drop | null = null
     // A small picture of the whole section follows the pointer, as a row does in the sidebar.
     let ghost: HTMLElement | null = null, grabAt = { x: 0, y: 0 }
     const sectionEl = (e.currentTarget as HTMLElement).closest<HTMLElement>('[data-section]')
@@ -114,13 +135,18 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
       }
       moving = true
       if (ghost) ghost.style.transform = `translate(${m.clientX - grabAt.x}px, ${m.clientY - grabAt.y}px)`
-      // Where it goes: in the column under the pointer, the section whose space it is in. A section's
-      // space reaches down to the next section of its column, and the last one's to the bottom.
-      const col = [...document.querySelectorAll<HTMLElement>('.board-body .board-col')].find((c) => { const r = c.getBoundingClientRect(); return m.clientX >= r.left && m.clientX <= r.right })
-      const secs = col ? [...col.querySelectorAll<HTMLElement>(':scope > [data-section]')] : []
-      const at = secs.filter((x) => x.getBoundingClientRect().top <= m.clientY).at(-1) ?? secs[0]
-      over = at && at.dataset.section !== k ? at.dataset.section! : null
-      setDrag({ from: k, over })
+      // Where it goes: in the column under the pointer, before the first section whose middle is
+      // below the pointer, else at the end. No line shows where the section is already.
+      const cols = [...(sectionEl?.closest('.board-body')?.querySelectorAll<HTMLElement>(':scope > .board-col') ?? [])]
+      const col = cols.findIndex((c) => { const r = c.getBoundingClientRect(); return m.clientX >= r.left && m.clientX <= r.right })
+      to = null
+      if (col >= 0) {
+        const secs = [...cols[col].querySelectorAll<HTMLElement>(':scope > [data-section]')]
+        const next = secs.findIndex((x) => { const r = x.getBoundingClientRect(); return m.clientY < r.top + r.height / 2 })
+        const at = next < 0 ? secs.length : next, own = secs.findIndex((x) => x.dataset.section === k)
+        if (own < 0 || (at !== own && at !== own + 1)) to = { col, before: secs[at]?.dataset.section ?? null }
+      }
+      setDrag({ from: k, to })
     }
     const up = () => {
       document.removeEventListener('pointermove', move)
@@ -129,15 +155,18 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
       document.body.classList.remove('board-dragging')
       setDrag(null)
       if (!moving) return click()
-      if (!over) return
-      const next = [...order], a = next.indexOf(k), b = next.indexOf(over)
-      ;[next[a], next[b]] = [next[b], next[a]]
-      localStorage.setItem(orderKey, JSON.stringify(next))
+      if (!to) return
+      const { col, before } = to
+      const next = fillColumns(columnsRef.current, order).map((c) => c.filter((x) => x !== k))
+      next[col].splice(before === null ? next[col].length : next[col].indexOf(before), 0, k)
+      localStorage.setItem(`${orderKey}.cols${next.length}`, JSON.stringify(next))
       changed()
     }
     document.addEventListener('pointermove', move)
     document.addEventListener('pointerup', up)
   }
+  // The columns as drawn, for a drop.
+  const columnsRef = useRef<Columns>([])
   const fold = (k: string) => {
     const next = new Set(folded)
     if (next.has(k)) next.delete(k); else next.add(k)
@@ -200,9 +229,10 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const sections: Record<string, React.ReactNode> = Object.fromEntries(list.map((s) => [s.id, section(s)]))
   // With sections of the agent's own, one that does not show leaves no gap in the columns.
   const placed = b.sections ? order.filter((k) => sections[k]) : order
-  // The columns take the sections in your order, left to right, then top to bottom: 1 2 3 4, or
-  // 1 2 / 3 4, or all in one.
-  const groups = (n: number): string[][] => Array.from({ length: n }, (_, c) => placed.filter((_, i) => i % n === c))
+  // The columns as you arranged them; else they take the sections in order, left to right, then top
+  // to bottom: 1 2 3 4, or 1 2 / 3 4, or all in one.
+  const columns = savedColumns(orderKey, ncols, order) ?? Array.from({ length: ncols }, (_, c) => placed.filter((_, i) => i % ncols === c))
+  columnsRef.current = columns
   return (
     <div className="board" data-pid="board">
       <div className="board-top">
@@ -217,10 +247,10 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
         {send}
       </div>
       <div ref={box} className="board-box">
-        {/* The sections in columns: 1 2 3 4, 1 2 / 3 4, or one. A section that folds lets the one
+        {/* The sections in columns (1, 2 or 4). A section that folds lets the one
             under it move up. The archive takes their place. */}
         <div ref={root} className={`board-body${wide ? ' wide' : ''} cols-${archive ? 1 : ncols}`} onClick={copyOnClick}>
-          {archive ? <Filed sid={sid} filed={b.filed} hidden={hidden} /> : groups(ncols).map((g, i) => <div key={i} className="board-col">{g.map((k) => sections[k])}</div>)}
+          {archive ? <Filed sid={sid} filed={b.filed} hidden={hidden} /> : columns.map((g, i) => <div key={i} className={`board-col${drag?.to?.col === i && drag.to.before === null ? ' drop-end' : ''}`}>{g.map((k) => sections[k])}</div>)}
         </div>
         <FileNotes sid={sid} path={BOARD_PATH} rel="Board" root={root} box={box} column={root} unit="[data-line]" gutter={false} deps={`${b.updated}:${[...folded].join()}:${wide}:${archive}`} reactions={false} />
       </div>
@@ -230,10 +260,10 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
 
 // A section: a band from edge to edge with its name; a click folds what is under it.
 // foldKey: what the page keeps its fold under.
-function Section({ k, foldKey, icon, text, n, folded, fold, grab, drag, children }: { k: string; foldKey: string; icon: React.ReactNode; text: string; n?: number; folded: Set<string>; fold(k: string): void; grab(k: string, click: () => void): (e: React.PointerEvent) => void; drag: { from: string; over: string | null } | null; children: React.ReactNode }) {
+function Section({ k, foldKey, icon, text, n, folded, fold, grab, drag, children }: { k: string; foldKey: string; icon: React.ReactNode; text: string; n?: number; folded: Set<string>; fold(k: string): void; grab(k: string, click: () => void): (e: React.PointerEvent) => void; drag: { from: string; to: Drop | null } | null; children: React.ReactNode }) {
   const closed = folded.has(foldKey)
   return (
-    <section className={`board-section${closed ? ' closed' : ''}${drag?.from === k ? ' dragging' : ''}${drag?.over === k ? ' drop' : ''}`} data-pid={`board-${k}`} data-section={k}>
+    <section className={`board-section${closed ? ' closed' : ''}${drag?.from === k ? ' dragging' : ''}${drag?.to?.before === k ? ' drop' : ''}`} data-pid={`board-${k}`} data-section={k}>
       <button className="board-band" aria-expanded={!closed} onPointerDown={grab(k, () => fold(foldKey))} onClick={(e) => { if (e.detail === 0) fold(foldKey) }}>
         <ChevronIcon size={11} className="chevron" />{icon} {text}{n ? <span className="board-n">{n}</span> : null}
       </button>
@@ -305,7 +335,8 @@ function ItemCard({ sid, item, fresh }: { sid: string; item: BoardItem; fresh?: 
     <div className={`board-item${blocking(item) ? ' urgent' : item.important ? ' important' : ''}${value && hasContent(value) ? ' drafted' : ''}`} data-pid={pid} data-item={item.id} data-note-box="">
       <div className="bi-head">
         {fresh && <span className="bi-new" aria-label="New" />}
-        <div className="bi-title" {...P(`${item.id}:title`)}><ReactButton sid={sid} place={titlePlace} mode="icon" className={`bi-kindreact k-${item.kind}`} idle={<Lucide name={item.kind} size={13} />} /><span dangerouslySetInnerHTML={{ __html: renderInline(item.title) }} /></div>
+        <div className="bi-title" {...P(`${item.id}:title`)}><ReactButton sid={sid} place={titlePlace} mode="icon" className={`bi-kindreact k-${item.kind}${item.color ? ` c-${item.color}` : ''}`} idle={item.icon ? <WsIcon name={item.icon} size={13} /> : <Lucide name={item.kind} size={13} />} /><span dangerouslySetInnerHTML={{ __html: renderInline(item.title) }} /></div>
+        {item.badge && <span className={`bi-tag bi-badge${item.color ? ` c-${item.color}` : ''}`}>{item.badge}</span>}
         {item.sessions?.map((s) => <Critter key={s} id={s} />)}
         <button className="icon-btn bi-hide" aria-label="Hide" data-pid={`board-hide-${item.id}`} onClick={() => set('hide')}><XIcon size={13} /></button>
       </div>

@@ -433,7 +433,7 @@ them with op sections: give all the sections in the order you want.
   call"}, {id: "replies", name: "Replies to send", icon: "reply"}, {id: "live", name: "Ready to
   read"}, {id: "later", name: "Waiting on others"}]}\`.
 - Do not change the sections often: the user learns where things are. When you change them, say so
-  in one line in the chat. The user can also drag sections into another order; that order wins.
+  in one line in the chat. The user can also drag sections to another place or column; that layout wins.
 
 One card for one topic. When an open item has several to-dos, keep it one item, with a checklist:
 - steps: the to-dos, in order, each {text, who}. who is user, agent, or the name of another person
@@ -456,6 +456,11 @@ Rules:
 - Write each title as one short sentence that makes sense alone. Keep the body to a few short
   lines. Give each item a tag (code, deployment, product, legal, housekeeping, testing) and, when sessions
   work on it, their ids in sessions.
+- To show the state of a card, give it a badge of one or two words, a color (green, blue, purple,
+  amber, red or gray) and an icon (a Lucide icon name): {badge: "Done", color: "green", icon:
+  "circle-check"}, or "Working", blue, "loader". Do not repeat the state in the title. Use one color for one
+  meaning on the whole board, and red only for a failure. When the state changes, change them with op
+  update; null takes one off. A card without a state needs none of them.
 - When the facts of an item change, change the item (op update). Do not add a second item.
 - Replies arrive in the user's next message in a "Board replies" block, with the id of each
   item: a choice, a value, images, "acknowledged", "done", "you decide", "hidden", or the steps they ticked. Comments and

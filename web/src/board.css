@@ -36,9 +36,12 @@
 .board-band:hover { background: light-dark(color-mix(in srgb, var(--muted) 15%, transparent), rgba(0, 0, 0, .38)); }
 .board-band { touch-action: none; user-select: none; }
 body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
-/* A section you drag, the small picture of it that follows the pointer, and the whole section it would swap with. */
+/* A section you drag, the small picture of it that follows the pointer, and a line where it goes. */
 .board-section.dragging { opacity: .45; }
-.board-section.drop { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.board-section.drop, .board-col.drop-end { position: relative; }
+.board-section.drop::before, .board-col.drop-end::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
+.board-section.drop::before { top: -6px; }
+.board-col.drop-end::after { top: calc(100% + 4px); }
 .board-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; overflow: hidden; border-radius: 4px; background: var(--panel); box-shadow: 0 6px 20px rgba(0, 0, 0, .3); opacity: .95; }
 .board-ghost > * { transform: scale(.35); transform-origin: 0 0; margin: 0; }
 .board-band .chevron { transition: transform .15s; transform: rotate(90deg); color: var(--muted); }
@@ -188,6 +191,15 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bi-tag.t-legal { --c: light-dark(#b4530a, #f0a35c); }
 .bi-tag.t-housekeeping { --c: light-dark(#6a6b65, #a2a39c); }
 .bi-tag.t-testing { --c: light-dark(#c2337a, #ee86b6); }
+/* The colour the agent gave a card: its icon and its badge. */
+.c-green { --c: light-dark(#1f8a3b, #3fb950); }
+.c-blue { --c: light-dark(#3b6fd4, #86a8f0); }
+.c-purple { --c: light-dark(#8a4fd0, #b997ee); }
+.c-amber { --c: light-dark(#a86a00, #e0b040); }
+.c-red { --c: light-dark(#c93a30, #f0817a); }
+.c-gray { --c: var(--muted); }
+.bi-kindreact[class*=" c-"] .br-idle { color: var(--c); }
+.bi-head .bi-badge { flex: none; margin: .15em 0 0; padding: 0 4px; text-transform: none; }
 /* A session as its critter alone. */
 .board .bi-critter { display: inline-flex; flex: none; text-decoration: none; padding: 0; gap: 0; }
 .board .bi-critter .session-link-critter { margin: 0; }

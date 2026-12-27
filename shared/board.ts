@@ -10,6 +10,10 @@ import type { ImageRef } from './types.ts'
 // their code is the item's id, their quote the passage.
 export const BOARD_PATH = 'codinger:board'
 
+// The colours of a card's icon and badge, by name.
+export const BOARD_COLORS = ['green', 'blue', 'purple', 'amber', 'red', 'gray'] as const
+export type BoardColor = typeof BOARD_COLORS[number]
+
 export type BoardKind = 'decide' | 'do' | 'info' | 'todo'
 export const BOARD_KINDS: BoardKind[] = ['decide', 'do', 'info', 'todo']
 // Tags with an icon of their own; the agent can give another short word.
@@ -37,6 +41,9 @@ export type BoardItem = {
   important?: boolean      // it matters more than the rest, but is not urgent: a glowing yellow border
   auto?: 'permission' | 'critical'   // Codinger put it there (server/board.ts syncAuto), and takes it off
   tag?: string
+  icon?: string            // a Lucide icon's name, in place of the kind's icon
+  badge?: string           // its state in a word or two ("Done"), as a pill beside the title
+  color?: BoardColor       // the colour of its icon and badge
   steps?: CheckStep[]
   files?: BoardFile[]      // documents and other files the item is about
   section?: string         // the agent's own section it goes in (Board.sections); else its kind and later say where
@@ -113,8 +120,8 @@ export const blocking = (i: BoardItem) => !i.hidden && !i.later && (!!i.urgent |
 
 type StepIn = string | { text: string; who?: string; done?: boolean }
 export type BoardOp =
-  | { op: 'add'; id: string; kind: BoardKind; title: string; body?: string; options?: string[]; input?: boolean; later?: string; who?: 'user' | 'agent'; blocks?: string; urgent?: boolean; important?: boolean; tag?: string; section?: string; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
-  | { op: 'update'; id: string; kind?: BoardKind; title?: string; body?: string; options?: string[]; input?: boolean; later?: string | null; who?: 'user' | 'agent'; blocks?: string | null; urgent?: boolean; important?: boolean; tag?: string | null; section?: string | null; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
+  | { op: 'add'; id: string; kind: BoardKind; title: string; body?: string; options?: string[]; input?: boolean; later?: string; who?: 'user' | 'agent'; blocks?: string; urgent?: boolean; important?: boolean; tag?: string; icon?: string; badge?: string; color?: BoardColor; section?: string; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
+  | { op: 'update'; id: string; kind?: BoardKind; title?: string; body?: string; options?: string[]; input?: boolean; later?: string | null; who?: 'user' | 'agent'; blocks?: string | null; urgent?: boolean; important?: boolean; tag?: string | null; icon?: string | null; badge?: string | null; color?: BoardColor | null; section?: string | null; steps?: StepIn[]; files?: (string | BoardFile)[]; sessions?: string[] }
   | { op: 'check'; id: string; step: number | string; done?: boolean }
   | { op: 'due'; id: string }
   | { op: 'reply'; id: string; text: string }
@@ -136,6 +143,13 @@ const answer = (it: BoardItem, now: number) => { if (it.thread?.at(-1)?.from ===
 const str = (v: unknown, max: number): string => typeof v === 'string' ? v.slice(0, max) : ''
 const list = (v: unknown, max: number, len = 300): string[] => Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).slice(0, max).map((x: string) => x.slice(0, len)) : []
 const idOf = (v: unknown) => { const s = str(v, 60).trim(); if (!/^[\w.-]+$/.test(s)) throw new Error(`Give each item an id of letters, digits, "-", "_" or "." (got "${s}")`); return s }
+
+// The icon, badge and colour of a card: null or an empty text takes one off; what is not given stays.
+function setLook(it: BoardItem, o: any) {
+  if (typeof o.icon === 'string' || o.icon === null) { const v = str(o.icon, 60).trim(); if (v) it.icon = v; else delete it.icon }
+  if (typeof o.badge === 'string' || o.badge === null) { const v = str(o.badge, 24).trim(); if (v) it.badge = v; else delete it.badge }
+  if (BOARD_COLORS.includes(o.color)) it.color = o.color; else if (o.color === null || o.color === '') delete it.color
+}
 
 // A checklist as the agent gives it, whole. A step with the same text as before keeps its id and its
 // tick, so a new list does not undo what the user ticked.
@@ -187,6 +201,7 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         if (o.urgent) it.urgent = true
         if (o.important) it.important = true
         if (o.tag) it.tag = str(o.tag, 30).toLowerCase()
+        setLook(it, o)
         if (o.section) it.section = str(o.section, 60)
         const steps = stepsIn(o.steps, was?.steps, now); if (steps.length) it.steps = steps
         const files = filesIn(o.files); if (files.length) it.files = files
@@ -209,6 +224,7 @@ export function applyOps(b: Board, ops: BoardOp[], sid: string, now = Date.now()
         if (typeof o.urgent === 'boolean') { if (o.urgent) it.urgent = true; else delete it.urgent }
         if (typeof o.important === 'boolean') { if (o.important) it.important = true; else delete it.important }
         if (o.tag === null || o.tag === '') delete it.tag; else if (typeof o.tag === 'string') it.tag = str(o.tag, 30).toLowerCase()
+        setLook(it, o)
         if (o.section === null || o.section === '') delete it.section; else if (typeof o.section === 'string') it.section = str(o.section, 60)
         if (Array.isArray(o.steps)) { const steps = stepsIn(o.steps, it.steps, now); if (steps.length) it.steps = steps; else delete it.steps }
         if (Array.isArray(o.files)) { const files = filesIn(o.files); if (files.length) it.files = files; else delete it.files }
