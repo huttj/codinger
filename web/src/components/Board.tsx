@@ -10,7 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, boardDraft, changed, composerKey, composerOf, media, draftsOf, dropBoardDraft, hasContent, isCommand, loadBoard, localId, machineOf, removeDraft, requestSend, select, sendCount, setBoardDraft, setPanel, tickStep, useKey, useStore, type BoardDraft, type LineDraft } from '../store.ts'
-import { BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, sectionOfFiled, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, type BoardColor, type BoardFile, type BoardItem, type BoardSection, type CardLook, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
+import { answered, BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, sectionOfFiled, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, type BoardColor, type BoardFile, type BoardItem, type BoardSection, type CardLook, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
 import { ICON_CODE, stripIcons } from '../../../shared/lucidetext.ts'
 import { renderInline, renderText, timeAgo } from '../util.ts'
 import { addLine } from '../review.ts'
@@ -36,10 +36,15 @@ const seenKey = (sid: string) => `codinger.boardSeen.${sid}`
 const seenAt = (sid: string) => Number(localStorage.getItem(seenKey(sid)) ?? 0)
 
 // The order of the sections after you dragged one (this browser): one order for every board with the
-// usual sections; a board with the agent's own sections has its own, which holds until the agent adds
-// or removes a section. Needs you is always first.
+// usual sections; a board with the agent's own sections has its own. A new
+// section goes at the end. Needs you is always first.
 const ORDER_KEY = 'codinger.board.order'
-const savedOrder = (key: string, ids: string[]): string[] => { try { const o = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(o) && o.length === ids.length && ids.every((k) => o.includes(k)) ? o : ids } catch { return ids } }
+const savedOrder = (key: string, ids: string[]): string[] => {
+  try {
+    const o = JSON.parse(localStorage.getItem(key) ?? '[]') as string[]
+    return Array.isArray(o) ? [...o.filter((k) => ids.includes(k)), ...ids.filter((k) => !o.includes(k))] : ids
+  } catch { return ids }
+}
 
 // The layout, which the board makes itself. Needs you is at the top left, as wide as its cards need; each
 // other section is one column wide, and goes in order where there is the most room: beside it or under it.
@@ -49,8 +54,9 @@ type Columns = string[][]
 type Layout = { sig: string; counts: string; n: number; wide: number; cols: Columns }
 // The columns of Needs you, of n. On a wide board at least one column stays for the rest.
 const wideOf = (n: number, cards: number, small: boolean) => small || cards < 2 ? 1 : Math.min(n > 2 ? n - 1 : n, cards < 6 ? 2 : 3)
-function layOut(ids: string[], n: number, wide: number, needs: number, height: (id: string) => number): { cols: Columns; tall: number } {
-  const cols: Columns = Array.from({ length: n }, () => []), tall = cols.map((_, c) => c < wide ? needs : 0)
+// needs: how far down the cards of Needs you go in each of its columns.
+function layOut(ids: string[], n: number, wide: number, needs: number[], height: (id: string) => number): { cols: Columns; tall: number } {
+  const cols: Columns = Array.from({ length: n }, () => []), tall = cols.map((_, c) => c < wide ? needs[c] ?? 0 : 0)
   for (const k of ids) {
     const c = tall.indexOf(Math.min(...tall))
     cols[c].push(k)
@@ -66,10 +72,19 @@ function fillColumns(cols: Columns, ids: string[]): Columns {
 }
 const typingIn = (el: HTMLElement) => el.contains(document.activeElement) && !!document.activeElement?.matches('input, textarea, [contenteditable]')
 
-// Where a dragged section goes: before or after another one.
-type Drop = { at: string; after: boolean }
+// The columns after you dragged a section (this browser), for each number of columns that a board uses.
+const savedCols = (key: string): Record<string, Columns> => { try { return (JSON.parse(localStorage.getItem(`${key}.cols`) ?? '{}') ?? {}) as Record<string, Columns> } catch { return {} } }
 
-const OWN_ICONS: Record<string, string> = { needs: 'decide', later: 'later', live: 'live', work: 'work' }
+// Where a dragged section goes: in a column, before a section, or at the end (null). last: the section
+// above that end, if the column has one.
+type Drop = { col: number; before: string | null; last?: string }
+
+// What runs now has a section of its own, which Codinger adds to every board. It starts folded: in the
+// set of folded sections, its key means that you opened it.
+const RUNS = '~running'
+const isShut = (folded: Set<string>, foldKey: string) => folded.has(foldKey) !== (foldKey === RUNS)
+
+const OWN_ICONS: Record<string, string> = { needs: 'decide', later: 'later', live: 'live', work: 'work', [RUNS]: 'running' }
 
 // The size of the picture of a section you drag.
 const GHOST = 0.35
@@ -129,9 +144,9 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   // How many columns: 1 to 4, each 300px or more.
   const [ncols, setNcols] = useState(1)
   const [folded, setFolded] = useState(foldedSet)
-  const list = b ? sectionsOf(b) : []
+  const list = b ? [...sectionsOf(b), { id: RUNS, name: 'Running now' }] : []
   const orderKey = b?.sections ? `${ORDER_KEY}.${sid}.auto` : `${ORDER_KEY}.auto`
-  const order = savedOrder(orderKey, b?.sections ? list.map((s) => s.id) : ['needs', 'live', 'work', 'later'])
+  const order = savedOrder(orderKey, b?.sections ? list.map((s) => s.id) : ['needs', 'live', 'work', 'later', RUNS])
   // The agent's own sections fold on this board only.
   const foldKey = (k: string) => k in OWN_ICONS ? k : `${sid}:${k}`
   const [drag, setDrag] = useState<{ from: string; to: Drop | null } | null>(null)
@@ -149,11 +164,6 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
     // A small picture of the whole section follows the pointer, as a row does in the sidebar.
     let ghost: HTMLElement | null = null, grabAt = { x: 0, y: 0 }
     const sectionEl = (e.currentTarget as HTMLElement).closest<HTMLElement>('[data-section]')
-    const reorder = ({ at, after }: Drop) => {
-      const next = order.filter((x) => x !== k)
-      next.splice(next.indexOf(at) + (after ? 1 : 0), 0, k)
-      return next
-    }
     const move = (m: PointerEvent) => {
       if (!moving && Math.hypot(m.clientX - x0, m.clientY - y0) < 5) return
       if (!moving && sectionEl) {
@@ -176,13 +186,16 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
       }
       moving = true
       if (ghost) ghost.style.transform = `translate(${m.clientX - grabAt.x}px, ${m.clientY - grabAt.y}px)`
-      // Where it goes: before the first section under the pointer's column whose middle is below the
-      // pointer, else after the last one there. No line shows where the order would not change.
-      const col = [...(sectionEl?.closest('.board-body')?.querySelectorAll<HTMLElement>('[data-section]') ?? [])]
-        .filter((x) => { const r = x.getBoundingClientRect(); return x.dataset.section !== 'needs' && x.dataset.section !== k && m.clientX >= r.left && m.clientX <= r.right })
-      const next = col.find((x) => { const r = x.getBoundingClientRect(); return m.clientY < r.top + r.height / 2 }), last = col.at(-1)
-      to = next ? { at: next.dataset.section!, after: false } : last ? { at: last.dataset.section!, after: true } : null
-      if (to && reorder(to).join() === order.join()) to = null
+      // Where it goes: in the column under the pointer, before the first section whose middle is below the
+      // pointer, else at the end. No line shows where the section is already.
+      const cols = [...(sectionEl?.closest('.board-body')?.querySelectorAll<HTMLElement>('.board-col') ?? [])]
+      const col = cols.findIndex((c) => { const r = c.getBoundingClientRect(); return m.clientX >= r.left && m.clientX <= r.right })
+      to = null
+      if (col >= 0) {
+        const all = [...cols[col].querySelectorAll<HTMLElement>('[data-section]')], own = all.findIndex((x) => x.dataset.section === k)
+        const next = all.findIndex((x) => { const r = x.getBoundingClientRect(); return m.clientY < r.top + r.height / 2 }), at = next < 0 ? all.length : next
+        if (own < 0 || (at !== own && at !== own + 1)) to = { col, before: all[at]?.dataset.section ?? null, last: all.at(-1)?.dataset.section }
+      }
       setDrag({ from: k, to })
     }
     const up = () => {
@@ -193,7 +206,15 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
       setDrag(null)
       if (!moving) return click()
       if (!to) return
-      localStorage.setItem(orderKey, JSON.stringify(reorder(to)))
+      const { col, before, last } = to, now = plan.current!.now.map((c) => c.filter((x) => x !== k))
+      now[col].splice(before === null ? now[col].length : now[col].indexOf(before), 0, k)
+      // A section that does not show now keeps its column.
+      const saved = savedCols(orderKey), was = saved[now.length] ?? []
+      was.forEach((c, i) => c.forEach((x) => { if (!now.some((y) => y.includes(x))) now[i]?.push(x) }))
+      localStorage.setItem(`${orderKey}.cols`, JSON.stringify({ ...saved, [now.length]: now }))
+      // For the other numbers of columns: next to the same section in the order.
+      const next = order.filter((x) => x !== k), near = before ?? last
+      if (near) { next.splice(next.indexOf(near) + (before ? 0 : 1), 0, k); localStorage.setItem(orderKey, JSON.stringify(next)) }
       changed()
     }
     document.addEventListener('pointermove', move)
@@ -214,7 +235,7 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   }, [!!b])
   // The layout changes when a section comes or goes, or when Needs you gets another width; also when the
   // number of cards changes and another layout is much shorter. It never changes while you type in a card.
-  const plan = useRef<{ sig: string; counts: string; ids: string[]; use: number; wide: number; now: Columns } | null>(null)
+  const plan = useRef<{ sig: string; counts: string; ids: string[]; use: number; wide: number; now: Columns; kept?: Columns } | null>(null)
   useLayoutEffect(() => {
     const el = root.current, p = plan.current
     if (!el || !p || !el.clientWidth || (layout?.sig === p.sig && layout.counts === p.counts)) return
@@ -223,13 +244,36 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
     const height = (k: string) => (at(k)?.offsetHeight ?? 0) + 10
     // Needs you by its cards, which are one column wide in each width it can have.
     const cards = [...at('needs')?.querySelectorAll<HTMLElement>('.board-section-body:not([hidden]) :is(.board-item, .bf-row)') ?? []]
-    const needs = cards.length ? 45 + cards.reduce((a, c) => a + c.offsetHeight + 10, 0) / Math.max(1, p.wide) : height('needs')
-    const next = layOut(p.ids, p.use, p.wide, needs, height)
-    if (layout?.sig === p.sig) {
-      const tall = Math.max(...p.now.map((c, i) => c.reduce((a, k) => a + height(k), i < p.wide ? needs : 0)))
+    const needs = Array.from({ length: p.wide }, () => cards.length ? 45 : height('needs'))
+    for (const c of cards) needs[needs.indexOf(Math.min(...needs))] += c.offsetHeight + 10
+    const next = p.kept ? { cols: fillColumns(p.kept, p.ids), tall: 0 } : layOut(p.ids, p.use, p.wide, needs, height)
+    if (!p.kept && layout?.sig === p.sig) {
+      const tall = Math.max(...p.now.map((c, i) => c.reduce((a, k) => a + height(k), i < p.wide ? needs[i] : 0)))
       if (next.tall > tall * 0.8) next.cols = p.now
     }
     setLayout({ sig: p.sig, counts: p.counts, n: ncols, wide: p.wide, cols: next.cols })
+  })
+  // A column under Needs you starts right under the last card above it, not under the longest column of
+  // cards. Again when a card changes its size or its place.
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el) return
+    const seen = new Set<Element>()
+    const tuck = () => {
+      const needs = el.querySelector<HTMLElement>('.board-main > [data-section]'), under = [...el.querySelectorAll<HTMLElement>('.board-under > .board-col')]
+      if (!needs) { for (const c of under) c.style.marginTop = ''; return }
+      const cards = [...needs.querySelectorAll<HTMLElement>('.board-section-body:not([hidden]) :is(.board-item, .bf-row, .board-card)')]
+      for (const x of [needs, ...cards]) if (!seen.has(x)) { seen.add(x); ro.observe(x) }
+      const at = cards.map((x) => x.getBoundingClientRect()), end = needs.getBoundingClientRect().bottom, band = needs.firstElementChild!.getBoundingClientRect().bottom
+      for (const c of under) {
+        const r = c.getBoundingClientRect(), mid = (r.left + r.right) / 2
+        const gap = end - Math.max(band, ...at.filter((q) => q.left <= mid && q.right >= mid).map((q) => q.bottom))
+        c.style.marginTop = under.length > 1 && gap > 0.5 ? `${-gap}px` : ''
+      }
+    }
+    const ro = new ResizeObserver(tuck)
+    tuck()
+    return () => ro.disconnect()
   })
   const send = <BoardSend sid={sid} />
 
@@ -249,15 +293,15 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   }
 
   const shown = b.items.filter((i) => !i.hidden)
-  // Most important first: what blocks work, then what holds something back, then decisions,
+  // What you answered goes last. Most important first: what blocks work, then what holds something back, then decisions,
   // actions and info; else in the agent's order. Important items before the rest of their rank.
   // In a section of the agent's own, what is for later comes after the rest.
   const KIND_RANK = { decide: 0, do: 1, todo: 1, info: 2 }
-  const rank = (i: BoardItem) => (i.later && sectionOfItem(b, i) !== 'later' ? 20 : 0) + (blocking(i) ? 0 : 10) + (i.blocks ? 0 : 5) + (i.important ? 0 : 3) + KIND_RANK[i.kind]
+  const rank = (i: BoardItem) => (answered(i) ? 40 : 0) + (i.later && sectionOfItem(b, i) !== 'later' ? 20 : 0) + (blocking(i) ? 0 : 10) + (i.blocks ? 0 : 5) + (i.important ? 0 : 3) + KIND_RANK[i.kind]
   const sorted = (list: BoardItem[]) => [...list].sort((x, y) => rank(x) - rank(y) || b.items.indexOf(x) - b.items.indexOf(y))
   const card = (i: BoardItem) => <ItemCard key={i.id} sid={sid} item={i} />
   // Cards of one priority pack tight; cards of different priorities keep their order, column by column.
-  const prio = (i: BoardItem) => `${blocking(i)}${!!i.blocks}${!!i.important}`
+  const prio = (i: BoardItem) => answered(i) ? 'answered' : `${blocking(i)}${!!i.blocks}${!!i.important}`
   const cards = (list: BoardItem[]) => {
     const s = sorted(list)
     return new Set(s.map(prio)).size <= 1 ? <Pack keys={s.map((i) => i.id)}>{s.map(card)}</Pack> : <div className="board-cols">{s.map(card)}</div>
@@ -270,13 +314,14 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const iconOf = (k: string, icon?: string) => icon ? <WsIcon name={icon} size={13} /> : <Lucide name={OWN_ICONS[k] ?? 'board'} size={13} />
   // A section with nothing in it does not show; Needs you and You can test now say so in their band, unless
   // the agent chose sections and left them out.
-  const mine = new Set([sid, ...st.sessions.filter((s) => s.parentId === sid).map((s) => s.id)]), runs = st.tasks.some((t) => mine.has(t.sid) && !t.ended)
+  const mine = new Set([sid, ...st.sessions.filter((s) => s.parentId === sid).map((s) => s.id)]), runs = st.tasks.filter((t) => mine.has(t.sid) && !t.ended)
   const section = ({ id: k, name, icon }: BoardSection): React.ReactNode => {
     const items = shown.filter((i) => sectionOfItem(b, i) === k), live = b.live.filter((e) => sectionOfLive(b, e) === k)
     const chosen = !b.sections || b.sections.some((s) => s.id === k)
-    let n: number | undefined = items.length, body: React.ReactNode, note: string | undefined
+    let n: number | undefined = items.filter((i) => !answered(i)).length, body: React.ReactNode, note: string | undefined
     if (k === 'work') { if (!work.length) return null; n = work.length; body = <Work sid={sid} ids={work} /> }
-    else if (k === 'live') { if (!live.length && !chosen) return null; n = undefined; body = <Live sid={sid} />; if (!live.length && !runs) note = 'Nothing to test now' }
+    else if (k === 'live') { if (!live.length && !chosen) return null; n = undefined; body = <Live sid={sid} />; if (!live.length) note = 'Nothing to test now' }
+    else if (k === RUNS) { if (!runs.length) return null; n = runs.length; body = <Running sid={sid} list={runs} /> }
     else if (k === 'needs') { if (!items.length && !chosen) return null; body = cards(items); if (!items.length) note = 'Nothing needs you now' }
     else { if (!items.length && !live.length) return null; n += live.length; body = <>{items.length > 0 && cards(items)}{live.length > 0 && <LiveCards sid={sid} list={live} />}</> }
     return <Section key={k} k={k} foldKey={foldKey(k)} grab={grab} drag={drag} icon={iconOf(k, icon)} text={name} n={n} note={note} folded={folded} fold={fold}>{body}</Section>
@@ -291,20 +336,23 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   }
   const drawn = archive ? Object.fromEntries(list.map((s) => [s.id, filedSection(s)])) : sections
   const inNeeds = archive ? [] : shown.filter((i) => sectionOfItem(b, i) === 'needs')
-  const nNeeds = archive ? hidden.filter((i) => sectionOfItem(b, i) === 'needs').length + b.filed.filter((f) => sectionOfFiled(b, f) === 'needs').length : inNeeds.length
-  const small = folded.has(`${archive ? 'filed:' : ''}${foldKey('needs')}`) || (inNeeds.length > 0 && inNeeds.every((i) => minisOf(sid)[i.id] === i.changed))
+  const waiting = inNeeds.filter((i) => !answered(i))
+  const nNeeds = archive ? hidden.filter((i) => sectionOfItem(b, i) === 'needs').length + b.filed.filter((f) => sectionOfFiled(b, f) === 'needs').length : waiting.length
+  const small = folded.has(`${archive ? 'filed:' : ''}${foldKey('needs')}`) || (inNeeds.length > 0 && waiting.every((i) => minisOf(sid)[i.id] === i.changed))
   const ids = order.filter((k) => k !== 'needs' && drawn[k])
   const wantWide = drawn.needs ? wideOf(ncols, nNeeds, small) : 0
   const own = layout?.n === ncols ? layout : null
   const wide = !drawn.needs ? 0 : Math.max(1, own?.wide ?? wantWide)
   // A section that is only its band gets no column of its own: the next section goes under it.
-  const bare = (k: string) => !archive && ((k === 'needs' && !nNeeds) || (k === 'live' && !b.live.some((e) => sectionOfLive(b, e) === 'live') && !runs))
+  const bare = (k: string) => !archive && ((k === 'needs' && !inNeeds.length) || (k === 'live' && !b.live.some((e) => sectionOfLive(b, e) === 'live')) || (k === RUNS && isShut(folded, RUNS)))
   const use = Math.max(1, Math.min(ncols, (drawn.needs && !bare('needs') ? wantWide : 0) + ids.filter((k) => !bare(k)).length))
-  const columns = own ? fillColumns(own.cols, ids) : layOut(ids, use, wantWide, bare('needs') ? 35 : 300, (k) => bare(k) ? 35 : 200).cols
+  // The columns as you arranged them, if you did.
+  const saved = savedCols(orderKey)[use], kept = Array.isArray(saved) && saved.length === use ? saved : undefined
+  const columns = own ? fillColumns(own.cols, ids) : kept ? fillColumns(kept, ids) : layOut(ids, use, wantWide, Array(wantWide).fill(bare('needs') ? 35 : 300), (k) => bare(k) ? 35 : 200).cols
   plan.current = {
-    sig: [sid, archive, ncols, use, wantWide, ...ids].join('|'), counts: [nNeeds, b.items.length, b.live.length, work.length, b.filed.length].join(), ids, use, wide: wantWide, now: columns,
+    sig: [sid, archive, ncols, use, wantWide, ...ids, JSON.stringify(kept)].join('|'), counts: [nNeeds, b.items.length, b.live.length, work.length, b.filed.length].join(), ids, use, wide: wantWide, now: columns, kept,
   }
-  const column = (i: number) => <div key={i} className="board-col">{columns[i].map((k) => drawn[k])}</div>
+  const column = (i: number) => <div key={i} className={`board-col${drag?.to?.col === i && !drag.to.last ? ' drop-end' : ''}`}>{columns[i].map((k) => drawn[k])}</div>
   const all = columns.map((_, i) => i)
   return (
     <div className="board" data-pid="board">
@@ -339,15 +387,15 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
 // A section: a band from edge to edge with its name; a click folds what is under it.
 // foldKey: what the page keeps its fold under.
 function Section({ k, foldKey, icon, text, n, note, folded, fold, grab, drag, children }: { k: string; foldKey: string; icon: React.ReactNode; text: string; n?: number; note?: string; folded: Set<string>; fold(k: string): void; grab(k: string, click: () => void): (e: React.PointerEvent) => void; drag: { from: string; to: Drop | null } | null; children: React.ReactNode }) {
-  const closed = folded.has(foldKey)
+  const closed = isShut(folded, foldKey)
   // Nothing in it: only its band, which says so.
   if (note) return (
-    <section className={`board-section closed${drag?.from === k ? ' dragging' : ''}${drag?.to?.at === k ? drag.to.after ? ' drop-after' : ' drop' : ''}`} data-pid={`board-${k}`} data-section={k}>
+    <section className={`board-section closed${drag?.from === k ? ' dragging' : ''}${drag?.to?.before === k ? ' drop' : drag?.to?.before === null && drag.to.last === k ? ' drop-after' : ''}`} data-pid={`board-${k}`} data-section={k}>
       <div className="board-band empty" onPointerDown={k === 'needs' ? undefined : grab(k, () => {})}>{icon} <span><IconText text={text} /></span><span className="board-none">{note}</span></div>
     </section>
   )
   return (
-    <section className={`board-section${closed ? ' closed' : ''}${drag?.from === k ? ' dragging' : ''}${drag?.to?.at === k ? drag.to.after ? ' drop-after' : ' drop' : ''}`} data-pid={`board-${k}`} data-section={k}>
+    <section className={`board-section${closed ? ' closed' : ''}${drag?.from === k ? ' dragging' : ''}${drag?.to?.before === k ? ' drop' : drag?.to?.before === null && drag.to.last === k ? ' drop-after' : ''}`} data-pid={`board-${k}`} data-section={k}>
       <button className="board-band" aria-expanded={!closed} onPointerDown={grab(k, () => fold(foldKey))} onClick={(e) => { if (e.detail === 0) fold(foldKey) }}>
         <ChevronIcon size={11} className="chevron" />{icon} <span><IconText text={text} /></span>{n ? <span className="board-n">{n}</span> : null}
       </button>
@@ -419,6 +467,20 @@ function ItemCard({ sid, item }: { sid: string; item: BoardItem }) {
       </button>
     )
   }
+  // Answered: its title and your answer, until the agent changes the card; a click shows all of it.
+  if (answered(item) && !open && !(d && hasContent(d))) {
+    const from = item.thread!.findLastIndex((x) => x.from === 'agent') + 1
+    const said = item.thread!.slice(from).map((x) => x.text.replace(/^Chose: /, '')).join(' · ')
+    return (
+      <button className="board-item sent" data-pid={pid} data-item={item.id} aria-expanded={false} onClick={() => setOpen(true)}>
+        <span className="bi-head">
+          <span className="bi-title"><Lucide name="send" size={13} /> <span dangerouslySetInnerHTML={{ __html: renderInline(item.title) }} /></span>
+          <span className="card-ctl"><span className="bi-tag bi-badge">Sent</span></span>
+        </span>
+        <span className="bi-said"><b>You:</b> <IconText text={said} /></span>
+      </button>
+    )
+  }
   const kindIcon = item.icon ? <WsIcon name={item.icon} size={13} /> : <Lucide name={item.kind} size={13} />
   const m = miniOf(sid, item.id, item.changed)
   const value = d?.act === 'reply' ? d : undefined
@@ -426,7 +488,7 @@ function ItemCard({ sid, item }: { sid: string; item: BoardItem }) {
   const pick = (o: string) => set('reply', { choices: picked.has(o) ? [] : [o] })
   const last = item.thread?.at(-1)
   return (
-    <div className={`board-item${blocking(item) ? ' urgent' : item.important ? ' important' : ''}${value && hasContent(value) ? ' drafted' : ''}${m.cls}`} data-pid={pid} data-item={item.id} data-note-box="" {...m.card}>
+    <div className={`board-item${answered(item) ? '' : blocking(item) ? ' urgent' : item.important ? ' important' : ''}${value && hasContent(value) ? ' drafted' : ''}${m.cls}`} data-pid={pid} data-item={item.id} data-note-box="" {...m.card}>
       <div className="bi-head">
         <div className="bi-title" {...P(`${item.id}:title`)} {...m.title}><ReactButton sid={sid} place={titlePlace} mode="icon" className={`bi-kindreact k-${item.kind}${item.color ? ` c-${item.color}` : ''}`} idle={kindIcon} /><span dangerouslySetInnerHTML={{ __html: renderInline(item.title) }} /></div>
         <span className="card-ctl">
@@ -447,7 +509,7 @@ function ItemCard({ sid, item }: { sid: string; item: BoardItem }) {
         <div className="bi-options">{item.options.map((o) => <button key={o} className={`chip${picked.has(o) ? ' on' : ''}`} onClick={() => pick(o)} dangerouslySetInnerHTML={{ __html: renderInline(o) }} />)}</div>
       ) : null}
       {/* The agent answers by changing the card, not in a thread under it. */}
-      {last?.from === 'user' && <div className="muted bi-wait">The agent has your reply.</div>}
+      {last?.from === 'user' && <div className="muted bi-wait"><b>Sent:</b> <IconText text={last.text} /></div>}
       {/* An item that asks for a value has its own box for it, from the start: it does not move the card. */}
       {item.input && (
         <div className="bi-box">
@@ -459,7 +521,7 @@ function ItemCard({ sid, item }: { sid: string; item: BoardItem }) {
         <span className="bi-time" data-tip={changedSince ? `Changed ${timeAgo(item.changed)}, added ${timeAgo(item.since)}` : undefined}>{ago(changedSince ? item.changed : item.since)}</span>
         <span className="grow" />
         <Files sid={sid} files={item.files} />
-        {item.ack && <button className="reply-btn" onClick={() => setOpen(false)}>Fold</button>}
+        {(item.ack || answered(item)) && <button className="reply-btn" onClick={() => setOpen(false)}>Fold</button>}
         {value && hasContent(value) && <button className="reply-btn" onClick={undo}><UndoIcon size={13} /> Clear</button>}
         {item.auto && item.sessions?.[0] && <button className="reply-btn bi-primary" onClick={() => select(item.sessions![0])}><Lucide name="go" size={13} /> Go to the session</button>}
         {primary && !item.ack && !item.auto && !(item.kind === 'decide' && item.later) && <button className="reply-btn bi-primary" data-pid={`board-${primary.act}-${item.id}`}
@@ -775,7 +837,7 @@ function ReactButton({ sid, place, mode, idle, className = '' }: { sid: string; 
 
 // Cards of the same priority, packed tight: as many columns as fit (300px or more each), and each
 // card in turn in the shortest column, by the heights the cards had when last drawn.
-function Pack({ keys, children, min = 300, gap = 10 }: { keys: string[]; children: React.ReactNode[]; min?: number; gap?: number }) {
+function Pack({ keys, children, min = 300, gap = 12 }: { keys: string[]; children: React.ReactNode[]; min?: number; gap?: number }) {
   const box = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(0)
   const [hs, setHs] = useState<Record<string, number>>({})
@@ -871,38 +933,31 @@ function LiveCards({ sid, list }: { sid: string; list: LiveEntry[] }) {
 
 // You can test now: its entries, and the tasks that run now. A value in inline code, or a value with no link, copies on a click.
 function Live({ sid }: { sid: string }) {
-  const st = useStore()
-  const b = st.boards[sid]
-  const [open, setOpen] = useState(false)
+  const b = useStore().boards[sid]
+  return b ? <LiveCards sid={sid} list={b.live.filter((x) => sectionOfLive(b, x) === 'live')} /> : null
+}
+
+// The tasks that run now, of this session and its children.
+function Running({ sid, list }: { sid: string; list: Task[] }) {
   const [log, setLog] = useState<string | null>(null)
-  const mine = new Set([sid, ...st.sessions.filter((s) => s.parentId === sid).map((s) => s.id)])
-  const running = st.tasks.filter((t) => mine.has(t.sid) && !t.ended)
-  if (!b) return null
-  const entries = b.live.filter((x) => sectionOfLive(b, x) === 'live')
   return <>
-    {entries.length > 0 && <LiveCards sid={sid} list={entries} />}
-    {running.length > 0 && <>
-      <button className={`board-fold${open ? ' on' : ''}`} data-pid="board-running" onClick={() => setOpen(!open)}><ChevronIcon size={11} className="chevron" /> Running now <span className="board-n">{running.length}</span></button>
-      {open && (
-        <div className="board-card">
-          {running.map((t) => {
-            // Another machine's port is not at this browser's localhost.
-            const port = machineOf(t.id) ? null : portOf(t)
-            return (
-              <div key={t.id} className="bl-row">
-                <div className="bl-label">{t.sid !== sid ? <span dangerouslySetInnerHTML={{ __html: session(t.sid) }} /> : 'This session'}</div>
-                <div>
-                  <span className="bl-value">{t.title}</span>
-                  {port && <> · <a href={`http://localhost:${port}/`} target="_blank" rel="noopener">http://localhost:{port}/</a></>}
-                  {' · '}<button className="link" onClick={() => setLog(t.id)}>Log</button>
-                  <div className="bl-note mono">{t.command.slice(0, 160)}</div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </>}
+    <div className="board-card">
+      {list.map((t) => {
+        // Another machine's port is not at this browser's localhost.
+        const port = machineOf(t.id) ? null : portOf(t)
+        return (
+          <div key={t.id} className="bl-row">
+            <div className="bl-label">{t.sid !== sid ? <span dangerouslySetInnerHTML={{ __html: session(t.sid) }} /> : 'This session'}</div>
+            <div>
+              <span className="bl-value">{t.title}</span>
+              {port && <> · <a href={`http://localhost:${port}/`} target="_blank" rel="noopener">http://localhost:{port}/</a></>}
+              {' · '}<button className="link" onClick={() => setLog(t.id)}>Log</button>
+              <div className="bl-note mono">{t.command.slice(0, 160)}</div>
+            </div>
+          </div>
+        )
+      })}
+    </div>
     {log && <TasksDialog first={log} onClose={() => setLog(null)} />}
   </>
 }
@@ -1073,14 +1128,14 @@ function Filed({ sid, filed, hidden }: { sid: string; filed: FiledItem[]; hidden
 }
 
 // The tab's count: the items of Needs you that are new since the user last saw the board, or that
-// block work (then red). Acknowledged, hidden, and drafted items do not count.
+// block work (then red). Acknowledged, answered, hidden, and drafted items do not count.
 export function BoardCount({ sid }: { sid: string }) {
   const st = useStore()
   useEffect(() => loadBoard(sid), [sid])
   const b = st.boards[sid]
   if (!b) return null
   const seen = seenAt(sid)
-  const open = b.items.filter((i) => !i.hidden && !i.ack && !i.later && i.kind !== 'todo' && !boardDraft(sid, i.id))
+  const open = b.items.filter((i) => !i.hidden && !i.ack && !i.later && i.kind !== 'todo' && !answered(i) && !boardDraft(sid, i.id))
   const block = open.filter(blocking).length
   const n = open.filter((i) => blocking(i) || i.changed > seen).length
   return n > 0 ? <span className={`count board-count${block ? ' blocks' : ''}`}>{n}</span> : null

@@ -121,6 +121,9 @@ export const boardUsed = (b: Board | null | undefined) => !!b && (b.items.length
 // An item the agent must still handle: the user's last word on it has no answer (op reply) yet, or
 // the user hid it. Filing or removing it handles it too.
 export const unhandled = (i: BoardItem) => !!i.hidden || i.thread?.at(-1)?.from === 'user'
+// The user answered the item (a choice, a text, Done or You decide), and the agent did nothing with it yet.
+// A comment or a reaction on a passage of it is no answer to the item.
+export const answered = (i: BoardItem) => !!i.reply && i.thread?.at(-1)?.from === 'user' && !i.thread.some((m) => m.from === 'agent' && m.t >= i.reply!.t)
 export const openFor = (i: BoardItem) => !i.hidden && !i.later && i.kind !== 'todo'
 // It holds back work now: red, first, on the tab's badge, and a push to the user's phone.
 // A to-do that holds something back is not for now, unless it is urgent too.

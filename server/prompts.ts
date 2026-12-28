@@ -441,7 +441,7 @@ them with op sections: give all the sections in the order you want.
   call"}, {id: "replies", name: "Replies to send", icon: "reply"}, {id: "live", name: "Ready to
   read"}, {id: "later", name: "Waiting on others"}]}\`.
 - Do not change the sections often: the user learns where things are. When you change them, say so
-  in one line in the chat. The user can also drag sections into another order; that order wins. The
+  in one line in the chat. The user can also drag sections to another place or column; that wins. The
   board lays the sections out itself: needs is first and the widest, the others are one column each.
 
 Lay out a card so that the user can read it at a glance:

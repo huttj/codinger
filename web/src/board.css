@@ -40,6 +40,8 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .board-section.dragging { opacity: .45; }
 .board-section.drop, .board-section.drop-after { position: relative; }
 .board-section.drop::before, .board-section.drop-after::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
+.board-col.drop-end { position: relative; min-height: 12px; }
+.board-col.drop-end::before { content: ''; position: absolute; left: 0; right: 0; top: 4px; height: 2px; background: var(--accent); }
 .board-section.drop::before { top: -6px; }
 .board-section.drop-after::after { top: calc(100% + 4px); }
 .board-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; overflow: hidden; border-radius: 4px; background: var(--panel); box-shadow: 0 6px 20px rgba(0, 0, 0, .3); opacity: .95; }
@@ -55,8 +57,8 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 
 /* Cards fill each column from the top, then the next column. The gap between columns holds the
    gutter of the cards at its right. */
-.board-cols { columns: 300px; column-gap: 10px; }
-.board-cols > * { break-inside: avoid; margin-bottom: 8px; }
+.board-cols { columns: 300px; column-gap: 12px; }
+.board-cols > * { break-inside: avoid; margin-bottom: 12px; }
 
 .board-item, .board-card { display: block; width: 100%; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 9px; color: var(--text); font: inherit; }
 .board-item { display: flex; flex-direction: column; }
@@ -216,7 +218,14 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bi-msg .md > :last-child { margin-bottom: 0; }
 .bi-who { flex: none; font-weight: 650; }
 .bi-msg.from-agent .bi-who { color: var(--accent); }
-.bi-wait { font-size: calc(13px * var(--fs, 1)); }
+.bi-wait { margin-top: 5px; font-size: calc(13px * var(--fs, 1)); }
+/* A card that you answered: its title and your answer, soft, until the agent changes it. */
+.board-item.sent { gap: 2px; padding-bottom: 6px; background: var(--panel); color: var(--muted); cursor: pointer; }
+.board-item.sent:hover { border-color: var(--hover-line); color: var(--text); }
+.board-item.sent .bi-title { font-weight: 500; }
+.board-item.sent .bi-title .icon { margin-right: 2px; vertical-align: calc(.5cap - 6.5px); }
+.bi-said { color: var(--text); font-size: calc(13px * var(--fs, 1)); overflow-wrap: anywhere; }
+.bi-said b { font-weight: 600; }
 .bi-box { margin-top: 6px; }
 
 /* The foot: the age, the category and the sessions at the left; the actions at the right. It never wraps. */
