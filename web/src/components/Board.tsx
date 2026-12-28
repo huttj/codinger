@@ -1024,30 +1024,46 @@ function Work({ sid, ids }: { sid: string; ids: string[] }) {
 }
 
 // A line of a list whose bullet or number is its reaction button (ReactButton, marker).
-// A line with details (LiveLine) shows them while the pointer is on it or on them; a click on the
-// line keeps them open until a click elsewhere.
+// A line with details (LiveLine) has an info icon after its text: the details show while the pointer is on
+// the icon or on them, not on the line, which stays easy to read. A click on the icon keeps them open
+// until a click elsewhere.
 function ListLine({ sid, code, part, text, marker, className = '', after, detail }: { sid: string; code: string; part: string; text: string; marker: string; className?: string; after?: React.ReactNode; detail?: { note?: string; url?: string; image?: string } }) {
   const [pinned, setPinned] = useState(false)
   const li = useRef<HTMLLIElement>(null)
+  // The details go right over the icon, so that the next lines stay in view, and centred on it, inside the
+  // width of the line; under it when there is no room below the board's header.
+  const [at, setAt] = useState<React.CSSProperties>()
+  const place = () => {
+    const l = li.current, i = l?.querySelector('.bl-info')
+    if (!l || !i) return
+    const a = l.getBoundingClientRect(), b = i.getBoundingClientRect(), width = Math.min(380, a.width)
+    const tip = l.querySelector<HTMLElement>('.bl-detail')!
+    Object.assign(tip.style, { display: 'block', visibility: 'hidden', width: `${width}px` })
+    const h = tip.offsetHeight
+    Object.assign(tip.style, { display: '', visibility: '' })
+    const over = b.top - 2 - h >= (l.closest('.board')?.querySelector('.board-top')?.getBoundingClientRect().bottom ?? 0)
+    setAt({ width, left: Math.max(0, Math.min((b.left + b.right - width) / 2 - a.left, a.width - width)), ...(over ? { bottom: a.bottom - b.top + 2 } : { top: b.bottom - a.top + 2 }) })
+  }
   useEffect(() => {
     if (!pinned) return
-    const away = (e: PointerEvent) => { if (!li.current?.contains(e.target as Node)) setPinned(false) }
+    const away = (e: PointerEvent) => { if (!li.current?.querySelector('.bl-tip')?.contains(e.target as Node)) setPinned(false) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setPinned(false) }
     document.addEventListener('pointerdown', away)
-    return () => document.removeEventListener('pointerdown', away)
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key) }
   }, [pinned])
   return (
-    <li ref={li} className={`board-li ${className}${detail ? ' has-detail' : ''}${pinned ? ' pinned' : ''}`} {...P(part)}
-      onClick={detail ? (e) => { if (!(e.target as Element).closest('a, button') && getSelection()?.isCollapsed !== false) setPinned(!pinned) } : undefined}>
+    <li ref={li} className={`board-li ${className}`} {...P(part)}>
       <ReactButton sid={sid} place={{ code, line: lineOf(part), quote: plainText(text) }} mode="marker" className="board-marker" idle={marker} />
       <span className="bw-step" dangerouslySetInnerHTML={{ __html: renderInline(text) }} />{after}
-      {detail && <Lucide name="info" size={12} className="bl-info" />}
-      {detail && (
-        <div className="bl-detail" data-note-box="">
+      {detail && <span className={`bl-tip${pinned ? ' pinned' : ''}`} onPointerEnter={place}>
+        <button className="bl-info" aria-label="Details" aria-expanded={pinned} onClick={() => { place(); setPinned(!pinned) }}><Lucide name="info" size={12} /></button>
+        <div className="bl-detail" data-note-box="" style={at}>
           {detail.note && <div className="md" dangerouslySetInnerHTML={{ __html: renderText(detail.note) }} />}
           {detail.url && (/^https?:/.test(detail.url) ? <a href={detail.url} target="_blank" rel="noopener">{detail.url}</a> : <ChromeLink url={detail.url} text={detail.url} />)}
           {detail.image && <img src={media(detail.image)} alt="" loading="lazy" />}
         </div>
-      )}
+      </span>}
     </li>
   )
 }

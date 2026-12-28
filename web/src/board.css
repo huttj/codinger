@@ -130,7 +130,6 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .board-marker.draft .br-stack { background: var(--accent-soft); }
 .board-marker:hover .br-stack { border-color: var(--hover-line); }
 .board-marker .br-last { left: auto; right: -4px; transform: translateY(-50%); font-size: calc(18px * var(--fs, 1)); padding: 0 3px; line-height: calc(24px * var(--fs, 1)); border: 1px solid var(--hover-line); border-radius: 6px; background: var(--bg); }
-/* The details of a line: while the pointer is on the line or on them, or after a click on the line. */
 /* The reaction button of a line of text in a card (CardText): at the left of its first line, in the card's
    padding, or over the bullet of a list. Smaller than on a bullet of the board's own lists: it fits there. */
 .card-text { position: relative; min-width: 0; }
@@ -145,10 +144,15 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bi-steps li { position: relative; }
 .bi-steps .line-react { left: 4px; top: 50%; }
 .bi-steps li:hover .board-react:not(.has) .br-last { display: block; }
-.board-li.has-detail { cursor: pointer; }
-.bl-info { flex: none; margin: 0 0 0 5px; position: relative; top: .2em; color: var(--muted); }
-.bl-detail { display: none; position: absolute; left: calc(1.6em + 7px); top: 100%; z-index: 6; width: min(380px, 100%); padding: 6px 10px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); cursor: auto; }
-.board-li:hover > .bl-detail, .board-li.pinned > .bl-detail { display: block; }
+/* The details of a line: while the pointer is on its info icon or on them, or after a click on the icon. */
+.bl-tip { flex: none; }
+.bl-info { display: flex; margin: -4px -5px -4px 0; padding: 5px; position: relative; top: 3px; border: none; background: none; color: var(--muted); cursor: pointer; }
+.bl-info:hover, .bl-tip.pinned .bl-info { color: var(--text); }
+.bl-detail { display: none; position: absolute; z-index: 6; padding: 6px 10px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+/* The gap to the icon belongs to the details: the pointer can cross it. */
+.bl-detail::before { content: ''; position: absolute; inset: -5px 0; z-index: -1; }
+.bl-tip.pinned > .bl-detail { display: block; }
+@media (hover: hover) { .bl-tip:hover > .bl-detail { display: block; } }
 .bl-detail > * + * { margin-top: 6px; }
 .bl-detail .md > :first-child { margin-top: 0; }
 .bl-detail .md > :last-child { margin-bottom: 0; }
