@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import type { LocalApp } from '../../../shared/apps.ts'
-import type { E2eAsk, Mail, OutMail, SessionMeta, StartAsk } from '../../../shared/types.ts'
+import type { ChromeAsk, E2eAsk, Mail, OutMail, SessionMeta, StartAsk } from '../../../shared/types.ts'
 import { api, globalId, select, workspaces, wsOf, here, useStore, idFrom, machineOf, labelOf } from '../store.ts'
 import { shortPath } from './DirPicker.tsx'
 import { renderMd } from '../util.ts'
 import { cacheOf, minutes, money, toggleMoney, useNow } from '../cache.ts'
 import { showApp } from './Artifacts.tsx'
-import { AppIcon, CacheIcon, CacheOffIcon, CheckIcon, LockedIcon, MailIcon, XIcon } from './Icons.tsx'
+import { AppIcon, CacheIcon, CacheOffIcon, CheckIcon, GlobeIcon, LockedIcon, MailIcon, XIcon } from './Icons.tsx'
 
 // A message this session wants to send that waits for your yes or no (server/mail.ts, post()):
 // the receiver is archived, in another workspace, or has an expired cache. Or a read of a session
@@ -219,6 +219,31 @@ export function EncryptionAsk({ sid, a }: { sid: string; a: E2eAsk }) {
           <button disabled={busy} onClick={() => void answer(false)}>Not now</button>
         </div>
       </> : <div className="hold-cost">Answer this in Codinger on {labelOf(machine)} itself, or in a paired browser.</div>)}
+    </div>
+  )
+}
+
+// The agent asks for Claude in Chrome (use_chrome, server/chrome.ts), once for the session.
+export function ChromeCard({ sid, a }: { sid: string; a: ChromeAsk }) {
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const answer = async (yes: boolean) => { setBusy(true); try { await api(`/api/sessions/${sid}/chrome/${a.id}`, 'POST', { yes, note }) } catch { /* shown */ } finally { setBusy(false) } }
+  return (
+    <div className={`ask-card hold-card${a.answer ? ` answered ${a.answer === 'yes' ? 'sent' : 'dropped'}` : ''}`} data-pid="chrome-ask">
+      <div className="ask-head">
+        <span className="ask-tag"><GlobeIcon size={11} /> Chrome</span>
+        <span className="hold-to"><b>Use your Chrome in this session</b></span>
+        {a.answer && <span className={`hold-state ${a.answer === 'yes' ? 'ok' : 'muted'}`}>{a.answer === 'yes' ? <><CheckIcon size={12} /> Allowed</> : <><XIcon size={12} /> Not allowed</>}</span>}
+      </div>
+      <div className="mail-text">{a.reason}</div>
+      {!a.answer && <>
+        <div className="hold-cost">The agent can then work in your Chrome with your sign-ins, until you turn it off in the session’s menu.</div>
+        <div className="perm-actions">
+          <button className="primary" disabled={busy} onClick={() => void answer(true)}>Allow</button>
+          <input placeholder="Note to this session" value={note} onChange={(x) => setNote(x.target.value)} />
+          <button className="danger" disabled={busy} onClick={() => void answer(false)}>Do not allow</button>
+        </div>
+      </>}
     </div>
   )
 }

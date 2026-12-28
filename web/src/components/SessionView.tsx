@@ -200,8 +200,8 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
           <span className="muted head-agent" data-tip={`${PROVIDER_NAMES[providerOf(m)].name}, through ${PROVIDER_NAMES[providerOf(m)].cli}`}><AgentLogo id={providerOf(m)} size={13} /></span>
           {model && <span className="muted head-model" title={m.model?.includes('-') ? undefined : 'Model used for this choice last time'}>{model}</span>}
           <EffortChip m={m} />
-          {/* Claude in Chrome (--chrome): the agent has the browser tools and works in your Chrome. */}
-          {hasChrome(m.flags) && <span className="muted head-browser" data-pid="head-browser" data-tip="Claude in Chrome is on: the agent can use your Chrome, with your sign-ins"><GlobeIcon size={13} />Chrome</span>}
+          {/* Claude in Chrome (--chrome, or turned on later): the agent has the browser tools and works in your Chrome. */}
+          {(m.chrome || hasChrome(m.flags)) && <span className="muted head-browser" data-pid="head-browser" data-tip="Claude in Chrome is on: the agent can use your Chrome, with your sign-ins"><GlobeIcon size={13} />Chrome</span>}
           <IdChip m={m} />
           {parent && <button className="link head-parent" title="Show the session that started this one" onClick={() => select(parent.id)}>from {parent.title}</button>}
           {/* Its transcript is public: say so, one click from its link. */}
@@ -349,6 +349,10 @@ function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta
     worker && <hr key="sep2" />,
     worker && m.started && <button key="notes" className={`menu-notes${notes.warn ? ' warn' : notes.busy ? ' busy' : ''}`} data-tip={notes.tip || undefined} onClick={act(() => onDialog('notes'))}>{notes.label}</button>,
     worker && !m.provider && m.mcp && <button key="mcp" className={m.mcp.missing ? 'warn' : ''} onClick={act(() => onDialog('mcp'))}>{m.mcp.missing ? 'MCPs · Refresh?' : `MCPs · ${m.mcp.on.length || 'none'}`}</button>,
+    // A session that started with --chrome keeps it: only one turned on later can go off.
+    worker && !m.provider && !hasChrome(m.flags) && <button key="chrome" className="menu-check" onClick={act(() => api(`/api/sessions/${m.id}/chrome`, 'POST', { on: !m.chrome }))}>
+      <span>{m.chrome && <CheckIcon size={13} />}</span>Claude in Chrome
+    </button>,
     <button key="fresh" disabled={m.status === 'working' || m.status === 'permission' || !m.started} onClick={act(() => onDialog('fresh'))}>Start fresh from notes…</button>,
     worker && <button key="publish" onClick={act(onPublish)}>{m.share ? 'Published transcript' : 'Publish transcript'}</button>,
     worker && !m.archived && <button key="close" title="Archive session" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: true }))}>Close</button>,

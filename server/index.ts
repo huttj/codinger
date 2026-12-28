@@ -41,6 +41,7 @@ import type { Task, TaskNotify } from '../shared/types.ts'
 import type { Artifact } from '../shared/artifacts.ts'
 import { WEEK } from '../shared/prices.ts'
 import { configsFor, probe, serversFor } from './mcpservers.ts'
+import { answerChrome, chromePrompt, chromeServer, chromeTool, setChrome, startChrome } from './chrome.ts'
 import { DEFAULT_CACHE_GUARD, cacheLeft, knownTtl } from '../shared/cache.ts'
 import { AGENTS_FILE, agentsPrompt, readAgentsMd, writeAgentsMd } from './agentsmd.ts'
 import { handleMcp, type Tool } from './mcp.ts'
@@ -401,7 +402,13 @@ const hooks: Hooks = {
     else if (s.meta.kind === 'worker') { lastCommands = list; writeSafeQuiet(COMMANDS_FILE, JSON.stringify(list)) }
   },
   seed: (s, events) => seedOf(s.meta, events),
-  mcpServers: (s) => s.meta.mcp ? configsFor(s.meta.cwd, s.meta.mcp.on) : null,
+  mcpServers: (s) => serversOn(s.meta),
+}
+
+// The MCP servers a session has on besides Codinger's and the ones its process starts with. Claude
+// Code replaces the whole list each time, so each change sends all of them.
+function serversOn(m: SessionMeta): Record<string, unknown> {
+  return { ...(m.mcp ? configsFor(m.cwd, m.mcp.on) : {}), ...chromeServer(m) }
 }
 
 // The system prompt Codinger builds for a session now. A session keeps the one it started
@@ -412,7 +419,7 @@ function promptOf(meta: SessionMeta): string {
   const cli = PROVIDER_NAMES[provider].cli
   // The guides of the sessions on another agent CLI leave out what only Claude Code has, as the prompt does.
   const g = (name: string, text: string) => claude ? guide(name, text) : guide(`${name}.${provider}`, forAgent(text, cli))
-  const p = WORKER_PROMPT + sessionsPrompt(g('sessions', SESSIONS_GUIDE)) + (settings.estimates !== false ? estimatesPrompt() : '') + lookPrompt() + titlePrompt() + mcpPrompt(meta)
+  const p = WORKER_PROMPT + sessionsPrompt(g('sessions', SESSIONS_GUIDE)) + (settings.estimates !== false ? estimatesPrompt() : '') + lookPrompt() + titlePrompt() + mcpPrompt(meta) + chromePrompt(meta)
     + artifactsPrompt(g('artifacts', artifactsGuide())) + boardPrompt(g('board', BOARD_GUIDE))
     + (settings.notes !== false ? workerNotesPrompt(notesFile(meta.id)) : '') + (claude && claudeMdImportsAgents() ? '' : agentsPrompt())
   return claude ? p : forAgent(p, cli)
@@ -446,7 +453,7 @@ function launchFor(meta: SessionMeta): () => Launch {
         '--mcp-config', JSON.stringify({ mcpServers: { codinger: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp/${MCP_TOKEN}/look/${meta.id}` } } }),
         // Started with your MCP servers off: only Codinger's, until one is turned on (server/mcpservers.ts).
         ...(meta.mcp ? ['--strict-mcp-config'] : []),
-        '--allowedTools', `mcp__codinger__set_look,mcp__codinger__hub_encryption,mcp__codinger__open_app,mcp__codinger__set_title,mcp__codinger__claim_changes,mcp__codinger__start_task,mcp__codinger__stop_task,mcp__codinger__list_tasks,mcp__codinger__show_artifact,mcp__codinger__show_file,${MAIL_TOOLS.map((t) => `mcp__codinger__${t}`).join(',')},mcp__codinger__list_workspaces,mcp__codinger__create_workspace,mcp__codinger__update_workspace,mcp__codinger__move_sessions_to_workspace${settings.estimates !== false ? ESTIMATE_TOOLS.map((t) => `,mcp__codinger__${t}`).join('') : ''}${meta.mcp && settings.mcpClaude !== false ? ',mcp__codinger__use_mcp_server' : ''}`,
+        '--allowedTools', `mcp__codinger__set_look,mcp__codinger__hub_encryption,mcp__codinger__use_chrome,mcp__codinger__open_app,mcp__codinger__set_title,mcp__codinger__claim_changes,mcp__codinger__start_task,mcp__codinger__stop_task,mcp__codinger__list_tasks,mcp__codinger__show_artifact,mcp__codinger__show_file,${MAIL_TOOLS.map((t) => `mcp__codinger__${t}`).join(',')},mcp__codinger__list_workspaces,mcp__codinger__create_workspace,mcp__codinger__update_workspace,mcp__codinger__move_sessions_to_workspace${settings.estimates !== false ? ESTIMATE_TOOLS.map((t) => `,mcp__codinger__${t}`).join('') : ''}${meta.mcp && settings.mcpClaude !== false ? ',mcp__codinger__use_mcp_server' : ''}`,
         // Agents ask with <ask> cards. The permission card cannot send answers to this tool, so an Allow would give the agent no answer.
         '--disallowedTools', 'AskUserQuestion',
         // Artifacts live in one folder for every session (server/artifacts.ts).
@@ -664,6 +671,10 @@ startApps({
 })
 startE2eTool({
   meta: (id) => sessions.get(id)?.meta, artifact: (name) => listArtifacts().find((x) => x.name === name), markArtifact: (name, on) => { sealArtifact(name, on); artifactsChanged() },
+  changed: metaChanged, push: notify, note: (id, text) => { const s = sessions.get(id); if (s) noteTo(s, text) },
+})
+startChrome({
+  meta: (id) => sessions.get(id)?.meta, apply: (id) => { const s = sessions.get(id); if (s) s.setMcp(serversOn(s.meta)) },
   changed: metaChanged, push: notify, note: (id, text) => { const s = sessions.get(id); if (s) noteTo(s, text) },
 })
 startRemoteMail({
@@ -1036,7 +1047,7 @@ function mcpTool(id: string): Tool {
       }
       if (server.status === 'needs-auth') return `${server.name} needs the user to sign in first, in their claude.ai connector settings. Ask them to do that.`
       if (!m.mcp.on.includes(server.name)) m.mcp.on.push(server.name)
-      s.setMcp(configsFor(m.cwd, m.mcp.on))
+      s.setMcp(serversOn(m))
       metaChanged()
       return `Turned on ${server.name} (${server.tools} tools). Its tools are available from your next step.`
     },
@@ -1715,7 +1726,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     // Sessions there stop asking, and get the configs of servers turned on before Codinger knew them.
     for (const x of sessions.values()) if (x.meta.cwd === cwd && x.meta.mcp) {
       delete x.meta.mcp.missing
-      if (x.meta.mcp.on.length) x.setMcp(configsFor(cwd, x.meta.mcp.on))
+      if (x.meta.mcp.on.length) x.setMcp(serversOn(x.meta))
     }
     metaChanged()
     return send(res, 200, found)
@@ -2176,6 +2187,11 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (body.encryptedOnly === false && s.meta.apps?.find((x) => x.id === c)?.encryptedOnly && !mayE2e(req.headers, who)) throw new HttpError(403, 'Take “encrypted only” off on the machine itself, or in a paired browser')
       try { answerApp(s.meta, String(c), body.open === true, { encryptedOnly: typeof body.encryptedOnly === 'boolean' ? body.encryptedOnly : undefined, note: String(body.note ?? '') }) } catch (e) { throw new HttpError(400, (e as Error).message) }
       return send(res, 200, { ok: true })
+    // Your answer on a request for Claude in Chrome (use_chrome), or with no request: on or off, from the menu.
+    case 'chrome':
+      if (providerOf(s.meta) !== 'claude') throw new HttpError(400, 'Claude in Chrome works only in Claude Code sessions')
+      try { if (c) answerChrome(s.meta, c, body.yes === true, String(body.note ?? '')); else setChrome(s.meta, body.on === true) } catch (e) { throw new HttpError(400, (e as Error).message) }
+      return send(res, 200, { ok: true })
     // Your answer to what this session asked for with hub_encryption.
     case 'encryption':
       if (!mayE2e(req.headers, who)) throw new HttpError(403, 'Answer this on the machine itself, or in a paired browser')
@@ -2234,7 +2250,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (!m.mcp) throw new HttpError(400, 'This session started with all your MCP servers on')
       const name = String(body.name ?? '')
       m.mcp.on = body.on ? [...new Set([...m.mcp.on, name])] : m.mcp.on.filter((n) => n !== name)
-      s.setMcp(configsFor(m.cwd, m.mcp.on))
+      s.setMcp(serversOn(m))
       metaChanged()
       return send(res, 200, { on: m.mcp.on })
     }
@@ -2300,7 +2316,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, why ? deny(why) : {})
     }
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
-    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), artifactTool(look), fileTool(look), boardTool(look), e2eTool(look), appTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
+    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look), chromeTool(look)] : []), artifactTool(look), fileTool(look), boardTool(look), e2eTool(look), appTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
     // The web UI asks this first; here it is a machine's own page.
     if (url.pathname === '/_remote/whoami') return send(res, 200, { web: false })
     // A page of another machine's app or artifact shows only at an address of its own (server/apps.ts, doorTo):

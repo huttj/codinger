@@ -174,6 +174,9 @@ working on Codinger can turn it on with
   servers with the tokens each one adds, Claude Code flags (`--effort`, `--chrome`,
   `--add-dir`, any flag you type), the workspace, and the session it is a sub-task of. A
   link can open the dialog with its fields filled in (`?new&cwd=…&title=…&prompt=…`).
+- **Claude in Chrome** can also go on after a session starts: the agent asks with a block in the
+  session, and you answer once for that session. The session's menu turns it on and off. The
+  process does not restart, and the prompt cache stays valid.
 - **⌘K** (Ctrl+K off a Mac) opens the command palette: the sessions (archived ones too), the
   artifacts, the tasks, the folders and the files of the open session. It also lists every
   Claude Code conversation on this machine that is not in Codinger, terminal ones included;

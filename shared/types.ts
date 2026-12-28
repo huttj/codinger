@@ -107,6 +107,9 @@ export type SessionMeta = {
   // Started with your MCP servers off (server/mcpservers.ts); on: the ones turned on since;
   // missing: a server Claude asked for that Codinger doesn't know, until you press Refresh.
   mcp?: { strict: true; on: string[]; missing?: string }
+  // chrome: Claude in Chrome was turned on after the start (server/chrome.ts); chromeAsks: the agent's requests for it.
+  chrome?: boolean
+  chromeAsks?: ChromeAsk[]
   // The model it will probably run, until Claude Code reports the real one into model.
   expectedModel?: string
   // A hash of the system prompt Codinger built when this session took its prompt, or when you
@@ -187,6 +190,9 @@ export type OutMail = { id: string; ts: number; to: string; toTitle?: string; te
 // (server/mailfiles.ts). Until the message goes in, the copy waits in the data folder of the
 // machine where the message waits.
 export type MailFile = { name: string; path: string; size: number }
+
+// What a session asked for with use_chrome (server/chrome.ts), and your answer.
+export type ChromeAsk = { id: string; ts: number; reason: string; answer?: 'yes' | 'no' }
 
 // A session that another session asks to start with start_session: not its child, at the top
 // level of its workspace. It waits for your yes or no. started: the id of the session your yes
