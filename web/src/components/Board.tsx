@@ -15,7 +15,6 @@ import { ICON_CODE, stripIcons } from '../../../shared/lucidetext.ts'
 import { renderInline, renderText, timeAgo } from '../util.ts'
 import { addLine } from '../review.ts'
 import { RichInput } from './Inputs.tsx'
-import { TasksDialog } from './TasksDialog.tsx'
 import { FileTypeIcon, LOCAL_HREF, isDoc, openFile } from './FileBrowser.tsx'
 import { FileNotes } from './FileNotes.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
@@ -75,16 +74,15 @@ const typingIn = (el: HTMLElement) => el.contains(document.activeElement) && !!d
 // The columns after you dragged a section (this browser), for each number of columns that a board uses.
 const savedCols = (key: string): Record<string, Columns> => { try { return (JSON.parse(localStorage.getItem(`${key}.cols`) ?? '{}') ?? {}) as Record<string, Columns> } catch { return {} } }
 
+// You arranged the sections of this board: then its header has a button to go back to the automatic layout.
+const isArranged = (key: string) => localStorage.getItem(key) !== null || localStorage.getItem(`${key}.cols`) !== null
+const clearArranged = (key: string) => { localStorage.removeItem(key); localStorage.removeItem(`${key}.cols`); changed() }
+
 // Where a dragged section goes: in a column, before a section, or at the end (null). last: the section
 // above that end, if the column has one.
 type Drop = { col: number; before: string | null; last?: string }
 
-// What runs now has a section of its own, which Codinger adds to every board. It starts folded: in the
-// set of folded sections, its key means that you opened it.
-const RUNS = '~running'
-const isShut = (folded: Set<string>, foldKey: string) => folded.has(foldKey) !== (foldKey === RUNS)
-
-const OWN_ICONS: Record<string, string> = { needs: 'decide', later: 'later', live: 'live', work: 'work', [RUNS]: 'running' }
+const OWN_ICONS: Record<string, string> = { needs: 'decide', later: 'later', live: 'live', work: 'work' }
 
 // The size of the picture of a section you drag.
 const GHOST = 0.35
@@ -144,9 +142,9 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   // How many columns: 1 to 4, each 300px or more.
   const [ncols, setNcols] = useState(1)
   const [folded, setFolded] = useState(foldedSet)
-  const list = b ? [...sectionsOf(b), { id: RUNS, name: 'Running now' }] : []
+  const list = b ? sectionsOf(b) : []
   const orderKey = b?.sections ? `${ORDER_KEY}.${sid}.auto` : `${ORDER_KEY}.auto`
-  const order = savedOrder(orderKey, b?.sections ? list.map((s) => s.id) : ['needs', 'live', 'work', 'later', RUNS])
+  const order = savedOrder(orderKey, b?.sections ? list.map((s) => s.id) : ['needs', 'live', 'work', 'later'])
   // The agent's own sections fold on this board only.
   const foldKey = (k: string) => k in OWN_ICONS ? k : `${sid}:${k}`
   const [drag, setDrag] = useState<{ from: string; to: Drop | null } | null>(null)
@@ -314,14 +312,12 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const iconOf = (k: string, icon?: string) => icon ? <WsIcon name={icon} size={13} /> : <Lucide name={OWN_ICONS[k] ?? 'board'} size={13} />
   // A section with nothing in it does not show; Needs you and You can test now say so in their band, unless
   // the agent chose sections and left them out.
-  const mine = new Set([sid, ...st.sessions.filter((s) => s.parentId === sid).map((s) => s.id)]), runs = st.tasks.filter((t) => mine.has(t.sid) && !t.ended)
   const section = ({ id: k, name, icon }: BoardSection): React.ReactNode => {
     const items = shown.filter((i) => sectionOfItem(b, i) === k), live = b.live.filter((e) => sectionOfLive(b, e) === k)
     const chosen = !b.sections || b.sections.some((s) => s.id === k)
     let n: number | undefined = items.filter((i) => !answered(i)).length, body: React.ReactNode, note: string | undefined
     if (k === 'work') { if (!work.length) return null; n = work.length; body = <Work sid={sid} ids={work} /> }
     else if (k === 'live') { if (!live.length && !chosen) return null; n = undefined; body = <Live sid={sid} />; if (!live.length) note = 'Nothing to test now' }
-    else if (k === RUNS) { if (!runs.length) return null; n = runs.length; body = <Running sid={sid} list={runs} /> }
     else if (k === 'needs') { if (!items.length && !chosen) return null; body = cards(items); if (!items.length) note = 'Nothing needs you now' }
     else { if (!items.length && !live.length) return null; n += live.length; body = <>{items.length > 0 && cards(items)}{live.length > 0 && <LiveCards sid={sid} list={live} />}</> }
     return <Section key={k} k={k} foldKey={foldKey(k)} grab={grab} drag={drag} icon={iconOf(k, icon)} text={name} n={n} note={note} folded={folded} fold={fold}>{body}</Section>
@@ -344,7 +340,7 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
   const own = layout?.n === ncols ? layout : null
   const wide = !drawn.needs ? 0 : Math.max(1, own?.wide ?? wantWide)
   // A section that is only its band gets no column of its own: the next section goes under it.
-  const bare = (k: string) => !archive && ((k === 'needs' && !inNeeds.length) || (k === 'live' && !b.live.some((e) => sectionOfLive(b, e) === 'live')) || (k === RUNS && isShut(folded, RUNS)))
+  const bare = (k: string) => !archive && ((k === 'needs' && !inNeeds.length) || (k === 'live' && !b.live.some((e) => sectionOfLive(b, e) === 'live')))
   const use = Math.max(1, Math.min(ncols, (drawn.needs && !bare('needs') ? wantWide : 0) + ids.filter((k) => !bare(k)).length))
   // The columns as you arranged them, if you did.
   const saved = savedCols(orderKey)[use], kept = Array.isArray(saved) && saved.length === use ? saved : undefined
@@ -360,6 +356,9 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
         <span className="board-title"><IconText text={b.title || 'Board'} /></span>
         <span className="muted board-updated">Updated {timeAgo(b.updated)}</span>
         <span className="grow" />
+        {isArranged(orderKey) && (
+          <button className="reply-btn board-archive-btn" data-pid="board-auto" data-tip="Undo your arrangement of the sections" onClick={() => clearArranged(orderKey)}><Lucide name="auto" size={13} /> Auto arrange</button>
+        )}
         {(b.filed.length > 0 || hidden.length > 0 || oldWork.length > 0) && (
           <button className={`reply-btn board-archive-btn${archive ? ' on' : ''}`} data-pid="board-archive" aria-pressed={archive} onClick={() => setArchive(!archive)}>
             {archive ? <><ChevronIcon size={11} className="back" /> Board</> : <><Lucide name="filed" size={13} /> Filed <span className="board-n">{b.filed.length + hidden.length + oldWork.length}</span></>}
@@ -387,7 +386,7 @@ export function Board({ sid, visible = true }: { sid: string; visible?: boolean 
 // A section: a band from edge to edge with its name; a click folds what is under it.
 // foldKey: what the page keeps its fold under.
 function Section({ k, foldKey, icon, text, n, note, folded, fold, grab, drag, children }: { k: string; foldKey: string; icon: React.ReactNode; text: string; n?: number; note?: string; folded: Set<string>; fold(k: string): void; grab(k: string, click: () => void): (e: React.PointerEvent) => void; drag: { from: string; to: Drop | null } | null; children: React.ReactNode }) {
-  const closed = isShut(folded, foldKey)
+  const closed = folded.has(foldKey)
   // Nothing in it: only its band, which says so.
   if (note) return (
     <section className={`board-section closed${drag?.from === k ? ' dragging' : ''}${drag?.to?.before === k ? ' drop' : drag?.to?.before === null && drag.to.last === k ? ' drop-after' : ''}`} data-pid={`board-${k}`} data-section={k}>
@@ -935,31 +934,6 @@ function LiveCards({ sid, list }: { sid: string; list: LiveEntry[] }) {
 function Live({ sid }: { sid: string }) {
   const b = useStore().boards[sid]
   return b ? <LiveCards sid={sid} list={b.live.filter((x) => sectionOfLive(b, x) === 'live')} /> : null
-}
-
-// The tasks that run now, of this session and its children.
-function Running({ sid, list }: { sid: string; list: Task[] }) {
-  const [log, setLog] = useState<string | null>(null)
-  return <>
-    <div className="board-card">
-      {list.map((t) => {
-        // Another machine's port is not at this browser's localhost.
-        const port = machineOf(t.id) ? null : portOf(t)
-        return (
-          <div key={t.id} className="bl-row">
-            <div className="bl-label">{t.sid !== sid ? <span dangerouslySetInnerHTML={{ __html: session(t.sid) }} /> : 'This session'}</div>
-            <div>
-              <span className="bl-value">{t.title}</span>
-              {port && <> · <a href={`http://localhost:${port}/`} target="_blank" rel="noopener">http://localhost:{port}/</a></>}
-              {' · '}<button className="link" onClick={() => setLog(t.id)}>Log</button>
-              <div className="bl-note mono">{t.command.slice(0, 160)}</div>
-            </div>
-          </div>
-        )
-      })}
-    </div>
-    {log && <TasksDialog first={log} onClose={() => setLog(null)} />}
-  </>
 }
 
 function LiveRow({ sid, x }: { sid: string; x: LiveEntry }) {

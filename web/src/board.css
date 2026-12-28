@@ -283,9 +283,6 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .bl-list-head { font-weight: 650; padding: 3px 0 1px; }
 /* A bullet list: the reaction button of a line shows at its bullet. */
 .bl-lines { margin: 2px 0 2px; padding-left: 0; }
-.board-fold { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 5px; padding: 0; border: none; background: none; font-size: calc(12px * var(--fs, 1)); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--text); cursor: pointer; }
-.board-fold .chevron { transition: transform .15s; }
-.board-fold.on .chevron { transform: rotate(90deg); }
 
 /* In work: one column. A crossed-off step has its check at the right edge, level with its text. */
 .bw-who { display: flex; align-items: center; gap: 6px; font-weight: 650; }
