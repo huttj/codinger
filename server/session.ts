@@ -29,6 +29,7 @@ import { Proc } from './proc.ts'
 import { adoptBridge, fromClaudeArgs, spawnBridge, type BridgeState, type Channel } from './bridge.ts'
 import './acp.ts'
 import './codex.ts'
+import type { McpCommand } from './chrome.ts'
 import { claudeVersion, findBin, providers } from './providers.ts'
 import { PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
 import { keepMediaIn } from './media.ts'
@@ -78,7 +79,7 @@ export class Session {
   private outstanding = 0        // turns sent but not yet finished
   private background = 0         // background tasks (shells, agents) the process is running
   private sleepTimer: NodeJS.Timeout | null = null
-  private newPrompt = false      // renewPrompt wrote a new system prompt: end the process when it can sleep
+  private newStart = false       // the next message needs a new process (a new system prompt, or MCP servers): end this one when it can sleep
   private stopping = false       // we asked the process to end (sleep, close, delete)
   private interrupted = false
   private authRetry: number | null = null  // a message that failed for want of a login, to send again
@@ -144,7 +145,7 @@ export class Session {
     const bin = findBin(id)
     if (!bin) throw new Error(`${PROVIDER_NAMES[id].cli} is not installed on this machine`)
     const { args, prompt } = this.launch()
-    return { meta: m, bin, prompt: fs.readFileSync(this.promptFile(prompt, true), 'utf8'), ...fromClaudeArgs(args), env: childEnv() }
+    return { meta: m, bin, prompt: fs.readFileSync(this.promptFile(prompt, true), 'utf8'), ...fromClaudeArgs(args), servers: (this.hooks.mcpServers(this) ?? {}) as Record<string, McpCommand>, env: childEnv() }
   }
 
   // A one-off call on this conversation through its agent CLI (server/agentcall.ts): forked, not kept,
@@ -226,7 +227,8 @@ export class Session {
       return
     }
     // A new system prompt waits for the process to end: end it now, so the next message starts with it.
-    if (this.newPrompt) { this.newPrompt = false; this.stop(); return }
+    // Not while the agent's bridge still holds a message of yours: its turn starts next.
+    if (this.newStart) { if (!this.proc?.waits) { this.newStart = false; this.stop() } return }
     if (this.sleepTimer) return
     this.sleepTimer = setTimeout(() => {
       this.sleepTimer = null
@@ -240,7 +242,7 @@ export class Session {
     // A process that is on its way out (asleep, closed) takes no more input; start a new one.
     if (this.proc && !this.stopping) return
     this.stopping = false
-    this.newPrompt = false   // this process starts with the newest prompt file
+    this.newStart = false   // this process starts with the newest prompt file
     const m = this.meta
     if (!this.claude) {
       if (!fs.existsSync(m.cwd)) throw new Error(`Directory not found: ${m.cwd}`)
@@ -416,6 +418,8 @@ export class Session {
   // a process started later gets them from the mcpServers hook.
   setMcp(servers: Record<string, unknown>) {
     if (!this.proc || this.stopping) return
+    // The other agent CLIs take them when they open the conversation (server/codex.ts, server/acp.ts).
+    if (!this.claude) { this.newStart = true; this.scheduleSleep(); return }
     this.write({ type: 'control_request', request_id: `mcp-${randomUUID()}`, request: { subtype: 'mcp_set_servers', servers } })
   }
 
@@ -439,7 +443,7 @@ export class Session {
     promptFile(this.meta.id, built)
     this.meta.promptBase = promptHash(built)
     this.meta.promptChanged = undefined
-    if (this.proc) { this.newPrompt = true; this.scheduleSleep() }
+    if (this.proc) { this.newStart = true; this.scheduleSleep() }
     this.hooks.meta(this)
   }
 

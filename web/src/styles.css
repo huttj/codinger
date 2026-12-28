@@ -1529,6 +1529,8 @@ mark.hl-purple { --hl: #8e4ec6; }
 }
 .hold-to .link { padding: 0; font-size: inherit; }
 .hold-card .mail-text { margin-top: 4px; }
+.hold-setup { font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); }
+.hold-setup button.link { font: inherit; height: auto; padding: 0; margin: 0; border: none; background: none; color: var(--accent); text-decoration: underline; }
 .hold-cost { margin-top: 4px; font-size: calc(12px * var(--fs, 1)); color: var(--warn); }
 .hold-card .perm-actions button { padding: 3px 10px; font-size: calc(12.5px * var(--fs, 1)); }
 .hold-card.answered { border-left-color: color-mix(in srgb, var(--ok) 55%, var(--line)); }
@@ -2061,6 +2063,11 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .menu.menu-side { right: calc(100% + 6px); top: -5px; }
 .menu.menu-side::after { content: ''; position: absolute; left: 100%; top: 0; bottom: 0; width: 8px; }
 .head-actions .menu button.menu-check { display: flex; align-items: center; gap: 6px; }
+/* The session's menu: an icon before each label, and the check of an item that is on at the right. */
+.head-actions .icon-menu > button, .head-actions .icon-menu > .menu-sub-wrap > button { display: flex; align-items: center; gap: 8px; }
+.icon-menu > button > svg, .icon-menu > .menu-sub-wrap > button > svg { flex: none; }
+.icon-menu > .menu-sub-wrap > button > span { flex: 1; }
+.icon-menu > button > .menu-on { margin-left: auto; }
 .menu-check > span { width: 13px; display: inline-flex; }
 .menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 6px; width: auto; }
 .head-actions button.autopilot-on { border-color: var(--accent); color: var(--accent); }

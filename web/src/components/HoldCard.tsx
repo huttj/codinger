@@ -2,11 +2,13 @@ import { useState } from 'react'
 import type { LocalApp } from '../../../shared/apps.ts'
 import type { ChromeAsk, E2eAsk, Mail, OutMail, SessionMeta, StartAsk } from '../../../shared/types.ts'
 import { api, globalId, select, workspaces, wsOf, here, useStore, idFrom, machineOf, labelOf } from '../store.ts'
+import { CHROME_SETTING, chromeName, providerOf } from '../../../shared/providers.ts'
+import { ChromeLink } from './ChromeLink.tsx'
 import { shortPath } from './DirPicker.tsx'
 import { renderMd } from '../util.ts'
 import { cacheOf, minutes, money, toggleMoney, useNow } from '../cache.ts'
 import { showApp } from './Artifacts.tsx'
-import { AppIcon, CacheIcon, CacheOffIcon, CheckIcon, GlobeIcon, LockedIcon, MailIcon, XIcon } from './Icons.tsx'
+import { AppIcon, CacheIcon, CacheOffIcon, CheckIcon, ChromeIcon, LockedIcon, MailIcon, XIcon } from './Icons.tsx'
 
 // A message this session wants to send that waits for your yes or no (server/mail.ts, post()):
 // the receiver is archived, in another workspace, or has an expired cache. Or a read of a session
@@ -223,21 +225,23 @@ export function EncryptionAsk({ sid, a }: { sid: string; a: E2eAsk }) {
   )
 }
 
-// The agent asks for Claude in Chrome (use_chrome, server/chrome.ts), once for the session.
+// The agent asks for your Chrome (use_chrome, server/chrome.ts), once for the session.
 export function ChromeCard({ sid, a }: { sid: string; a: ChromeAsk }) {
+  const m = useStore().sessions.find((s) => s.id === sid), id = m ? providerOf(m) : 'claude'
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const answer = async (yes: boolean) => { setBusy(true); try { await api(`/api/sessions/${sid}/chrome/${a.id}`, 'POST', { yes, note }) } catch { /* shown */ } finally { setBusy(false) } }
   return (
     <div className={`ask-card hold-card${a.answer ? ` answered ${a.answer === 'yes' ? 'sent' : 'dropped'}` : ''}`} data-pid="chrome-ask">
       <div className="ask-head">
-        <span className="ask-tag"><GlobeIcon size={11} /> Chrome</span>
-        <span className="hold-to"><b>Use your Chrome in this session</b></span>
+        <span className="ask-tag"><ChromeIcon size={11} /> Chrome</span>
+        <span className="hold-to"><b>{chromeName(id)}, for this session</b></span>
         {a.answer && <span className={`hold-state ${a.answer === 'yes' ? 'ok' : 'muted'}`}>{a.answer === 'yes' ? <><CheckIcon size={12} /> Allowed</> : <><XIcon size={12} /> Not allowed</>}</span>}
       </div>
       <div className="mail-text">{a.reason}</div>
       {!a.answer && <>
         <div className="hold-cost">The agent can then work in your Chrome with your sign-ins, until you turn it off in the session’s menu.</div>
+        {id !== 'claude' && <div className="hold-setup">Chrome must allow it too. Turn on remote debugging once at <ChromeLink url={CHROME_SETTING} text={CHROME_SETTING} />, and press Allow when Chrome asks.</div>}
         <div className="perm-actions">
           <button className="primary" disabled={busy} onClick={() => void answer(true)}>Allow</button>
           <input placeholder="Note to this session" value={note} onChange={(x) => setNote(x.target.value)} />

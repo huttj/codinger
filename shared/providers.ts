@@ -17,6 +17,11 @@ export const PROVIDER_NAMES: Record<ProviderId, { name: string; cli: string; mak
   copilot: { name: 'Copilot', cli: 'Copilot CLI', maker: 'GitHub', bin: 'copilot', install: 'npm install -g @github/copilot' },
 }
 
+// Where you let another program connect to the Chrome that runs (Chrome 144 or later).
+export const CHROME_SETTING = 'chrome://inspect/#remote-debugging'
+// Work in the user's own Chrome, named after the agent (server/chrome.ts): Claude in Chrome, Gemini in Chrome.
+export const chromeName = (id: ProviderId) => `${PROVIDER_NAMES[id].name} in Chrome`
+
 export type ProviderModel = { id: string; label: string; context?: number }
 
 // The New Session dialog's three menus, the same for every agent: a model (a family: Opus,

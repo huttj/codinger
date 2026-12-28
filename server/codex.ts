@@ -39,7 +39,11 @@ class Codex extends Bridge {
       developerInstructions: this.o.prompt,
       config: {
         // Codinger's tools, which it approves itself.
-        ...(this.o.mcpUrl ? { mcp_servers: { codinger: { url: this.o.mcpUrl, default_tools_approval_mode: 'approve' } } } : {}),
+        mcp_servers: {
+          ...(this.o.mcpUrl ? { codinger: { url: this.o.mcpUrl, default_tools_approval_mode: 'approve' } } : {}),
+          // The first start of a server can download it (npx).
+          ...Object.fromEntries(Object.entries(this.o.servers).map(([n, s]) => [n, { command: s.command, args: s.args, startup_timeout_sec: 60 }])),
+        },
         sandbox_workspace_write: { writable_roots: this.o.dirs, network_access: true },
         ...(this.o.meta.effort ? { model_reasoning_effort: this.o.meta.effort } : {}),
       },

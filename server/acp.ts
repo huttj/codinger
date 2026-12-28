@@ -50,7 +50,10 @@ class Acp extends Bridge {
     const append = this.x.caps?._meta?.antigravity?.systemPrompt?.append
     return {
       cwd: this.o.meta.cwd,
-      mcpServers: this.o.mcpUrl ? [{ type: 'http', name: 'codinger', url: this.o.mcpUrl, headers: [] }] : [],
+      mcpServers: [
+        ...(this.o.mcpUrl ? [{ type: 'http', name: 'codinger', url: this.o.mcpUrl, headers: [] }] : []),
+        ...Object.entries(this.o.servers).map(([name, s]) => ({ name, command: s.command, args: s.args, env: [] })),
+      ],
       ...(this.o.dirs.length && this.x.caps?.sessionCapabilities?.additionalDirectories ? { additionalDirectories: this.o.dirs } : {}),
       ...(append ? { _meta: { antigravity: { systemPrompt: { append: this.o.prompt } } } } : {}),
     }
@@ -278,7 +281,16 @@ class Acp extends Bridge {
 // kind as Claude Code names that kind of tool (Antigravity's run_command is Bash), else their own name.
 const KINDS: Record<string, string> = { execute: 'Bash', edit: 'Edit', read: 'Read', search: 'Grep', fetch: 'WebFetch', delete: 'Delete', move: 'Move' }
 const MCP = /^(?:mcp_+)?(codinger)(?:-|_+)([a-z][a-z0-9_]*)$/i
+// Antigravity shows a call of an MCP tool as a shell command, "MCP Tool set_look", with the server, the
+// tool and its arguments in the input. A real shell command has a command line there.
+function mcpCall(tc: any): { name: string; args: Record<string, unknown> } | null {
+  const r = tc.rawInput
+  if (!r || typeof r !== 'object' || typeof r.ServerName !== 'string' || typeof r.ToolName !== 'string' || 'CommandLine' in r || tc.title !== `MCP Tool ${r.ToolName}`) return null
+  return { name: `mcp__${r.ServerName}__${r.ToolName}`, args: r.Arguments && typeof r.Arguments === 'object' ? r.Arguments : {} }
+}
 function toolName(tc: any): string {
+  const call = mcpCall(tc)
+  if (call) return call.name
   if (tc.kind !== 'execute') for (const n of [tc.name, tc.title]) {
     const m = typeof n === 'string' ? n.match(MCP) : null
     if (m) return `mcp__${m[1].toLowerCase()}__${m[2]}`
@@ -288,6 +300,8 @@ function toolName(tc: any): string {
 
 // A tool call's input for the transcript: what it does first (toolSummary reads command, file_path, description).
 function toolInput(tc: any): Record<string, unknown> {
+  const call = mcpCall(tc)
+  if (call) return call.args
   const raw = tc.rawInput && typeof tc.rawInput === 'object' ? tc.rawInput : tc.args && typeof tc.args === 'object' ? tc.args : {}
   const file = tc.locations?.[0]?.path
   return { ...(tc.kind === 'execute' && tc.title ? { command: tc.title } : {}), ...(file ? { file_path: file } : {}), ...(tc.title ? { description: tc.title } : {}), ...raw }

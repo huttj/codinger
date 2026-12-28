@@ -9,6 +9,7 @@
 // The CLI runs under Proc, so a busy one outlives a server restart like claude does. All of
 // a Bridge's own state is plain data (state()), handed on with the process.
 
+import type { McpCommand } from './chrome.ts'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import type { AgentLimits, AgentTokens, PermissionMode, SessionMeta } from '../shared/types.ts'
@@ -18,6 +19,7 @@ import { Proc } from './proc.ts'
 // What Session needs of its process: a claude Proc, or a Bridge over another CLI's Proc.
 export interface Channel {
   readonly key: string
+  readonly waits?: boolean   // it holds a message of yours for its next turn
   start(onLine: (line: string) => void, onExit: (code: number | null, signal: NodeJS.Signals | null) => void): void
   write(s: string): void
   kill(): void
@@ -31,6 +33,7 @@ export type BridgeOpts = {
   prompt: string          // Codinger's system prompt, added to the CLI's own
   mcpUrl: string | null   // Codinger's MCP server for this session (HTTP)
   dirs: string[]          // more folders it may write to (the artifacts folder)
+  servers: Record<string, McpCommand>   // more MCP servers the session has on (server/chrome.ts)
   allowed: string[]       // tools approved in advance, as claude names them (mcp__codinger__set_title)
   env: NodeJS.ProcessEnv
   // A one-off call on the conversation (server/agentcall.ts): the CLI forks it and does not keep the
@@ -72,6 +75,8 @@ export abstract class Bridge implements Channel {
     }
   }
 
+  // A prompt sent during a turn waits here, and goes out when the turn ends (Codex, ACP).
+  get waits() { return !!(this.st.extra as { waiting?: unknown[] } | undefined)?.waiting?.length }
   get key() { return this.proc.key }
   kill() { this.proc.kill() }
   stderrTail() { return this.proc.stderrTail() }
@@ -115,7 +120,7 @@ export abstract class Bridge implements Channel {
       if (r.subtype === 'interrupt') this.interrupt()
       else if (r.subtype === 'set_permission_mode') { this.st.mode = r.mode; this.setMode(r.mode) }
       else if (r.subtype === 'set_effort') this.setEffort(r.effort)
-      // initialize (the command list comes with the session) and mcp_set_servers: nothing to do yet.
+      // initialize: nothing to do, the command list comes with the session.
       return
     }
     if (msg.type === 'control_response') {

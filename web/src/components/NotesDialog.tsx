@@ -34,7 +34,7 @@ const big = (m: SessionMeta, max: number) => m.context.used >= max
 export function notesItem(m: SessionMeta, max = KEEP_WARM.max) {
   const n = m.notes ?? {}
   const warn = big(m, max)
-  const label = n.running === 'notes' ? 'Writing notes…' : n.at ? `Notes · ${clock(n.at)}` : 'Notes'
+  const label = n.running === 'notes' ? 'Writing notes' : n.at ? `Notes · ${clock(n.at)}` : 'Notes'
   return { label, warn: !!(n.off || warn), busy: !!n.running, tip: [warn, m.provider ? '' : keepWarm(m)].filter(Boolean).join(' ') }
 }
 

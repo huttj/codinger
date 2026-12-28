@@ -675,6 +675,7 @@ startE2eTool({
 })
 startChrome({
   meta: (id) => sessions.get(id)?.meta, apply: (id) => { const s = sessions.get(id); if (s) s.setMcp(serversOn(s.meta)) },
+  say: (id, text) => sessions.get(id)?.notice(text),
   changed: metaChanged, push: notify, note: (id, text) => { const s = sessions.get(id); if (s) noteTo(s, text) },
 })
 startRemoteMail({
@@ -2187,9 +2188,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (body.encryptedOnly === false && s.meta.apps?.find((x) => x.id === c)?.encryptedOnly && !mayE2e(req.headers, who)) throw new HttpError(403, 'Take “encrypted only” off on the machine itself, or in a paired browser')
       try { answerApp(s.meta, String(c), body.open === true, { encryptedOnly: typeof body.encryptedOnly === 'boolean' ? body.encryptedOnly : undefined, note: String(body.note ?? '') }) } catch (e) { throw new HttpError(400, (e as Error).message) }
       return send(res, 200, { ok: true })
-    // Your answer on a request for Claude in Chrome (use_chrome), or with no request: on or off, from the menu.
+    // Your answer on a request for the user's Chrome (use_chrome), or with no request: on or off, from the menu.
     case 'chrome':
-      if (providerOf(s.meta) !== 'claude') throw new HttpError(400, 'Claude in Chrome works only in Claude Code sessions')
       try { if (c) answerChrome(s.meta, c, body.yes === true, String(body.note ?? '')); else setChrome(s.meta, body.on === true) } catch (e) { throw new HttpError(400, (e as Error).message) }
       return send(res, 200, { ok: true })
     // Your answer to what this session asked for with hub_encryption.
@@ -2316,7 +2316,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, why ? deny(why) : {})
     }
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
-    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look), chromeTool(look)] : []), artifactTool(look), fileTool(look), boardTool(look), e2eTool(look), appTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
+    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), chromeTool(look), artifactTool(look), fileTool(look), boardTool(look), e2eTool(look), appTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
     // The web UI asks this first; here it is a machine's own page.
     if (url.pathname === '/_remote/whoami') return send(res, 200, { web: false })
     // A page of another machine's app or artifact shows only at an address of its own (server/apps.ts, doorTo):

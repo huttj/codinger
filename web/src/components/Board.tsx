@@ -23,6 +23,7 @@ import { Lucide } from './BoardIcons.tsx'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { critterUrl } from '../critterIcon.tsx'
 import { sessionUrl } from '../url.ts'
+import { ChromeLink } from './ChromeLink.tsx'
 import { IconText } from './IconText.tsx'
 import { ChevronIcon, CommentIcon, PlusIcon, UndoIcon, XIcon } from './Icons.tsx'
 import type { Task } from '../../../shared/types.ts'
@@ -998,18 +999,6 @@ function LiveRow({ sid, x }: { sid: string; x: LiveEntry }) {
       </div>}
     </div>
   )
-}
-
-// A chrome:// page: a page cannot open one, so Codinger opens it in Chrome (server/index.ts open-url).
-// Where it cannot (not a Mac, a remote page), a click copies the address.
-function ChromeLink({ url, text }: { url: string; text: string }) {
-  const [note, setNote] = useState('')
-  const go = async () => {
-    try { await api('/api/open-url', 'POST', { url }); setNote('Opened in Chrome') }
-    catch { await navigator.clipboard.writeText(url).catch(() => {}); setNote('Copied: paste it in the address bar') }
-    setTimeout(() => setNote(''), 2500)
-  }
-  return <><button className="link bl-value" onClick={() => void go()}><IconText text={text} /></button>{note && <span className="muted bl-flash"> {note}</span>}</>
 }
 
 // What a session in In work does now, as small as a tag; on a minimized card, only its icon.

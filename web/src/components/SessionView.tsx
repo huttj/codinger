@@ -1,7 +1,7 @@
 import { LockedNote, OnlyMark } from './Encryption.tsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AgentLogo } from './AgentLogos.tsx'
-import { effortLabel, effortsFor, LIVE_EFFORT, PROVIDER_NAMES, providerOf } from '../../../shared/providers.ts'
+import { chromeName, effortLabel, effortsFor, LIVE_EFFORT, PROVIDER_NAMES, providerOf } from '../../../shared/providers.ts'
 import { useProviders } from '../providers.ts'
 import type { BgTask, Mail, PermissionMode, SessionMeta, SlashCommand } from '../../../shared/types.ts'
 import { MAX_RUN } from '../../../shared/mail.ts'
@@ -18,7 +18,7 @@ import { hasPreview, useEditedApps } from './Artifacts.tsx'
 import { SidePanel } from './SidePanel.tsx'
 import { revealItem, useItems } from '../items.ts'
 import { confirmDialog } from './ConfirmDialog.tsx'
-import { ArchiveBoxIcon, ArchiveRestoreIcon, BotIcon, BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, GlobeIcon, MailIcon, MoreVIcon, PanelIcon, SendIcon, StarIcon, StopIcon, TerminalIcon, TimerIcon, UndoIcon, XIcon } from './Icons.tsx'
+import { ArchiveBoxIcon, ArchiveRestoreIcon, BotIcon, BrainIcon, CheckIcon, ChevronIcon, ChildrenIcon, ClipIcon, FolderIcon, AutopilotIcon, ChromeIcon, FreshIcon, ModeIcon, NotesIcon, PlugIcon, ShareIcon, TrashIcon, WorkspaceIcon, MailIcon, MoreVIcon, PanelIcon, SendIcon, StarIcon, StopIcon, TerminalIcon, TimerIcon, UndoIcon, XIcon } from './Icons.tsx'
 import { hasChrome } from '../../../shared/flags.ts'
 import { renderInline } from '../util.ts'
 import { isReaction } from '../emoji.ts'
@@ -200,8 +200,8 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
           <span className="muted head-agent" data-tip={`${PROVIDER_NAMES[providerOf(m)].name}, through ${PROVIDER_NAMES[providerOf(m)].cli}`}><AgentLogo id={providerOf(m)} size={13} /></span>
           {model && <span className="muted head-model" title={m.model?.includes('-') ? undefined : 'Model used for this choice last time'}>{model}</span>}
           <EffortChip m={m} />
-          {/* Claude in Chrome (--chrome, or turned on later): the agent has the browser tools and works in your Chrome. */}
-          {(m.chrome || hasChrome(m.flags)) && <span className="muted head-browser" data-pid="head-browser" data-tip="Claude in Chrome is on: the agent can use your Chrome, with your sign-ins"><GlobeIcon size={13} />Chrome</span>}
+          {/* The user's Chrome (--chrome, or turned on later): the agent has the browser tools and works in your Chrome. */}
+          {(m.chrome || hasChrome(m.flags)) && <span className="muted head-browser" data-pid="head-browser" data-tip={`${chromeName(providerOf(m))} is on: the agent can use your Chrome, with your sign-ins`}><ChromeIcon size={13} />Chrome</span>}
           <IdChip m={m} />
           {parent && <button className="link head-parent" title="Show the session that started this one" onClick={() => select(parent.id)}>from {parent.title}</button>}
           {/* Its transcript is public: say so, one click from its link. */}
@@ -307,7 +307,7 @@ function ChildrenButton({ m }: { m: SessionMeta }) {
 // The menu, or its autopilot panel, or closed.
 type Menu = null | 'list' | 'autopilot'
 
-// The permission mode, autopilot, Close and the rest, out of the way behind one button. Stop is
+// The permission mode, autopilot, Archive and the rest, out of the way behind one button. Stop is
 // in the composer.
 function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta; open: Menu; setOpen(v: Menu): void; onPublish(): void; onDialog(d: 'notes' | 'mcp' | 'fresh'): void }) {
   const box = useRef<HTMLDivElement>(null)
@@ -323,9 +323,9 @@ function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta
   // item or the submenu (a tap opens it too).
   const [sub, setSub] = useState<null | 'mode' | 'ws'>(null)
   useEffect(() => setSub(null), [open])
-  const subMenu = (key: 'mode' | 'ws', label: React.ReactNode, list: React.ReactNode) => (
+  const subMenu = (key: 'mode' | 'ws', icon: React.ReactNode, label: React.ReactNode, list: React.ReactNode) => (
     <div key={key} className="menu-sub-wrap" onMouseEnter={() => setSub(key)} onMouseLeave={() => setSub(null)}>
-      <button className={`menu-sub${sub === key ? ' on' : ''}`} onClick={() => setSub(sub === key ? null : key)}><span>{label}</span><ChevronIcon size={11} /></button>
+      <button className={`menu-sub${sub === key ? ' on' : ''}`} onClick={() => setSub(sub === key ? null : key)}>{icon}<span>{label}</span><ChevronIcon size={11} /></button>
       {sub === key && <div className="menu menu-side">{list}</div>}
     </div>
   )
@@ -334,7 +334,7 @@ function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta
   const notes = notesItem(m, useStore().settings.keepWarmMax)
   const items = [
     // The mode that is on names the item; the submenu has them all.
-    worker && subMenu('mode', MODES.find((x) => x.v === m.permissionMode)?.label ?? 'Permission mode', <>
+    worker && subMenu('mode', <ModeIcon size={14} />, MODES.find((x) => x.v === m.permissionMode)?.label ?? 'Permission mode', <>
       <div className="menu-label">Permission mode</div>
       {MODES.map((x) => (
         <button key={x.v} className="menu-check" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { permissionMode: x.v }))}>
@@ -343,21 +343,21 @@ function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta
       ))}
     </>),
     worker && <button key="autopilot" className={autopilotOn(m) ? 'autopilot-on' : ''} onClick={() => setOpen('autopilot')}>
-      {autopilotOn(m) ? `Autopilot · ${budgetLabel(ap!.unit, Math.max(0, ap!.budget - ap!.used))} left` : 'Autopilot'}
+      <AutopilotIcon size={14} />{autopilotOn(m) ? `Autopilot · ${budgetLabel(ap!.unit, Math.max(0, ap!.budget - ap!.used))} left` : 'Autopilot'}
     </button>,
-    send.length > 0 && subMenu('ws', 'Workspace', send.map((x) => <button key={x.label} className="menu-icon-item" onClick={act(x.run)}>{x.icon}{x.label}</button>)),
+    send.length > 0 && subMenu('ws', <WorkspaceIcon size={14} />, 'Workspace', send.map((x) => <button key={x.label} className="menu-icon-item" onClick={act(x.run)}>{x.icon}{x.label}</button>)),
     worker && <hr key="sep2" />,
-    worker && m.started && <button key="notes" className={`menu-notes${notes.warn ? ' warn' : notes.busy ? ' busy' : ''}`} data-tip={notes.tip || undefined} onClick={act(() => onDialog('notes'))}>{notes.label}</button>,
-    worker && !m.provider && m.mcp && <button key="mcp" className={m.mcp.missing ? 'warn' : ''} onClick={act(() => onDialog('mcp'))}>{m.mcp.missing ? 'MCPs · Refresh?' : `MCPs · ${m.mcp.on.length || 'none'}`}</button>,
+    worker && m.started && <button key="notes" className={`menu-notes${notes.warn ? ' warn' : notes.busy ? ' busy' : ''}`} data-tip={notes.tip || undefined} onClick={act(() => onDialog('notes'))}><NotesIcon size={14} />{notes.label}</button>,
+    worker && !m.provider && m.mcp && <button key="mcp" className={m.mcp.missing ? 'warn' : ''} onClick={act(() => onDialog('mcp'))}><PlugIcon size={14} />{m.mcp.missing ? 'MCPs · Refresh?' : `MCPs · ${m.mcp.on.length || 'none'}`}</button>,
     // A session that started with --chrome keeps it: only one turned on later can go off.
-    worker && !m.provider && !hasChrome(m.flags) && <button key="chrome" className="menu-check" onClick={act(() => api(`/api/sessions/${m.id}/chrome`, 'POST', { on: !m.chrome }))}>
-      <span>{m.chrome && <CheckIcon size={13} />}</span>Claude in Chrome
+    worker && !hasChrome(m.flags) && <button key="chrome" aria-pressed={!!m.chrome} onClick={act(() => api(`/api/sessions/${m.id}/chrome`, 'POST', { on: !m.chrome }))}>
+      <ChromeIcon size={14} />{chromeName(providerOf(m))}{m.chrome && <CheckIcon className="menu-on" size={13} />}
     </button>,
-    <button key="fresh" disabled={m.status === 'working' || m.status === 'permission' || !m.started} onClick={act(() => onDialog('fresh'))}>Start fresh from notes…</button>,
-    worker && <button key="publish" onClick={act(onPublish)}>{m.share ? 'Published transcript' : 'Publish transcript'}</button>,
-    worker && !m.archived && <button key="close" title="Archive session" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: true }))}>Close</button>,
-    worker && m.archived && <button key="reopen" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: false }))}>Reopen</button>,
-    worker && m.archived && <button key="delete" className="danger" title={m.provider ? 'Remove from Codinger' : 'Remove from Codinger (it stays in Resume)'} onClick={act(async () => { if (await confirmDialog({ title: `Delete “${m.title}” from Codinger?`, body: m.provider ? `${PROVIDER_NAMES[m.provider].cli} keeps its own transcript, but Codinger cannot open it again yet.` : 'Claude Code keeps its own transcript, so you can still find it under Resume.', action: 'Delete', danger: true })) return api(`/api/sessions/${m.id}`, 'DELETE').then(deselect) })}>Delete</button>,
+    <button key="fresh" disabled={m.status === 'working' || m.status === 'permission' || !m.started} onClick={act(() => onDialog('fresh'))}><FreshIcon size={14} />Start fresh from notes</button>,
+    worker && <button key="publish" onClick={act(onPublish)}><ShareIcon size={14} />{m.share ? 'Published transcript' : 'Publish transcript'}</button>,
+    worker && !m.archived && <button key="archive" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: true }))}><ArchiveBoxIcon size={14} />Archive</button>,
+    worker && m.archived && <button key="reopen" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: false }))}><ArchiveRestoreIcon size={14} />Reopen</button>,
+    worker && m.archived && <button key="delete" className="danger" title={m.provider ? 'Remove from Codinger' : 'Remove from Codinger (it stays in Resume)'} onClick={act(async () => { if (await confirmDialog({ title: `Delete “${m.title}” from Codinger?`, body: m.provider ? `${PROVIDER_NAMES[m.provider].cli} keeps its own transcript, but Codinger cannot open it again yet.` : 'Claude Code keeps its own transcript, so you can still find it under Resume.', action: 'Delete', danger: true })) return api(`/api/sessions/${m.id}`, 'DELETE').then(deselect) })}><TrashIcon size={14} />Delete</button>,
   ].filter(Boolean)
   // Press, drag to an item and release to choose it, as in a native menu (pressMenu.ts).
   const pressed = useRef(false)
@@ -373,7 +373,7 @@ function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta
   return (
     <div className="menu-wrap" ref={box}>
       <button className={`icon-tall${open ? ' on' : ''}`} aria-label="More" onPointerDown={press} onClick={toggle}><MoreVIcon size={15} /></button>
-      {open === 'list' && <div className="menu">{items}</div>}
+      {open === 'list' && <div className="menu icon-menu">{items}</div>}
       {open === 'autopilot' && <AutopilotPanel m={m} onClose={() => setOpen(null)} />}
     </div>
   )

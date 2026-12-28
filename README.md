@@ -174,9 +174,11 @@ working on Codinger can turn it on with
   servers with the tokens each one adds, Claude Code flags (`--effort`, `--chrome`,
   `--add-dir`, any flag you type), the workspace, and the session it is a sub-task of. A
   link can open the dialog with its fields filled in (`?new&cwd=…&title=…&prompt=…`).
-- **Claude in Chrome** can also go on after a session starts: the agent asks with a block in the
-  session, and you answer once for that session. The session's menu turns it on and off. The
-  process does not restart, and the prompt cache stays valid.
+- **Your own Chrome** can go on after a session starts (Claude in Chrome, ChatGPT in Chrome, Gemini
+  in Chrome): the agent asks with a block in the session, and you answer once for that session. The
+  session's menu turns it on and off. Claude uses its Chrome extension, and its process does not
+  restart. The other agents use Chrome DevTools MCP: turn on remote debugging once at
+  `chrome://inspect/#remote-debugging`, and press Allow when Chrome asks.
 - **⌘K** (Ctrl+K off a Mac) opens the command palette: the sessions (archived ones too), the
   artifacts, the tasks, the folders and the files of the open session. It also lists every
   Claude Code conversation on this machine that is not in Codinger, terminal ones included;
@@ -185,7 +187,7 @@ working on Codinger can turn it on with
   built-ins, your skills, project commands. A message that is just a slash command runs it
   as if typed at the `claude` prompt (`/model sonnet`, `/clear`, `/context`, `/code-review`…).
   The few that only exist in the interactive terminal UI (`/doctor`, `/color`…) are left out.
-- **Close** (header, or × on a sidebar row) ends the process and moves the session to
+- **Archive** (session menu, or × on a sidebar row) ends the process and moves the session to
   Archived. **Reopen** brings it back; **Delete** removes it from Codinger (Claude Code keeps
   its own copy, so the palette still finds it).
 - The sidebar is resizable: drag the edge, double-click to reset.
