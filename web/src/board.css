@@ -234,14 +234,18 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 
 /* The foot: the age, the category and the sessions at the left; the actions at the right. It never wraps. */
 .bi-foot { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; margin-top: auto; padding-top: 6px; }
+/* Words that gave way to their icons (Foot in Board.tsx). */
+.bi-foot[data-fit*="1"] .bi-clear > span, .bi-foot[data-fit*="2"] .bi-files .reply-btn[data-short] > span, .bi-foot[data-fit*="3"] .bi-tag > .tag-name { display: none; }
+.bi-foot[data-fit*="3"] .bi-tag { flex: none; justify-content: center; box-sizing: border-box; width: 18px; height: 18px; padding: 0; }
 .bi-time { font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); white-space: nowrap; flex: none; }
-.bi-foot .reply-btn { padding: 1px 8px; border-radius: 4px; flex: none; }
+.bi-foot .reply-btn { min-height: calc(22px * var(--fs, 1)); padding: 1px 8px; border-radius: 4px; flex: none; }
 .bi-foot .bi-primary { color: var(--text); font-weight: 600; }
 /* The category: a tiny pill with its icon and name, in its colour. Its name gives way first. */
 .bi-tag { --c: var(--muted); display: inline-flex; align-items: center; gap: 3px; min-width: 0; flex: 0 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   border: 1px solid color-mix(in srgb, var(--c) 35%, var(--line)); background: color-mix(in srgb, var(--c) 8%, var(--card)); color: color-mix(in srgb, var(--c) 85%, var(--text));
   border-radius: 4px; padding: 0 4px 0 3px; margin: -2px 0; font-size: calc(11px * var(--fs, 1)); line-height: 16px; font-weight: 600; text-transform: capitalize; }
 .bi-tag .icon { flex: none; }
+.tag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bi-tag.only-icon { flex: none; justify-content: center; box-sizing: border-box; width: 18px; height: 18px; padding: 0; }
 /* The colours of the categories (the swarm board artifact's). */
 .bi-tag.t-code { --c: light-dark(#3b6fd4, #86a8f0); }

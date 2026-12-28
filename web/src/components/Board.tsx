@@ -431,10 +431,10 @@ function copyOnClick(e: React.MouseEvent) {
 // or the box for a value, the thread, then a foot with the age, the category and the sessions at
 // the left, and Reply and the primary action at the right. Reply opens a comment on the title, as
 // in the chat. Only an item that blocks work is red; an important one has a glowing border.
-const PRIMARY: Partial<Record<BoardItem['kind'], { act: BoardDraft['act']; label: string; icon: string }>> = {
+const PRIMARY: Partial<Record<BoardItem['kind'], { act: BoardDraft['act']; label: string; icon?: string }>> = {
   info: { act: 'ack', label: 'Got it', icon: 'ack' },
   do: { act: 'done', label: 'Done', icon: 'ack' },
-  decide: { act: 'delegate', label: 'You decide', icon: 'go' },
+  decide: { act: 'delegate', label: 'You decide' },
 }
 const FOLDED: Record<string, string> = { ack: 'Got it', done: 'Done', delegate: 'You decide', hide: 'Hidden' }
 
@@ -515,19 +515,19 @@ function ItemCard({ sid, item }: { sid: string; item: BoardItem }) {
           <RichInput value={value?.text ?? ''} onChange={(t) => set('reply', { text: t })} images={value?.images ?? []} onImages={(images) => set('reply', { images })} placeholder="Type or paste here" minRows={1} />
         </div>
       )}
-      <div className="bi-foot">
+      <Foot>
         {item.tag && <TagPill tag={item.tag} />}
         <span className="bi-time" data-tip={changedSince ? `Changed ${timeAgo(item.changed)}, added ${timeAgo(item.since)}` : undefined}>{ago(changedSince ? item.changed : item.since)}</span>
         <span className="grow" />
         <Files sid={sid} files={item.files} />
         {(item.ack || answered(item)) && <button className="reply-btn" onClick={() => setOpen(false)}>Fold</button>}
-        {value && hasContent(value) && <button className="reply-btn" onClick={undo}><UndoIcon size={13} /> Clear</button>}
+        {value && hasContent(value) && <button className="reply-btn bi-clear" aria-label="Clear" data-short="Clear" data-step="1" onClick={undo}><UndoIcon size={13} /> <span>Clear</span></button>}
         {item.auto && item.sessions?.[0] && <button className="reply-btn bi-primary" onClick={() => select(item.sessions![0])}><Lucide name="go" size={13} /> Go to the session</button>}
         {primary && !item.ack && !item.auto && !(item.kind === 'decide' && item.later) && <button className="reply-btn bi-primary" data-pid={`board-${primary.act}-${item.id}`}
           // An item that asks for a value is done only with one, which goes with it.
           disabled={!!item.input && !(value && hasContent(value))}
-          onClick={() => set(primary.act, item.input && value ? { text: value.text, images: value.images } : {})}><Lucide name={primary.icon} size={13} /> {primary.label}</button>}
-      </div>
+          onClick={() => set(primary.act, item.input && value ? { text: value.text, images: value.images } : {})}>{primary.icon && <Lucide name={primary.icon} size={13} />} {primary.label}</button>}
+      </Foot>
       </>}
     </div>
   )
@@ -576,6 +576,33 @@ function Badge({ card, mini }: { card: CardLook; mini?: boolean }) {
 }
 const CardIcon = ({ card }: { card: CardLook }) => card.icon ? <span className={`card-icon${colorOf(card)}`}><WsIcon name={card.icon} size={13} /></span> : null
 
+// The last line of a card. It never wraps: when its parts do not fit, words give way to their icons, in
+// steps: Clear, then a document (which may lose the end of its name first), then the category. The words are
+// then in the tip (data-short).
+const FIT = 3
+function Foot({ children }: { children: React.ReactNode }) {
+  const el = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const f = el.current!
+    const cut = (x: Element, min = Infinity) => x.scrollWidth > x.clientWidth + 1 && x.clientWidth < min
+    const fit = () => {
+      for (let n = 0; n <= FIT; n++) {
+        f.dataset.fit = '123'.slice(0, n)
+        if (!cut(f) && ![...f.querySelectorAll('.tag-name')].some((x) => cut(x)) && ![...f.querySelectorAll('.bi-files .reply-btn > span')].some((x) => cut(x, 100))) break
+      }
+      for (const x of f.querySelectorAll<HTMLElement>('[data-short]')) {
+        if (f.dataset.fit!.includes(x.dataset.step!)) x.dataset.tip = x.dataset.short
+        else delete x.dataset.tip
+      }
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(f)
+    return () => ro.disconnect()
+  })
+  return <div ref={el} className="bi-foot">{children}</div>
+}
+
 // The documents of a card: a click opens one. Two or more are one button with their number: the
 // pointer on it shows their list, and a click keeps the list open.
 function Files({ sid, files }: { sid: string; files?: BoardFile[] }) {
@@ -609,8 +636,9 @@ function Files({ sid, files }: { sid: string; files?: BoardFile[] }) {
   }, [pinned])
   if (!files?.length) return null
   const show = (f: BoardFile) => { setHover(false); setPinned(false); openFile(sid, f.path, false, undefined, undefined, isDoc(f.path)) }
+  const nameOf = (f: BoardFile) => f.name ? stripIcons(f.name) : f.path.split(/[\\/]/).pop() ?? ''
   const label = (f: BoardFile) => <><FileTypeIcon name={f.path} /><span>{f.name ? <IconText text={f.name} /> : f.path.split(/[\\/]/).pop()}</span></>
-  if (!many) return <div className="bi-files"><button className="reply-btn" onClick={() => show(files[0])}>{label(files[0])}</button></div>
+  if (!many) return <div className="bi-files"><button className="reply-btn" aria-label={nameOf(files[0])} data-short={nameOf(files[0])} data-step="2" onClick={() => show(files[0])}>{label(files[0])}</button></div>
   // Only a mouse hovers: a tap would leave the list open after a second tap. The list is a child of
   // this box for React, so the pointer in the list is still in the box.
   return (
@@ -875,7 +903,7 @@ function Pack({ keys, children, min = 300, gap = 12 }: { keys: string[]; childre
 function TagPill({ tag, mini }: { tag: string; mini?: boolean }) {
   const known = (BOARD_TAGS as readonly string[]).includes(tag), own = ICON_CODE.exec(tag)?.[0]
   const name = known ? tag[0].toUpperCase() + tag.slice(1) : stripIcons(tag).trim()
-  return <span className={`bi-tag${known ? ` t-${tag}` : ''}${mini ? ' only-icon' : ''}`} {...(mini && name ? { 'data-tip': name, 'aria-label': name, role: 'img' } : {})}>{!own && <Lucide name={known ? tag : 'tag'} size={10} />}{mini ? own && <IconText text={own} /> : <IconText text={tag} />}</span>
+  return <span className={`bi-tag${known ? ` t-${tag}` : ''}${mini ? ' only-icon' : ''}`} {...(mini && name ? { 'data-tip': name, 'aria-label': name, role: 'img' } : { 'data-short': name, 'data-step': '3' })}>{own ? <IconText text={own} /> : <Lucide name={known ? tag : 'tag'} size={10} />}{!mini && <span className="tag-name">{own ? name : tag}</span>}</span>
 }
 
 // Sends all that is queued, as the chat's Send does, with the same count.
@@ -919,7 +947,7 @@ function LiveCards({ sid, list }: { sid: string; list: LiveEntry[] }) {
               <ul className="bl-lines">{x.lines!.map((l, i) => <ListLine key={i} sid={sid} code={`live:${x.id}`} part={`live:${x.id}:${lineText(l)}`} text={lineText(l)} marker="•" detail={typeof l === 'string' ? undefined : l} />)}</ul>
               <Progress sid={sid} id={`live:${x.id}`} card={x} />
               <Details sid={sid} code={`live:${x.id}`} id={`live:${x.id}`} text={x.details} />
-              {x.files?.length ? <div className="bi-foot"><span className="grow" /><Files sid={sid} files={x.files} /></div> : null}
+              {x.files?.length ? <Foot><span className="grow" /><Files sid={sid} files={x.files} /></Foot> : null}
               </>}
             </div>
             )
@@ -952,7 +980,7 @@ function LiveRow({ sid, x }: { sid: string; x: LiveEntry }) {
         {x.note && <CardText sid={sid} code={`live:${x.id}`} part={`live:${x.id}:note`} className="bl-note" html={renderInline(x.note)} />}
         <Progress sid={sid} id={`live:${x.id}`} card={x} />
         <Details sid={sid} code={`live:${x.id}`} id={`live:${x.id}`} text={x.details} />
-              {x.files?.length ? <div className="bi-foot"><span className="grow" /><Files sid={sid} files={x.files} /></div> : null}
+              {x.files?.length ? <Foot><span className="grow" /><Files sid={sid} files={x.files} /></Foot> : null}
       </div>}
     </div>
   )
@@ -1014,7 +1042,7 @@ function Work({ sid, ids }: { sid: string; ids: string[] }) {
                 ))}
               </ol>
             )}
-            <div className="bi-foot"><span className="bi-time" data-tip={`Updated ${timeAgo(w.t)}`}>{ago(w.t)}</span><span className="grow" /><Files sid={sid} files={w.files} /></div>
+            <Foot><span className="bi-time" data-tip={`Updated ${timeAgo(w.t)}`}>{ago(w.t)}</span><span className="grow" /><Files sid={sid} files={w.files} /></Foot>
             </>}
           </div>
         )
@@ -1103,12 +1131,12 @@ function Filed({ sid, filed, hidden }: { sid: string; filed: FiledItem[]; hidden
           {f.source && (/^\d+$/.test(f.source)
             ? <button className="link bf-source" onClick={() => showMessage(sid, f.source!)}>Show your reply in the chat</button>
             : <div className="bf-source muted" dangerouslySetInnerHTML={{ __html: renderInline(/^session:/.test(f.source) ? `[](${f.source})` : `\`${f.source}\``) }} />)}
-          <div className="bi-foot">
+          <Foot>
             {f.tag && <TagPill tag={f.tag} />}
             <span className="bi-time">{new Date(f.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
             <span className="grow" />
             <Files sid={sid} files={f.files} />
-          </div>
+          </Foot>
           </>}
         </div>
         )
