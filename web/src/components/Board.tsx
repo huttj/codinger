@@ -551,27 +551,41 @@ function miniOf(sid: string, id: string, version: number) {
 const colorOf = (c: CardLook) => c.color ? ` c-${c.color}` : ''
 // The icons and colours of the usual states, for a badge that an agent wrote with none: the first that matches.
 const STATES: [RegExp, string, BoardColor][] = [
-  [/\b(paused?|on hold|parked)\b/i, 'circle-pause', 'gray'],
-  [/\b(blocked|stuck|failed|failing|broken|error)\b/i, 'octagon-alert', 'red'],
-  [/\b(cancell?ed|dropped|rejected|closed)\b/i, 'circle-x', 'gray'],
-  [/\b(waiting|waits|pending|queued|scheduled|later|soon)\b/i, 'hourglass', 'amber'],
+  [/\b(paused?|on hold|parked|frozen)\b/i, 'circle-pause', 'gray'],
+  [/\b(under attack|at risk|risky|urgent|overdue|late|warning|careful)\b/i, 'triangle-alert', 'red'],
+  [/\b(blocked|stuck|fail(s|ed|ing)?|broken|errors?|down)\b/i, 'octagon-alert', 'red'],
+  [/\b(cancell?ed|dropped|rejected|closed|skipped|abandoned)\b/i, 'circle-x', 'gray'],
+  [/\b(your turn|needs? you|waits? for you|waiting for you|waiting on you|asks?|question)\b/i, 'message-circle-question', 'amber'],
+  [/\b(scheduled|booked|planned)\b/i, 'calendar-clock', 'amber'],
+  [/\b(waiting|waits|pending|queued|later|soon|next)\b/i, 'hourglass', 'amber'],
   [/\b(discussion|discussing|talking)\b/i, 'messages-square', 'blue'],
-  [/\b(review|reviewing|in review)\b/i, 'eye', 'purple'],
-  [/\b(testing|in test)\b/i, 'flask-conical', 'purple'],
+  [/\b(review|reviewing|reviewed|reading)\b/i, 'eye', 'purple'],
+  [/\b(testing|in test|checking|verifying)\b/i, 'flask-conical', 'purple'],
+  [/\b(idea|ideas|thinking|planning|designing|design|proposal|proposed)\b/i, 'lightbulb', 'purple'],
+  [/\b(research|researching|exploring|investigating|searching|looking)\b/i, 'search', 'blue'],
+  [/\b(shipping|deploying|releasing|launching|publishing|delivering)\b/i, 'truck', 'blue'],
+  [/\b(fixing|debugging|repairing)\b/i, 'wrench', 'amber'],
+  [/\b(updating|syncing|migrating|moving|retrying)\b/i, 'refresh-cw', 'blue'],
   [/\b(ready|to try)\b/i, 'circle-play', 'green'],
-  [/\b(draft|drafting|writing)\b/i, 'pencil', 'blue'],
-  [/\b(live|deployed|shipped|launched|released)\b/i, 'rocket', 'green'],
-  [/\b(working|building|in progress|in work|started|running)\b/i, 'hammer', 'blue'],
-  [/\b(done|finished|complete|completed|fixed|merged|approved)\b/i, 'circle-check', 'green'],
+  [/\b(draft|drafting|drafted|writing|editing)\b/i, 'pencil', 'blue'],
+  [/\b(live|online|deployed|shipped|launched|released|published)\b/i, 'rocket', 'green'],
+  [/\b(sent|submitted|mailed)\b/i, 'mail', 'blue'],
+  [/\b(working|building|in progress|in work|started|running|ongoing|active|doing|coding|making)\b/i, 'hammer', 'blue'],
+  [/\b(partly|partial|half|almost|mostly)\b/i, 'circle-dot', 'amber'],
+  [/\b(done|finished|completed?|fixed|merged|approved|accepted|decided|solved|resolved|passed|works)\b/i, 'circle-check', 'green'],
+  [/\b(archived|filed)\b/i, 'archive', 'gray'],
+  [/\b(idle|sleeping|optional)\b/i, 'moon', 'gray'],
+  [/\bnew\b/i, 'sparkles', 'blue'],
 ]
 const stateOf = (text: string) => {
-  const hit = /\b(not|no|never|un\w+)\b|n't\b/i.test(text) ? undefined : STATES.find(([re]) => re.test(text))
+  const hit = /\b(not|no|never|un(?!der|til)\w+)\b|n't\b/i.test(text) ? undefined : STATES.find(([re]) => re.test(text))
   return hit && { icon: `:lucide-${hit[1]}:`, color: hit[2] }
 }
-// mini: on a minimized card, only its icon, with its words in the tip; a state that has no icon keeps its words.
+// mini: on a minimized card, only its icon, with its words in the tip: the icon in the badge's text, else
+// the one of its state, else the card's own icon. A badge with none of them keeps its words.
 function Badge({ card, mini }: { card: CardLook; mini?: boolean }) {
   if (!card.badge) return null
-  const state = stateOf(card.badge), icon = mini && (ICON_CODE.exec(card.badge)?.[0] ?? state?.icon), words = icon ? stripIcons(card.badge).trim() : ''
+  const state = stateOf(card.badge), icon = mini && (ICON_CODE.exec(card.badge)?.[0] ?? state?.icon ?? (card.icon && `:lucide-${card.icon}:`)), words = icon ? stripIcons(card.badge).trim() : ''
   return <span className={`bi-tag bi-badge${icon ? ' only-icon' : ''}${colorOf({ ...card, color: card.color ?? state?.color })}`} {...(words ? { 'data-tip': words, 'aria-label': words, role: 'img' } : {})}><IconText text={icon || card.badge} /></span>
 }
 const CardIcon = ({ card }: { card: CardLook }) => card.icon ? <span className={`card-icon${colorOf(card)}`}><WsIcon name={card.icon} size={13} /></span> : null
