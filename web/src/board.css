@@ -162,11 +162,13 @@ body.board-dragging, body.board-dragging * { cursor: grabbing !important; }
 .board-item.mini, .board-card.mini { padding-bottom: 6px; }
 .bf-row.mini { padding-bottom: 5px; }
 .mini .bi-title, .mini .bf-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bi-blocks { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: calc(13px * var(--fs, 1)); }
+/* One text that wraps, with the icon at its start, on the middle of the capitals. */
+.bi-blocks { margin-top: 2px; overflow-wrap: anywhere; font-size: calc(13px * var(--fs, 1)); }
 .bi-blocks b { font-weight: 600; }
 .bi-later { margin-top: 1px; }
 .board-item.urgent .bi-blocks { color: var(--bad); }
-.bi-blocks .icon, .bi-later .icon { position: relative; top: -0.02em; }
+.bi-blocks .icon { margin-right: 2px; vertical-align: calc(.5cap - 6.5px); }
+.bi-later .icon { position: relative; top: -0.02em; }
 .bi-body { overflow-wrap: anywhere; margin-top: 3px; }
 .bi-body > :first-child { margin-top: 0; }
 .bi-body > :last-child { margin-bottom: 0; }
