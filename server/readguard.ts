@@ -9,8 +9,8 @@
 import os from 'node:os'
 import path from 'node:path'
 
-// id: the session's id here; csid: its id in Claude Code, the name of its transcript file.
-export type Closed = { id: string; csid: string; title: string }
+// id: the session's id here; csids: its ids in Claude Code (one for each conversation it had), the names of its transcript files.
+export type Closed = { id: string; csids: string[]; title: string }
 
 export const GUARDED_TOOLS = 'Bash|Read|Grep|Glob|Monitor'
 
@@ -34,7 +34,7 @@ export function readRefusal(call: { tool_name?: string; tool_input?: unknown; cw
   const events = norm(path.join(data, 'events')), projects = `${home}/.claude/projects`
   const inEvents = text.includes(events) || cwd.startsWith(events), inProjects = text.includes(projects) || cwd.startsWith(projects)
   // One transcript by its name.
-  const one = closed.find((s) => text.includes(`${s.id}.jsonl`) || (inEvents && text.includes(s.id)) || (!!s.csid && text.includes(s.csid)))
+  const one = closed.find((s) => text.includes(`${s.id}.jsonl`) || (inEvents && text.includes(s.id)) || s.csids.some((c) => text.includes(c)))
   if (one) return `The session "${one.title}" is in another workspace, so a read of it needs the user's OK. Its files on disk are no way around that: use read_session with the id ${one.id}, and wait for the answer.`
   // The database has the last words of every session.
   if (text.includes(norm(path.join(data, 'sessions.db')))  || (/(^|[\s"'/])sessions\.db\b/.test(text) && cwd.startsWith(norm(data)))) return 'The database of the sessions has text of sessions that need the user\'s OK. Use list_sessions to find sessions, and read_session to read one.'

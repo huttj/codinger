@@ -27,6 +27,7 @@ import { cacheOf, isShare, limitLeft, minutes, moneyLong, ofFresh, pct, shareOf,
 import { ttlLabel } from '../../../shared/cache.ts'
 import { effectiveRate, useCosts } from './CostPanel.tsx'
 import { NotesDialog, notesItem } from './NotesDialog.tsx'
+import { FreshDialog, FreshOffer, openFresh } from './Fresh.tsx'
 import { StateMark, TasksDialog } from './TasksDialog.tsx'
 import { McpDialog } from './McpDialog.tsx'
 import { shortPath } from './DirPicker.tsx'
@@ -141,7 +142,7 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
   const [more, setMore] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [menu, setMenu] = useState<Menu>(null)
-  const [compacting, setCompacting] = useState(false)
+  const [fresh, setFresh] = useState(false)
   const ap = m.autopilot
   // Under 680px (and always on a phone) the head takes the phone's one-line layout.
   const head = useRef<HTMLElement>(null)
@@ -149,6 +150,12 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
   // Notes and MCP servers: rarely used, so they are in the menu and open their dialogs from there.
   const [dialog, setDialog] = useState<null | 'notes' | 'mcp'>(null)
   const worker = m.kind === 'worker'
+  // /freshen in the message box, the offer above it and the Notes dialog open the dialog here.
+  useEffect(() => {
+    const on = (e: Event) => { if ((e as CustomEvent<{ sid: string }>).detail.sid === m.id) setFresh(true) }
+    window.addEventListener('codinger:fresh', on)
+    return () => window.removeEventListener('codinger:fresh', on)
+  }, [m.id])
   useEffect(() => {
     const el = head.current, phone = matchMedia('(max-width: 720px)')
     if (!el) return
@@ -186,8 +193,9 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
           <span className="title-before muted" style={editing ? { visibility: 'hidden' } : undefined}>was “{m.titleBefore}” <button className="link" onClick={() => void api(`/api/sessions/${m.id}`, 'PATCH', { title: m.titleBefore, undo: true })}>Undo</button></span>
         )}
         <div className="head-sub">
-          {/* The critter shows the status; only compacting, which it does not show, has a tag. */}
+          {/* The critter shows the status; only compacting and a fresh start, which it does not show, have a tag. */}
           {m.compacting && <span className={`status-pill st-${m.status}`}>compacting</span>}
+          {m.startingFresh && <span className={`status-pill st-${m.status}`}>starting fresh</span>}
           <span className="muted mono path" title={m.cwd}>{'\u200E' + shortPath(m.cwd) + '\u200E'}</span>
           <span className="muted head-agent" data-tip={`${PROVIDER_NAMES[providerOf(m)].name}, through ${PROVIDER_NAMES[providerOf(m)].cli}`}><AgentLogo id={providerOf(m)} size={13} /></span>
           {model && <span className="muted head-model" title={m.model?.includes('-') ? undefined : 'Model used for this choice last time'}>{model}</span>}
@@ -214,40 +222,15 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
           </span>
           {extra}
           <button className="icon-tall head-more" aria-label={more ? 'Fewer details' : 'More details'} onClick={() => setMore(!more)}><ChevronIcon size={15} /></button>
-          <SessionMenu m={m} open={menu} setOpen={setMenu} onPublish={() => setPublishing(true)} onDialog={(d) => d === 'compact' ? setCompacting(true) : setDialog(d)} />
+          <SessionMenu m={m} open={menu} setOpen={setMenu} onPublish={() => setPublishing(true)} onDialog={(d) => d === 'fresh' ? setFresh(true) : setDialog(d)} />
           {end}
         </div>
       </div>
       {publishing && <PublishDialog m={m} onClose={() => setPublishing(false)} />}
-      {compacting && <CompactDialog m={m} onClose={() => setCompacting(false)} />}
+      {fresh && <FreshDialog m={m} onClose={() => setFresh(false)} />}
       {dialog === 'notes' && <NotesDialog m={m} onClose={() => setDialog(null)} />}
       {dialog === 'mcp' && <McpDialog m={m} onClose={() => setDialog(null)} />}
     </header>
-  )
-}
-
-// Compact asks first: it replaces the conversation with a summary, and you cannot undo it.
-// With an expired cache it also says what the summary costs.
-function CompactDialog({ m, onClose }: { m: SessionMeta; onClose(): void }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', key)
-    return () => document.removeEventListener('keydown', key)
-  }, [])
-  const cold = cacheOf(m, Date.now()).blocked
-  const go = () => { onClose(); void api(`/api/sessions/${m.id}/command`, 'POST', { cmd: '/compact' }) }
-  return (
-    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="modal compact-modal" data-pid="compact-dialog">
-        <h2>Compact this conversation?</h2>
-        <p className="muted">The agent replaces the conversation with a summary to free context. It keeps less detail, and you cannot undo it.</p>
-        {cold && <p className="compact-cold">The prompt cache has expired. The summary reads all {kTokens(m.context.used)} tokens at full price.</p>}
-        <div className="modal-actions">
-          <button onClick={onClose}>Cancel</button>
-          <button className="primary" autoFocus onClick={go}>Compact</button>
-        </div>
-      </div>
-    </div>
   )
 }
 
@@ -326,7 +309,7 @@ type Menu = null | 'list' | 'autopilot'
 
 // The permission mode, autopilot, Close and the rest, out of the way behind one button. Stop is
 // in the composer.
-function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta; open: Menu; setOpen(v: Menu): void; onPublish(): void; onDialog(d: 'notes' | 'mcp' | 'compact'): void }) {
+function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta; open: Menu; setOpen(v: Menu): void; onPublish(): void; onDialog(d: 'notes' | 'mcp' | 'fresh'): void }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -366,7 +349,7 @@ function SessionMenu({ m, open, setOpen, onPublish, onDialog }: { m: SessionMeta
     worker && <hr key="sep2" />,
     worker && m.started && <button key="notes" className={`menu-notes${notes.warn ? ' warn' : notes.busy ? ' busy' : ''}`} data-tip={notes.tip || undefined} onClick={act(() => onDialog('notes'))}>{notes.label}</button>,
     worker && !m.provider && m.mcp && <button key="mcp" className={m.mcp.missing ? 'warn' : ''} onClick={act(() => onDialog('mcp'))}>{m.mcp.missing ? 'MCPs · Refresh?' : `MCPs · ${m.mcp.on.length || 'none'}`}</button>,
-    <button key="compact" disabled={m.status === 'working' || !m.started} onClick={act(() => onDialog('compact'))}>Compact…</button>,
+    <button key="fresh" disabled={m.status === 'working' || m.status === 'permission' || !m.started} onClick={act(() => onDialog('fresh'))}>Start fresh from notes…</button>,
     worker && <button key="publish" onClick={act(onPublish)}>{m.share ? 'Published transcript' : 'Publish transcript'}</button>,
     worker && !m.archived && <button key="close" title="Archive session" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: true }))}>Close</button>,
     worker && m.archived && <button key="reopen" onClick={act(() => api(`/api/sessions/${m.id}`, 'PATCH', { archived: false }))}>Reopen</button>,
@@ -644,7 +627,8 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
     presses.current = []
     setSending(true)
     try {
-      if (isCommand) {
+      if (isCommand && c.text.trim() === '/freshen') { openFresh(m.id); setComposer(m.id, { text: '' }) }
+      else if (isCommand) {
         // A slash command has to be the whole message; queued replies wait for the next one.
         await api(`/api/sessions/${m.id}/send`, 'POST', { parts: [{ kind: 'text', text: c.text.trim() }] })
         setComposer(m.id, { text: '' })
@@ -706,6 +690,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
         </div>
       )}
       <PromptNotice m={m} />
+      <FreshOffer m={m} open={open.length} />
       {costly && total > 0 && (
         <div key={nudge} className={`cache-guard${nudge ? ' nudge' : ''}`}>
           <span>

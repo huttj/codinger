@@ -99,7 +99,7 @@ function claudeEditor(p: string): { csid: string; cwd: string; toolUseId: string
 
 // ---- watching -------------------------------------------------------------------
 
-type Session = { sid: string; title: string; csid: string; seqOf(toolUseId: string): number | null }
+type Session = { sid: string; title: string; csids: string[]; seqOf(toolUseId: string): number | null }
 let tracked: () => string[] = () => []
 let sessions: () => Session[] = () => []
 
@@ -125,7 +125,7 @@ export function initFileHistory(o: { files(): string[]; sessions(): Session[]; c
 function attribute(p: string): By {
   const ed = claudeEditor(p)
   if (!ed) return { kind: 'outside' }
-  const s = sessions().find((x) => x.csid === ed.csid)
+  const s = sessions().find((x) => x.csids.includes(ed.csid))
   const seq = s?.seqOf(ed.toolUseId)
   return s && seq != null ? { kind: 'session', sid: s.sid, title: s.title, seq } : { kind: 'claude', csid: ed.csid, cwd: ed.cwd }
 }

@@ -723,7 +723,7 @@ function MachineTree({ machine, onNew, onMenu }: { machine: string; onNew(cwd: s
               const parent = s.parentId && m?.sessions.find((x) => x.id === s.parentId)
               return (
                 <a key={s.id} {...d} href={sessionUrl(s.id, s)} draggable={false} className={`face${st.selected === s.id ? ' active' : ''}${alertOf(s) ? ' alert' : ''}${d.className}`}
-                  data-tip={`${s.title}${parent ? ` (from ${parent.title})` : ''} · ${s.compacting ? 'compacting' : STATUS_LABEL[s.status]}${machine && st.machines[LOCAL] ? ` · on ${labelOf(machine)}` : ''}`} data-tip-at="right" data-tip-touch
+                  data-tip={`${s.title}${parent ? ` (from ${parent.title})` : ''} · ${s.startingFresh ? 'starting fresh' : s.compacting ? 'compacting' : STATUS_LABEL[s.status]}${machine && st.machines[LOCAL] ? ` · on ${labelOf(machine)}` : ''}`} data-tip-at="right" data-tip-touch
                   onClick={(e) => { if (!newTab(e)) { e.preventDefault(); select(s.id) } }} onPointerDown={(e) => start(e, `${machine}|dock`, s.id, g.id, true)} onContextMenu={(e) => onMenu(e, rowItems(s))}>
                   <Mascot status={s.status} look={s.look} fatigue={fatigue(s.context.used, s.context.window)} size={27} child={!!s.parentId} review={!!s.pendingReviews} starred={s.starred} />
                   <RemoteMark s={s} tip={false} />
@@ -796,7 +796,7 @@ function Row({ s, depth = 0, active, label, folder = true, onPointerDown, onMenu
         {/* A child session: a mark after its title; its parent's name on the mark. */}
         <span className="row-title">{label ?? s.title}{parent && <span className="row-child" data-tip={`Started by ${parent.title}`} data-tip-at="right" aria-label={`Started by ${parent.title}`}><ChildIcon size={11} /></span>}</span>
         {/* The text gets cut at the end when it is too long; the small icons after it stay. */}
-        <span className="row-sub"><RowModel s={s} /><span className="row-sub-text">{[s.compacting && 'compacting', folder && nameOf(s.cwd), timeAgo(s.lastActivity).replace(/ ago$/, '')].filter(Boolean).join(' · ')}<SpendHint s={s} /></span><CacheHint s={s} />
+        <span className="row-sub"><RowModel s={s} /><span className="row-sub-text">{[s.startingFresh && 'starting fresh', s.compacting && 'compacting', folder && nameOf(s.cwd), timeAgo(s.lastActivity).replace(/ ago$/, '')].filter(Boolean).join(' · ')}<SpendHint s={s} /></span><CacheHint s={s} />
           {!!s.background?.length && <span className="row-icon row-bg" data-tip={s.background.length === 1 ? 'Background work runs: 1 task' : `Background work runs: ${s.background.length} tasks`} data-tip-at="right"><BotIcon size={11} /></span>}
           {made > 0 && <span className="row-icon row-artifacts" data-tip={made === 1 ? 'It worked on an artifact' : `It worked on ${made} artifacts`} data-tip-at="right"><ArtifactIcon size={11} /></span>}</span>
       </span>

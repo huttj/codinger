@@ -75,6 +75,11 @@ ${KEEP} If the notes are already up to date, reply with the single word: none
 ${prev}
 </notes>`
 
+// For a fresh start (server/fresh.ts): where the work stands at this moment.
+const RIGHT_NOW = `
+
+The conversation ends now, and you go on from these notes alone. So also write a short section "## Right now", before all other sections: what you were doing or had just finished, what the user asked for last, what waits for the user, and the next step, in at most about 150 words. If the notes have that section already, replace its text. Do not reply "none".`
+
 type Ctx = { sessions: () => Iterable<Session>; settings: () => Settings; usage: () => Usage; changed: () => void }
 let ctx: Ctx
 const busy = new Set<string>()
@@ -243,6 +248,14 @@ export function notesNow(s: Session, force = false): string | null {
   return null
 }
 
+// The notes for a fresh start, with "Right now". Returns why they are not up to date, or null.
+export async function freshNotes(s: Session): Promise<string | null> {
+  if (busy.has(s.meta.id)) return 'a call on this session is already running'
+  s.meta.notes ??= {}
+  return providerOf(s.meta) === 'claude' ? call(s, 'notes', true) : agentNotes(s, true)
+}
+const NO_NOTES = 'the reply to the notes call had no usable notes'
+
 // Turn automatic calls on again after a cold call turned them off.
 export function resumeKeepWarm(m: SessionMeta) {
   if (!m.notes) return
@@ -253,14 +266,15 @@ export function resumeKeepWarm(m: SessionMeta) {
 
 // Notes from the conversation of a session on another agent CLI: a one-off call that forks it
 // (server/agentcall.ts). Its dollars count as the session's notes spend, as for Claude.
-async function agentNotes(s: Session) {
+async function agentNotes(s: Session, fresh = false): Promise<string | null> {
   const m = s.meta, n = m.notes!
   busy.add(m.id)
   n.running = 'notes'
   ctx.changed()
   const started = Date.now(), upTo = m.lastActivity
   const prev = readNotes(m)
-  const a = await agentCall(s, notesPrompt(notesFile(m.id), prev))
+  let wroteNotes = false
+  const a = await agentCall(s, notesPrompt(notesFile(m.id), prev) + (fresh ? RIGHT_NOW : ''))
   busy.delete(m.id)
   delete n.running
   if (a.usd) { n.spent = (n.spent ?? 0) + a.usd; addSpend(m, a.usd, true) }
@@ -269,7 +283,7 @@ async function agentNotes(s: Session) {
   if (a.error || !a.text) n.end = { reason: `The notes call failed: ${(a.error ?? 'it gave no reply').slice(0, 200)}`, at: Date.now() }
   else {
     delete n.end
-    const done = (text: string) => { n.at = Date.now(); n.upTo = upTo; n.size = Math.round(text.length / 4) }
+    const done = (text: string) => { wroteNotes = true; n.at = Date.now(); n.upTo = upTo; n.size = Math.round(text.length / 4) }
     if (prev == null) { if (a.text.length > 100) { saveNotes(m, a.text); done(a.text) } }
     else {
       const e = applyEdits(readNotes(m) ?? prev, a.text)
@@ -280,15 +294,17 @@ async function agentNotes(s: Session) {
   }
   log({ id: m.id, kind: 'notes', agent: providerOf(m), ms: Date.now() - started, context: m.context.used, out: a.tokens.output, usd: a.usd != null ? Math.round(a.usd * 1e4) / 1e4 : null, failed: !!a.error, ...(edits ?? {}) })
   ctx.changed()
+  return wroteNotes ? null : n.end?.reason ?? NO_NOTES
 }
 
-async function call(s: Session, kind: 'notes' | 'ping') {
+async function call(s: Session, kind: 'notes' | 'ping', fresh = false): Promise<string | null> {
   const m = s.meta, n = m.notes!
   busy.add(m.id)
   n.running = kind
   ctx.changed()
   const started = Date.now(), upTo = m.lastActivity, used = m.context.used
   const prev = kind === 'notes' ? readNotes(m) : null
+  let wroteNotes = false
   let edits: { applied: number; skipped: number } | undefined
   const { cmd, args, cwd, env } = s.forkCommand()
   let out = '', err = ''
@@ -298,7 +314,7 @@ async function call(s: Session, kind: 'notes' | 'ping') {
     p.stdout.setEncoding('utf8').on('data', (d: string) => { out += d })
     p.stderr.setEncoding('utf8').on('data', (d: string) => { err = (err + d).slice(-1000) })
     p.stdin.on('error', () => {})
-    p.stdin.end(kind === 'notes' ? notesPrompt(notesFile(m.id), prev) : PING)
+    p.stdin.end(kind === 'notes' ? notesPrompt(notesFile(m.id), prev) + (fresh ? RIGHT_NOW : '') : PING)
     p.on('error', (e) => { err = e.message; clearTimeout(timer); resolve(-1) })
     p.on('exit', (c) => { clearTimeout(timer); resolve(c) })
   })
@@ -326,7 +342,7 @@ async function call(s: Session, kind: 'notes' | 'ping') {
     n.end = { reason: `The ${kind === 'notes' ? 'notes' : 'keep-warm'} call failed: ${why}`, at: m.cache ? m.cache.at + m.cache.ttl : started }
   } else if (kind === 'notes') {
     const reply = String(r.result ?? '').trim()
-    const done = (text: string) => { n.at = Date.now(); n.upTo = upTo; n.size = Math.round(text.length / 4) }
+    const done = (text: string) => { wroteNotes = true; n.at = Date.now(); n.upTo = upTo; n.size = Math.round(text.length / 4) }
     if (prev == null) { if (reply.length > 100) { saveNotes(m, reply); done(reply) } }
     else {
       const e = applyEdits(readNotes(m) ?? prev, reply)
@@ -338,4 +354,5 @@ async function call(s: Session, kind: 'notes' | 'ping') {
   }
   log({ id: m.id, kind, ms: Date.now() - started, context: used, read: u?.cache_read_input_tokens, wrote, out: u?.output_tokens, usd: u ? Math.round(costOf(u, m.model) * 1e4) / 1e4 : null, failed, ...(edits ?? {}), ...(n.off ? { off: true } : {}) })
   ctx.changed()
+  return wroteNotes ? null : failed ? n.end!.reason : NO_NOTES
 }

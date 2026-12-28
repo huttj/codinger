@@ -49,6 +49,7 @@ export type Hooks = {
   usage(u: Usage): void
   commands(s: Session, list: SlashCommand[]): void
   mcpServers(s: Session): Record<string, unknown> | null   // MCP servers to add once the process starts
+  seed(s: Session, events: Event[]): string   // what goes with the first message after a fresh start (server/fresh.ts)
 }
 
 export type SlashCommand = { name: string; description: string; argumentHint: string }
@@ -117,10 +118,12 @@ export class Session {
     // cut too, when the saved status did not say so (a power loss before the save). Only recent
     // sessions: older logs can end that way from versions that did not record every result.
     const last = !meta.archived && Date.now() - meta.lastActivity < 2 * 86_400_000 ? this.getEvents().at(-1) : undefined
-    this.cut = meta.status === 'working' || meta.status === 'permission'
+    // A fresh start that was writing its notes ran no turn: the conversation is as it was.
+    this.cut = (meta.status === 'working' && !meta.startingFresh) || meta.status === 'permission'
       || last?.t === 'user' || last?.t === 'assistant' || last?.t === 'tool_result'
     meta.running = false
     meta.compacting = false
+    meta.startingFresh = undefined
     meta.background = undefined  // reattach() takes the list back from a process that still runs
     meta.pendingPermissions = undefined  // the process that asked is gone
     if (meta.status === 'working' || meta.status === 'permission') meta.status = 'idle'
@@ -156,10 +159,12 @@ export class Session {
   // ids come from the bridge (agent_turn). Files Codex changed since then stay as they are.
   private rewindCodex(ev: Event[], i: number, seq: number) {
     const m = this.meta, turns = readTurns(m.id)
-    const before = ev.slice(0, i).findLast((x) => x.t === 'user' && !!x.uuid && !!turns[x.uuid])
-    if (!before && ev.slice(0, i).some((x) => x.t === 'user')) throw new Error('Codinger has no record of Codex\'s turns before this message, so its context cannot be cut there')
+    // Only the turns of the same conversation: a fresh start (startFresh) began a new thread.
+    const mine = ev.slice(ev.slice(0, i).findLastIndex(isFresh) + 1, i), old = conversationAt(ev, i)
+    const before = mine.findLast((x) => x.t === 'user' && !!x.uuid && !!turns[x.uuid])
+    if (!before && mine.some((x) => x.t === 'user')) throw new Error('Codinger has no record of Codex\'s turns before this message, so its context cannot be cut there')
     this.detach()
-    if (before?.t === 'user') Object.assign(m, { started: true, resumeAt: turns[before.uuid!] })
+    if (before?.t === 'user') Object.assign(m, { ...(old ? { claudeSessionId: old } : {}), started: true, resumeAt: turns[before.uuid!] })
     else Object.assign(m, { claudeSessionId: randomUUID(), started: false, resumeAt: null })
     this.cutAt(ev, i, seq)
   }
@@ -187,7 +192,7 @@ export class Session {
     return e
   }
 
-  notice(text: string, level: 'info' | 'warn' | 'error' = 'info', extra: { task?: string; cut?: boolean; phoneAsk?: string; accountSwitch?: boolean } = {}) {
+  notice(text: string, level: 'info' | 'warn' | 'error' = 'info', extra: { task?: string; cut?: boolean; phoneAsk?: string; accountSwitch?: boolean; fresh?: { csid: string } } = {}) {
     this.record('notice', { text, level, ...extra })
   }
 
@@ -197,7 +202,7 @@ export class Session {
     // The tool calls that wait, for the blockers popup (web/src/components/Blockers.tsx).
     m.pendingPermissions = this.pending.size ? this.waitingTools() : undefined
     if (this.pending.size) s = 'permission'
-    else if (this.outstanding > 0 || m.compacting) s = 'working'
+    else if (this.outstanding > 0 || m.compacting || m.startingFresh) s = 'working'
     else if (m.error) s = 'error'
     else if (m.pendingAsks) s = 'asking'
     else if (m.unread) s = 'waiting'
@@ -496,6 +501,8 @@ export class Session {
     }
     if (!content.length) throw new Error('Nothing to send')
     if (hidden) addText(hidden)
+    const seedAt = this.seedAt()
+    if (seedAt >= 0) content.unshift({ type: 'text', text: this.hooks.seed(this, this.getEvents().slice(0, seedAt)) })
     const uuid = randomUUID()
     this.callFrom = Date.now()
     this.write({ type: 'user', uuid, message: { role: 'user', content } })
@@ -507,7 +514,7 @@ export class Session {
     this.meta.criticalItems = undefined
     this.meta.pendingReviews = 0
     this.meta.error = null
-    const e = this.record('user', { parts, uuid, csid: this.meta.claudeSessionId, ...(from ? { from } : {}), ...(tasks?.length ? { tasks } : {}), ...(via ? { via } : {}) })
+    const e = this.record('user', { parts, uuid, csid: this.meta.claudeSessionId, ...(from ? { from } : {}), ...(tasks?.length ? { tasks } : {}), ...(via ? { via } : {}), ...(seedAt >= 0 ? { seed: true } : {}) })
     this.refresh()
     return e.seq
   }
@@ -543,13 +550,14 @@ export class Session {
     const nth = ev.slice(0, i).filter((x) => x.t === 'user' && x.parts.map(partText).filter((t) => t.trim()).join('\n\n').trim() === text).length
     // A message sent just before a fork or a /clear is filed under the old id; look in both.
     let csid = '', at: string | null | undefined
-    for (const id of new Set([e.csid, m.claudeSessionId].filter((x): x is string => !!x))) {
+    const old = conversationAt(ev, i)
+    for (const id of new Set([e.csid, old, m.claudeSessionId].filter((x): x is string => !!x))) {
       at = entryBefore(id, { uuid: e.uuid, text, nth })
       if (at !== undefined) { csid = id; break }
     }
     if (at === undefined) {
       // Claude never got it (or its transcript is gone): only the transcript here needs cutting.
-      if (m.started && ev.slice(0, i).some((x) => x.t === 'user')) throw new Error('Claude Code\'s transcript has no record of that message, so its context cannot be cut there')
+      if ((m.started || old) && ev.slice(ev.slice(0, i).findLastIndex(isFresh) + 1, i).some((x) => x.t === 'user')) throw new Error('Claude Code\'s transcript has no record of that message, so its context cannot be cut there')
       at = null
     }
     this.detach()
@@ -584,6 +592,36 @@ export class Session {
     this.hooks.truncate(this, 0)
     this.notice(note)
     this.refresh()
+  }
+
+  get inTurn() { return this.outstanding > 0 || this.pending.size > 0 || this.meta.compacting }
+
+  // The notes call of a fresh start runs, or it ended (server/fresh.ts).
+  setFresh(on: boolean) {
+    this.meta.startingFresh = on || undefined
+    this.refresh()
+  }
+
+  // A new, empty conversation in this session (server/fresh.ts). The transcript stays, so search, the
+  // older conversations' ids and their spend stay too. A rewind to a message before it goes back to
+  // the conversation of that message.
+  startFresh() {
+    const m = this.meta, was = m.context.used, csid = m.claudeSessionId
+    this.detach()
+    Object.assign(m, { claudeSessionId: randomUUID(), started: false, resumeAt: null, context: { used: 0, window: m.context.window }, cache: undefined, error: null })
+    // Codex reports its thread's total, and a new thread starts from zero.
+    if (m.tokens) { delete m.tokens.mark; delete m.tokens.thread }
+    this.notice(`Started fresh from the notes${was ? ` (the context was ${k(was)} tokens)` : ''}. Your next message takes the notes and your last messages along. The conversation above stays here and in the search, but the agent no longer has it in its context.`, 'info', { fresh: { csid } })
+    this.renewPrompt()
+    this.refresh()
+  }
+
+  // Where the fresh start is whose notes did not go to the agent yet; -1: none. Read from the
+  // transcript, so a rewind of the first message sends the notes again.
+  private seedAt(): number {
+    const ev = this.getEvents(), at = ev.findLastIndex(isFresh)
+    if (at < 0) return -1
+    return ev.slice(at + 1).some((e) => e.t === 'user' && (e.seed || /^\/clear\b/.test(slashCommand(e.parts)))) ? -1 : at
   }
 
   // The login was missing or expired.
@@ -1001,8 +1039,15 @@ export class Session {
   }
 }
 
+const isFresh = (e: Event) => e.t === 'notice' && !!e.fresh
+// The conversation that event i was in, when a fresh start came after it.
+function conversationAt(ev: Event[], i: number): string | undefined {
+  const e = ev.slice(i).find(isFresh)
+  return e?.t === 'notice' ? e.fresh?.csid : undefined
+}
+
 // The text Claude receives for one part of a message.
-function partText(p: Part): string {
+export function partText(p: Part): string {
   return p.kind === 'note' ? formatNote(p.quote, p.text)
     : p.kind === 'artifact' ? formatArtifactNote(p.anchor, p.quote, p.text)
     : p.kind === 'answer' ? formatAnswer(p.askKey.split(':').pop()!, p.question, p.choices, p.text, p.draft)

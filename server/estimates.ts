@@ -12,6 +12,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { DATA } from './store.ts'
 import { activeSince, spendSince } from './spend.ts'
+import { conversationsOf } from './artifactcost.ts'
 import type { Tool } from './mcp.ts'
 import type { Event, SessionMeta } from '../shared/types.ts'
 import { providerOf, type ProviderId } from '../shared/providers.ts'
@@ -139,9 +140,9 @@ export function estimateTools(id: string, meta: () => SessionMeta, events: () =>
         if (!e || e.sid !== id) return args?.id ? `This session has no estimate "${args.id}".` : 'This session has no open estimate. Call save_estimate before the work.'
         if (providerOf(m) !== 'claude') return actualOfAgent(e, m, events(), args?.note)
         if (!m.claudeSessionId) return 'This session has made no API calls yet.'
-        const now = Date.now(), t = await spendSince(m.claudeSessionId, e.t)
+        const now = Date.now(), t = await spendSince(conversationsOf(m), e.t)
         if (!t.calls) return 'Codinger found no API calls since the estimate yet, so it saved nothing. Call save_actual again when the work is done.'
-        const active = await activeSince(m.claudeSessionId, e.t, now)
+        const active = await activeSince(conversationsOf(m), e.t, now)
         const a: Actual = { id: e.id, t: now, minutes: round((now - e.t) / 60_000, 1), active: round(active / 60_000, 1), usd: round(t.usd), calls: t.calls, output: t.output, read: t.read, ...(args?.note ? { note: String(args.note).slice(0, 300) } : {}) }
         append({ k: 'actual', ...a })
         const f = found()
@@ -172,12 +173,12 @@ function actualOfAgent(e: Estimate, m: SessionMeta, ev: Event[], note: unknown):
 }
 
 // Once, at start: the active time of the pairs saved before Codinger measured it.
-// csid gives a session's Claude Code session id; a pair whose transcript is gone keeps its clock time.
-export async function backfillActive(csid: (sid: string) => string | null | undefined) {
+// csids gives a session's Claude Code session ids; a pair whose transcript is gone keeps its clock time.
+export async function backfillActive(csids: (sid: string) => string[] | undefined) {
   const { est, act } = load()
   for (const a of act.values()) {
-    const e = est.get(a.id), c = e && a.active == null ? csid(e.sid) : null
-    if (!e || !c) continue
+    const e = est.get(a.id), c = e && a.active == null ? csids(e.sid) : null
+    if (!e || !c?.length) continue
     const ms = await activeSince(c, e.t, a.t)
     if (ms > 0) append({ k: 'actual', ...a, active: round(ms / 60_000, 1) })
   }

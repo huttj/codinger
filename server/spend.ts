@@ -1,6 +1,7 @@
 // What a session has spent, for the agent itself: so it can measure a piece of
 // work (read before, read after) and give the real cost next to its estimate.
-// Read from the session's Claude Code transcript and its subagents' ones, so
+// Read from the session's Claude Code transcripts (one for each conversation it
+// had, see conversationsOf in server/artifactcost.ts) and its subagents' ones, so
 // it has tokens as well as dollars; Codinger's own notes and keep-warm calls
 // leave no transcript and are not in it.
 
@@ -37,10 +38,11 @@ function transcripts(csid: string): string[] {
   return []
 }
 
-export async function spendSince(csid: string, since = 0): Promise<Totals> {
+// csids: all the conversations of the session.
+export async function spendSince(csids: string[], since = 0): Promise<Totals> {
   // A message's blocks come as separate lines with the usage so far: keep the last, largest one.
   const msgs = new Map<string, { u: any; model: string; sub: boolean }>()
-  for (const f of transcripts(csid)) {
+  for (const f of csids.flatMap(transcripts)) {
     const sub = f.includes(`${path.sep}subagents${path.sep}`)
     const rl = readline.createInterface({ input: fs.createReadStream(f), crlfDelay: Infinity })
     try {
@@ -78,9 +80,9 @@ export async function spendSince(csid: string, since = 0): Promise<Totals> {
 // for a background task or for a message. It does not count.
 const ENDS = new Set(['end_turn', 'stop_sequence', 'max_tokens', 'refusal'])
 const isPrompt = (m: any) => m.type === 'user' && !(Array.isArray(m.message?.content) && m.message.content.some((c: any) => c?.type === 'tool_result'))
-export async function activeSince(csid: string, since: number, until: number): Promise<number> {
+export async function activeSince(csids: string[], since: number, until: number): Promise<number> {
   const spans: [number, number][] = []
-  for (const f of transcripts(csid)) {
+  for (const f of csids.flatMap(transcripts)) {
     let open: number | null = null, last = 0
     const rl = readline.createInterface({ input: fs.createReadStream(f), crlfDelay: Infinity })
     try {
@@ -125,7 +127,7 @@ export function spendText(t: Totals, opts: { since?: number; now: number; usage:
   const models = Object.entries(t.models).sort((a, b) => b[1] - a[1]).map(([m, d]) => `${m} $${d.toFixed(2)}`).join(', ')
   return [
     `now: ${now} (${new Date(now).toISOString()}). To measure a piece of work, call again with since set to this number.`,
-    since ? `Since ${new Date(since).toISOString()} (${mins(now - since)} on the clock):` : 'Since this conversation started:',
+    since ? `Since ${new Date(since).toISOString()} (${mins(now - since)} on the clock):` : 'Since this session started:',
     `- API calls: ${t.calls}${t.sub ? ` (${t.sub} by subagents)` : ''}`,
     `- Tokens: output ${tok(t.output)}, cache read ${tok(t.read)}, cache write ${tok(t.write)}, uncached input ${tok(t.input)}`,
     `- Cost at API prices: $${t.usd.toFixed(2)}${models ? ` (${models})` : ''}`,

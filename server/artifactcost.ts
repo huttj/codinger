@@ -83,7 +83,7 @@ async function index(): Promise<Map<string, string[]>> {
 // A Codinger session's Claude Code sessions: those the ledger knows, and those its messages name.
 // Its events are read again only when they grew.
 const fromEvents = new Map<string, { size: number; ids: string[] }>()
-function csidsOf(sid: string): string[] {
+export function csidsOf(sid: string): string[] {
   const size = (() => { try { return fs.statSync(eventsFile(sid)).size } catch { return 0 } })()
   let e = fromEvents.get(sid)
   if (e?.size !== size) {
@@ -92,6 +92,10 @@ function csidsOf(sid: string): string[] {
   }
   return [...new Set([...claudeIdsOf(sid), ...e.ids])]
 }
+
+// The same with the one it is in now, which may have no messages yet. A fresh start (server/fresh.ts),
+// a /clear and a rewind each start another conversation in the session.
+export const conversationsOf = (m: { id: string; claudeSessionId: string }) => [...new Set([m.claudeSessionId, ...csidsOf(m.id)].filter(Boolean))]
 
 // The turns of one session that worked on artifacts.
 async function readSession(files: string[]): Promise<Turn[]> {

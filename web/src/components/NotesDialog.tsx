@@ -9,6 +9,7 @@ import { kTokens, renderMd, timeAgo } from '../util.ts'
 import { moneyLong, usd } from '../cache.ts'
 import { KEEP_WARM } from '../../../shared/notes.ts'
 import { confirmDialog } from './ConfirmDialog.tsx'
+import { openFresh } from './Fresh.tsx'
 import { XIcon } from './Icons.tsx'
 import { shortPath } from './DirPicker.tsx'
 
@@ -25,9 +26,9 @@ function keepWarm(m: SessionMeta): string {
   return `Keep-warm is on: ${n.calls} ${n.calls === 1 ? 'call' : 'calls'} since the session went quiet${share}.`
 }
 
-// Past this size, a new session from the notes is usually the better way on.
+// Past this size, a fresh start from the notes is usually the better way on.
 const big = (m: SessionMeta, max: number) => m.context.used >= max
-  ? `The context is over ${kTokens(max)} tokens: slow and costly${m.provider ? '' : ', even with a warm cache'}. A new session from the notes may be better.` : null
+  ? `The context is over ${kTokens(max)} tokens: slow and costly${m.provider ? '' : ', even with a warm cache'}. A fresh start from the notes may be better.` : null
 
 // The Notes item of the session's menu (SessionView.tsx): its label, whether it warns, and its tooltip.
 export function notesItem(m: SessionMeta, max = KEEP_WARM.max) {
@@ -89,7 +90,8 @@ export function NotesDialog({ m, onClose }: { m: SessionMeta; onClose: () => voi
           : null}
         <div className="modal-actions">
           <button disabled={!!n.running || m.status === 'working'} onClick={() => void update()}>{n.running === 'notes' ? 'Writing…' : 'Update notes now'}</button>
-          <button className="primary" disabled={!notes?.text || busy} onClick={() => void fresh()} title="Same folder; its first message points to these notes">New session from notes</button>
+          <button disabled={!notes?.text || busy} onClick={() => void fresh()}>New session from notes</button>
+          <button className="primary" disabled={!m.started || !!n.running || m.status === 'working' || m.status === 'permission'} onClick={() => { onClose(); openFresh(m.id) }}>Start fresh…</button>
         </div>
       </div>
     </div>

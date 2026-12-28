@@ -199,7 +199,7 @@ working on Codinger can turn it on with
   sees. Once answered, the card becomes a mark on its tool's line.
 - Every session starts in **auto mode**, Claude Code's
   classifier-based mode that runs most commands without asking.
-- The header has Stop (interrupt), the context gauge with **Compact**, a star, the button
+- The header has Stop (interrupt), the context gauge, a star, the button
   of the panel, and the **…** menu (press, drag and release to pick): the permission mode,
   **Autopilot…** (a goal and a budget in dollars or in a share of a limit; Codinger tells
   Claude to go on after each turn until the budget is spent or Claude stops), **Publish
@@ -214,6 +214,10 @@ working on Codinger can turn it on with
 - **Notes.** Each session keeps notes in `.codinger/notes/<id>.md` in its folder (git
   ignores it): goal, decisions, state, open items, reminders. A new session can start from
   them, and Codinger brings them up to date from the conversation when the session is quiet.
+- **Start fresh from notes** (the **…** menu, or `/freshen`). Codinger brings the notes up to date,
+  then the agent starts with an empty context, the notes and your last three messages. The session
+  keeps its id, name, board, child sessions, tasks and costs, and the old conversation stays in
+  the transcript and in the search. `/compact` still works when you type it.
 - **Prompt cache.** A sidebar row shows a red snowflake when the session's prompt cache
   expired, so its next message costs more. Keep-warm (Settings → General) can keep caches
   warm for a set time.

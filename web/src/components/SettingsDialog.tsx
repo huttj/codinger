@@ -166,7 +166,7 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
                 of the 5-hour limit
               </label>
               <label className="settings-check" title="A large context is slow and costly even with a warm cache. The Notes chip turns amber past this size">
-                Suggest a new session from the notes past
+                Suggest a fresh start from the notes past
                 <Select value={st.settings.keepWarmMax ?? KEEP_WARM.max} onChange={(v) => void api('/api/settings', 'PUT', { keepWarmMax: v })}
                   options={[...new Set([...WARM_MAX, st.settings.keepWarmMax ?? KEEP_WARM.max])].sort((x, y) => x - y).map((t) => ({ value: t, label: `${t / 1000}k tokens` }))} />
               </label>

@@ -30,6 +30,7 @@ import { bumpEmoji, bumpSessionEmoji, cleanEmojiUse, isTone, setOwnTone } from '
 import * as meter from './meter.ts'
 import * as costs from './costs.ts'
 import * as usageLedger from './usage.ts'
+import { conversationsOf } from './artifactcost.ts'
 import { agentActivity } from './subagent.ts'
 import { notesDir, notesNow, notesPath, readNotes, resumeKeepWarm, startNotes } from './notes.ts'
 import { notesFile } from '../shared/notes.ts'
@@ -49,6 +50,7 @@ import { pricesStatus, refreshPrices, startPrices } from './agentprices.ts'
 import { backfillSubagentSpend } from './subspend.ts'
 import { backfillClaudeTokens } from './claudetokens.ts'
 import { backfillCompactSpend } from './hiddenspend.ts'
+import { cancelFresh, freshDone, seedOf, startFresh } from './fresh.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { forgetIcon, setIcon } from './icons.ts'
 import { previewOf, searchTranscripts } from './search.ts'
@@ -214,6 +216,8 @@ let lastCommands: SlashCommand[] = readSafe(COMMANDS_FILE) ?? []   // Claude Cod
 const otherCommands: Partial<Record<ProviderId, SlashCommand[]>> = {
   codex: [{ name: 'compact', description: 'Summarize the conversation to free context', argumentHint: '' }],
 }
+// Codinger's own command, in every session (server/fresh.ts).
+const FRESH: SlashCommand = { name: 'freshen', description: 'Start fresh from the notes: an empty conversation in the same session', argumentHint: '' }
 const commandsFor = (m: SessionMeta) => providerOf(m) === 'claude' ? lastCommands : otherCommands[providerOf(m)] ?? []
 
 const metas = () => [...sessions.values()].map((s) => s.meta)
@@ -396,6 +400,7 @@ const hooks: Hooks = {
     if (providerOf(s.meta) !== 'claude') otherCommands[providerOf(s.meta)] = list
     else if (s.meta.kind === 'worker') { lastCommands = list; writeSafeQuiet(COMMANDS_FILE, JSON.stringify(list)) }
   },
+  seed: (s, events) => seedOf(s.meta, events),
   mcpServers: (s) => s.meta.mcp ? configsFor(s.meta.cwd, s.meta.mcp.on) : null,
 }
 
@@ -1193,7 +1198,7 @@ function spendTool(id: string): Tool {
       const p = providerOf(s.meta)
       if (p !== 'claude') return agentSpendText(tokensSince(s.meta.id, since), { id: p, cli: PROVIDER_NAMES[p].cli, plan: PROVIDER_NAMES[p].name, since, now }) + found
       if (!s.meta.claudeSessionId) return `This session has made no API calls yet.${found}`
-      return spendText(await spendSince(s.meta.claudeSessionId, since), { since, now, usage }) + found
+      return spendText(await spendSince(conversationsOf(s.meta), since), { since, now, usage }) + found
     },
   }
 }
@@ -1760,7 +1765,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       .map((h) => ({ ...h, codingerId: sidOf(h) || null }))
     return send(res, 200, items)
   }
-  if (a === 'history' && id && b === 'resume' && method === 'POST' && metas().some((m) => m.claudeSessionId === id && seals(who, m.id))) throw new HttpError(403, 'This session is "encrypted only"')
+  if (a === 'history' && id && b === 'resume' && method === 'POST' && metas().some((m) => seals(who, m.id) && conversationsOf(m).includes(id))) throw new HttpError(403, 'This session is "encrypted only"')
   if (a === 'history' && id && b === 'resume' && method === 'POST') return send(res, 200, resumeHistory(id).meta)
   if (a === 'recent-dirs' && method === 'GET') {
     const seen = new Map<string, { path: string; ts: number; source: string }>()
@@ -1939,6 +1944,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     return send(res, 200, s.meta)
   }
   if (!b && method === 'DELETE') {
+    cancelFresh(s, false)
     s.stop()
     sessions.delete(id)
     forgetIcon(id)
@@ -1964,13 +1970,12 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     metaChanged()
     return send(res, 200, s.meta)
   }
-  if (b === 'commands' && method === 'GET') return send(res, 200, commands.get(id) ?? commandsFor(s.meta))
+  if (b === 'commands' && method === 'GET') return send(res, 200, [FRESH, ...(commands.get(id) ?? commandsFor(s.meta)).filter((x) => x.name !== FRESH.name)])
   // What one of its subagents did (server/subagent.ts): by the agent's id, or by its Agent call's id.
   if (b === 'agent' && method === 'GET') {
     const agent = url.searchParams.get('agent'), tool = url.searchParams.get('tool') ?? ''
     if ((agent && !/^[\w-]{1,100}$/.test(agent)) || !/^[\w-]{1,100}$/.test(tool)) throw new HttpError(400, 'Bad agent id')
-    const csids = [...new Set([s.meta.claudeSessionId, ...usageLedger.claudeIdsOf(s.meta.id)].filter(Boolean))]
-    return send(res, 200, agentActivity(csids, agent, tool))
+    return send(res, 200, agentActivity(conversationsOf(s.meta), agent, tool))
   }
   if (b === 'mcp' && method === 'GET') {
     return send(res, 200, { servers: serversFor(s.meta.cwd), on: s.meta.mcp?.on ?? null })
@@ -2068,6 +2073,14 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   if (method !== 'POST') throw notFound()
   const body = await json(req)
   // A message you send to an archived session takes it out of the archive.
+  const fresh = (update: boolean) => {
+    const why = startFresh(s, update, () => { flushMail(s); taskTurn(s); autopilotTurn(s, false) })
+    if (why) throw new HttpError(409, why)
+    reopen(s)
+    return send(res, 200, { ok: true })
+  }
+  // During a fresh start, what you send waits for the new conversation.
+  if (['send', 'command', 'continue', 'rewind', 'mail', 'autopilot'].includes(b)) await freshDone(id)
   const reopen = (s: Session) => { if (s.meta.archived) { s.meta.archived = false; metaChanged() } }
   switch (b) {
     case 'send': {
@@ -2075,6 +2088,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       // An item marked critical needs a comment with text, or Done, before anything goes (a page with old code may not check).
       const missing = criticalUnanswered(s.getEvents(), p)
       if (missing.length) throw new HttpError(409, `Comment on the critical item first: "${missing[0].label.slice(0, 80)}"`)
+      // The page opens its dialog for this command; this is for a page with old code, and for scripts.
+      if (slashCommand(p) === '/freshen') return fresh(true)
       // Messages from other sessions that wait (for the end of the turn, an item marked critical,
       // or a child's next step) go in with this one. A slash command has to be the whole message.
       // With no parts of your own, Send sends only them.
@@ -2226,6 +2241,8 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     case 'notes': {
       // Write the notes now; keep-warm on again; or a new session that starts from them.
       if (c === 'keep-warm') { resumeKeepWarm(s.meta); return send(res, 200, { ok: true }) }
+      // fresh: a new conversation in this session (server/fresh.ts); asIs: without a notes call first.
+      if (c === 'fresh') return fresh(body.asIs !== true)
       if (c === 'continue') {
         if (!readNotes(s.meta)) throw new HttpError(400, 'This session has no notes yet')
         const n = createSession({ cwd: s.meta.cwd, title: `${s.meta.title} (continued)`, provider: s.meta.provider, model: s.meta.model, effort: s.meta.effort, permissionMode: s.meta.permissionMode, flags: s.meta.flags, parentId: s.meta.parentId, group: s.meta.group, workspace: s.meta.workspace })
@@ -2235,7 +2252,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (err) throw new HttpError(err === 'cold' ? 409 : 400, err === 'cold' ? 'The prompt cache has expired or is about to' : err)
       return send(res, 200, { ok: true })
     }
-    case 'interrupt': endAutopilot(s, 'you stopped it'); s.interrupt(); return send(res, 200, { ok: true })
+    case 'interrupt': if (cancelFresh(s)) return send(res, 200, { ok: true }); endAutopilot(s, 'you stopped it'); s.interrupt(); return send(res, 200, { ok: true })
     // The system prompt changed elsewhere: take the new one now (update), or ignore it (ignore):
     // the session gets it at its next start after the cache expired (Session.promptFile).
     case 'prompt': {
@@ -2278,7 +2295,7 @@ const server = http.createServer(async (req, res) => {
     if (req.headers['x-codinger-remote'] && (url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/api/remote/m/') || url.pathname.startsWith('/api/remote/machines') || url.pathname.startsWith('/api/remote/push/'))) throw new HttpError(403, 'Not through web.codinger.app')
     const guarded = req.method === 'POST' && url.pathname.startsWith(`/mcp/${MCP_TOKEN}/guard/`) && url.pathname.split('/').pop()
     if (guarded) {
-      const closed = [...sessions.values()].filter((s) => s.meta.kind === 'worker' && !readsFreely(guarded, s.meta)).map((s) => ({ id: s.meta.id, csid: s.meta.claudeSessionId, title: s.meta.title }))
+      const closed = [...sessions.values()].filter((s) => s.meta.kind === 'worker' && !readsFreely(guarded, s.meta)).map((s) => ({ id: s.meta.id, csids: conversationsOf(s.meta), title: s.meta.title }))
       const why = readRefusal(await json(req), closed, DATA)
       return send(res, 200, why ? deny(why) : {})
     }
@@ -2386,7 +2403,7 @@ const trackedFiles = () => [...new Set([...BUILT_IN(), ...(settings.trackedFiles
 initFileHistory({
   files: trackedFiles,
   sessions: () => [...sessions.values()].map((s) => ({
-    sid: s.meta.id, title: s.meta.title, csid: s.meta.claudeSessionId,
+    sid: s.meta.id, title: s.meta.title, csids: conversationsOf(s.meta),
     seqOf: (toolUseId: string) => s.getEvents().find((e) => e.t === 'assistant' && e.blocks.some((b) => b.type === 'tool_use' && b.id === toolUseId))?.seq ?? null,
   })),
   changed: (p) => broadcast({ type: 'file', path: p }),
@@ -2402,7 +2419,7 @@ server.listen(PORT, '127.0.0.1', () => {
   startRemote(PORT, artifactsPort, (remote) => broadcast({ type: 'remote', remote }), broadcastE2e)
   startUpdates({ root: ROOT, mode: () => settings.autoUpdate ?? 'ask', busy: () => [...sessions.values()].some(busy), restart, onChange: (update) => broadcast({ type: 'update', update }) })
   findDevice((device) => broadcast({ type: 'device', device }))
-  void backfillActive((sid) => sessions.get(sid)?.meta.claudeSessionId).catch(() => {})
+  void backfillActive((sid) => { const s = sessions.get(sid); return s && conversationsOf(s.meta) }).catch(() => {})
 })
 
 // ---- restarting itself --------------------------------------------------------

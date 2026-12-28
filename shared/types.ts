@@ -59,6 +59,7 @@ export type SessionMeta = {
   running: boolean        // a claude process is alive for it right now
   unread: boolean
   compacting: boolean
+  startingFresh?: boolean // a fresh start from the notes writes them now (server/fresh.ts)
   // Claude Code's work in the background (an Agent or Bash call with run_in_background, a subagent
   // that SendMessage resumed, a Monitor): the live tasks, from background_tasks_changed. When one
   // ends, the agent gets a turn. None: no such task, or the process does not run.
@@ -277,12 +278,12 @@ type E<T extends string, B> = { seq: number; ts: number; t: T } & B
 export type Event =
   // uuid: the id Claude Code gave the message in its transcript (we choose it);
   // csid: the Claude session it went to. A rewind cuts the transcript there.
-  | E<'user', { parts: Part[]; from?: string; uuid?: string; csid?: string; tasks?: string[]; via?: string }>   // tasks: ids of tasks whose end it tells of; via: the machine (or web.codinger.app) that sent it through the hub
+  | E<'user', { parts: Part[]; from?: string; uuid?: string; csid?: string; tasks?: string[]; via?: string; seed?: boolean }>   // seed: it took the notes along, after a fresh start; tasks: ids of tasks whose end it tells of; via: the machine (or web.codinger.app) that sent it through the hub
   | E<'assistant', { msgId: string; blocks: Block[]; synthetic?: boolean }>
   | E<'tool_result', { toolUseId: string; text: string; isError: boolean }>
   | E<'permission', { requestId: string; toolName: string; input: any; description?: string; canAlways: boolean; toolUseId?: string }>
   | E<'permission_resolved', { requestId: string; resolution: 'allow' | 'always' | 'deny' | 'cancelled' }>
-  | E<'notice', { text: string; level: 'info' | 'warn' | 'error'; task?: string; cut?: boolean; phoneAsk?: string; accountSwitch?: boolean }>   // task: the id of a task that ended; cut: a turn stopped before its end, which the page offers to continue; accountSwitch: claude would not resume a session of another account, and the page asks to allow it; phoneAsk: the question of an ask_user push, which the page shows as a question
+  | E<'notice', { text: string; level: 'info' | 'warn' | 'error'; task?: string; cut?: boolean; phoneAsk?: string; accountSwitch?: boolean; fresh?: { csid: string } }>   // fresh: a fresh start from the notes, with the id of the conversation before it (server/fresh.ts); task: the id of a task that ended; cut: a turn stopped before its end, which the page offers to continue; accountSwitch: claude would not resume a session of another account, and the page asks to allow it; phoneAsk: the question of an ask_user push, which the page shows as a question
   | E<'result', { durationMs: number; isError: boolean; text?: string }>
 
 // Claude Code's login: 'pending' while `claude auth login` waits for you (url: its sign-in page).

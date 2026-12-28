@@ -6,7 +6,7 @@ import os from 'node:os'
 import { deny, guardCommand, readRefusal } from '../server/readguard.ts'
 
 const H = os.homedir(), D = `${H}/.codinger`, C = 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb'
-const closed = [{ id: 'deadbee1', csid: C, title: 'Other' }]
+const closed = [{ id: 'deadbee1', csids: [C], title: 'Other' }]
 const bash = (command: string, cwd = '/w') => readRefusal({ tool_name: 'Bash', tool_input: { command }, cwd }, closed, D)
 const read = (file_path: string) => readRefusal({ tool_name: 'Read', tool_input: { file_path }, cwd: '/w' }, closed, D)
 
