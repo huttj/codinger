@@ -53,6 +53,30 @@ export function passageQuote(el: HTMLElement): string {
   return [...media, el.innerText.trim()].filter((s) => s && s !== '![]()').join(' ')
 }
 
+// The selection that opened the newest comment, by the comment's id. The comment clears the
+// selection, so a copy from its card (copyPassage) selects this range again.
+let picked: { id: string; range: Range } | null = null
+export function keepPicked(id: string, range: Range) { picked = { id, range: range.cloneRange() } }
+
+// Copies the passage of a comment as the browser copies a selection, with its formatting. A comment
+// whose selection is gone (after a reload) copies its quote as plain text. False: nothing was copied.
+export async function copyPassage(id: string, quote: string): Promise<boolean> {
+  const r = picked?.id === id ? picked.range : null
+  const sel = getSelection()
+  if (r && sel && !r.collapsed && r.startContainer.isConnected && r.endContainer.isConnected) {
+    // The focus goes back in the same step, so the card does not close.
+    const field = document.activeElement as HTMLElement | null
+    field?.blur()
+    sel.removeAllRanges()
+    sel.addRange(r)
+    const ok = document.execCommand('copy')
+    sel.removeAllRanges()
+    field?.focus({ preventScroll: true })
+    if (ok) return true
+  }
+  return navigator.clipboard.writeText(quote).then(() => true, () => false)
+}
+
 // The image, video or player a range holds by itself (rangesFor), if any.
 export function mediaIn(r: Range): HTMLElement | null {
   const n = r.startContainer === r.endContainer && r.endOffset - r.startOffset === 1 ? r.startContainer.childNodes[r.startOffset] : null

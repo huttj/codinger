@@ -132,7 +132,9 @@ export const linesOf = (sid: string, path: string) => draftsOf(sid).filter((d): 
 export function addLine(sid: string, c: Omit<LineDraft, 'id' | 'kind' | 'createdAt'>) {
   // A comment you did not write goes when you start another.
   for (const d of draftsOf(sid)) if (d.kind === 'line' && !d.text.trim()) removeDraft(sid, d.id)
-  addDraft(sid, { id: uid(), kind: 'line', createdAt: Date.now(), ...c })
+  const id = uid()
+  addDraft(sid, { id, kind: 'line', createdAt: Date.now(), ...c })
+  return id
 }
 
 // The files of each session's folder with changes git has not committed (relative to the folder when

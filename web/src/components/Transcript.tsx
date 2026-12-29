@@ -4,7 +4,7 @@ import type { AgentActivity, Anchor, Block, Event, ImageRef, Part, Task } from '
 import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, select, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here, idFrom, machineOf } from '../store.ts'
 import { HoldCard, HoldDone, ReadDone, RemoteHold, StartCard, AppAsk, ChromeCard, EncryptionAsk, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
-import { anchorFromRange, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
+import { anchorFromRange, keepPicked, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
 import { IconText } from './IconText.tsx'
 import { critterUrl } from '../critterIcon.tsx'
 import { holdKeyboard, kTokens, linkText, renderInline, renderMd, renderText } from '../util.ts'
@@ -172,8 +172,9 @@ export function Transcript({ sid }: { sid: string }) {
       if (hold) holdKeyboard()
       // One empty comment at a time: starting a new one drops the untouched last one.
       for (const d of draftsOf(sid)) if (d.kind === 'note' && !d.text.trim() && !d.images.length) removeDraft(sid, d.id)
-      sel?.removeAllRanges()
       const id = uid()
+      keepPicked(id, r)
+      sel?.removeAllRanges()
       const add = () => addDraft(sid, { id, kind: 'note', anchor, quote, text: '', images: [], createdAt: Date.now(), ...(whole ? { whole: true } : {}), ...(itemKey ? { itemKey } : {}) })
       if (!now) return add()
       flushSync(add)

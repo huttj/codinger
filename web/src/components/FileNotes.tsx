@@ -8,7 +8,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import type { LineComment } from '../../../shared/review.ts'
-import { setHighlights } from '../anchoring.ts'
+import { keepPicked, setHighlights } from '../anchoring.ts'
 import { addLine, linesOf } from '../review.ts'
 import { draftsOf, removeDraft, sentEventsOf, type LineDraft } from '../store.ts'
 import { lastEmoji, topEmoji, usedEmoji } from '../emoji.ts'
@@ -145,7 +145,8 @@ export function FileNotes({ sid, path, rel, group, root, box, column, unit, gutt
       const old = !!a.dataset.old && !!b.dataset.old
       const ends = [a, b].filter((x) => !!x.dataset.old === old)
       sel.removeAllRanges()
-      addLine(sid, { group, path, rel, line: Math.min(...ends.map((x) => Number(x.dataset.line))), end: Math.max(...ends.map((x) => Number(x.dataset.end))), ...(old ? { old } : {}), code: itemOf(a), quote, verdict: 'unsure', text: '' })
+      const id = addLine(sid, { group, path, rel, line: Math.min(...ends.map((x) => Number(x.dataset.line))), end: Math.max(...ends.map((x) => Number(x.dataset.end))), ...(old ? { old } : {}), code: itemOf(a), quote, verdict: 'unsure', text: '' })
+      keepPicked(id, r)
     }
     const up = () => setTimeout(comment, 0)
     // On a touch screen the selection settles after the last move of its handles.

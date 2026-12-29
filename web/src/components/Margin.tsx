@@ -7,14 +7,14 @@
 // it, over the text that follows.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { rangesFor, setHighlights } from '../anchoring.ts'
+import { copyPassage, rangesFor, setHighlights } from '../anchoring.ts'
 import { addDraft, draftKey, draftsOf, machineOf, removeDraft, state, uid, updateDraft, useKey, useStore, type ArtDraft, type LineDraft, type NoteDraft } from '../store.ts'
 import type { Anchor, Event, ImageRef } from '../../../shared/types.ts'
 import { isReaction, topEmoji, usedEmoji } from '../emoji.ts'
 import { holdKeyboard, renderMd, visibleBox } from '../util.ts'
 import { EmojiPicker } from './EmojiPicker.tsx'
 import { focusField, RichInput, sendFromComment, Thumbs } from './Inputs.tsx'
-import { XIcon } from './Icons.tsx'
+import { CheckIcon, CopyIcon, XIcon } from './Icons.tsx'
 import { TextDialog, WithPastes } from './Paste.tsx'
 
 export const CARD_W = 272
@@ -491,12 +491,32 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
     const ed = card.current?.querySelector<HTMLElement>('.ri-edit')
     if (ed && document.activeElement !== ed) focusField(ed)
   }
+  // A new comment took the selection, so ⌘C / Ctrl+C in an empty card copies the passage, and the card
+  // says so for a moment and goes. The copy button does the same; a card with words in it stays.
+  const quote = note.kind === 'artifact' ? '' : note.quote ?? ''
+  const [copied, setCopied] = useState(false)
+  const copy = () => void copyPassage(note.id, quote).then((ok) => {
+    if (!ok) return
+    setCopied(true)
+    setTimeout(() => {
+      setCopied(false)
+      const d = draftsOf(sid).find((x) => x.id === note.id) as Card | undefined
+      if (d && isEmpty(d)) { onHover(false); removeDraft(sid, note.id) }
+    }, 700)
+  })
+  // By the key's place too, for a keyboard with other letters (Cyrillic, Greek).
+  const isCopy = (e: React.KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'c' || (e.key > '\x7f' && e.code === 'KeyC'))
   return (
     <div
       className={`note-card${isEmpty(note) ? ' blank' : ''}`}
       data-id={note.id}
       ref={card}
       onFocus={onFocus}
+      onKeyDown={(e) => {
+        if (!quote || !isCopy(e) || !isEmpty(n) || !(e.target as Element).closest('.ri-edit')) return
+        e.preventDefault()
+        copy()
+      }}
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => { if (!card.current?.contains(document.activeElement)) onHover(false) }}
       onBlur={() => {
@@ -516,7 +536,7 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
         onChange={(text) => updateDraft(sid, note.id, { text })}
         images={n.kind === 'line' ? [] : n.images}
         onImages={(images) => { if (n.kind !== 'line') updateDraft(sid, note.id, { images }) }}
-        placeholder="Comment"
+        placeholder={copied ? 'Copied' : 'Comment'}
         autoFocus={focus}
         minRows={1}
         onSubmit={sendFromComment(sid)}
@@ -529,6 +549,7 @@ export function NoteCard({ sid, note, onOpen, onFocus, onBlur, onHover = (on) =>
           <button key={r} className={on.includes(r) ? 'on' : ''} onClick={() => react(r)}>{r}</button>
         ))}
         <button className="more-emoji" onClick={() => setPicking(true)}>+</button>
+        {quote && <button className="copy-passage" aria-label="Copy the passage" onClick={copy}>{copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}</button>}
         {picking && <EmojiPicker sid={sid} onPick={(r) => { react(r); setPicking(false) }} onClose={() => setPicking(false)} />}
       </div>
     </div>
