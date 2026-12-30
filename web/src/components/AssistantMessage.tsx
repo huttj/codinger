@@ -534,7 +534,7 @@ function LeftRail({ sid, root, reacts, drafted }: { sid: string; root: React.Ref
         {/* Takes your reactions off this passage: outside the row, so it can't be mistaken for an emoji. */}
         {on.size > 0 && <button className="ack-clear" data-emoji="remove" onClick={() => toggle('remove', p)}><XIcon size={14} /></button>}
         <div className="ack-row">
-          {[...new Set([...on, ...topEmoji(8, sid)])].slice(0, Math.max(8, on.size)).map((e) => <button key={e} data-emoji={e} className={on.has(e) ? 'on' : ''} onClick={() => toggle(e, p)}><span>{e}</span></button>)}
+          {[...new Set([...on, ...topEmoji(8, sid)])].slice(0, Math.max(8, on.size)).map((e) => <button key={e} data-emoji={e} className={on.has(e) ? 'on' : ''} onClick={() => toggle(e, p)}><span className="em">{e}</span></button>)}
           <button className="more-emoji" data-emoji="+" onClick={() => toggle('+', p)}><span><PlusIcon size={17} /></span></button>
           <button className="more-emoji" data-emoji="comment" onClick={() => toggle('comment', p)}><span><CommentIcon size={17} /></span></button>
         </div>
@@ -553,7 +553,7 @@ function LeftRail({ sid, root, reacts, drafted }: { sid: string; root: React.Ref
           // On a line with reactions, a click opens its comment card; on a bare line it adds your last emoji.
           onPointerDown={press(tp, () => own ? commentOn(own.anchor, own.quote, true) : toggle(lastEmoji(), tp))}
           onMouseEnter={() => focusPassage(sid, own ? { anchor: own.anchor } : null)} onMouseLeave={() => focusPassage(sid, null)}>
-          <span>{own ? own.emoji.map((e) => <span key={e} className="em">{e}</span>) : lastEmoji()}</span>
+          <span>{own ? own.emoji.map((e) => <span key={e} className="em">{e}</span>) : <span className="em">{lastEmoji()}</span>}</span>
         </button>
         {popFor(tp)}
       </div>

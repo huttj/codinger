@@ -1062,6 +1062,9 @@ button.done-mark:hover { background: color-mix(in srgb, var(--ok) 12%, transpare
 .rail-row:has(.ack-pop, .emoji-picker) { z-index: 4; }
 .ack-btn, .react-mark { display: block; border: 1px solid transparent; padding: 0 3px; font-size: calc(18px * var(--fs, 1)); line-height: 24px; border-radius: 6px; white-space: nowrap; user-select: none; }
 .react-mark { background: none; cursor: pointer; touch-action: none; }
+/* Chrome on a Mac at 2x draws an emoji 1em wide, but can give it the width it has at 1x (18px emoji, 21px wide):
+   without this it is off centre in its box. At 1x, and in Safari, the emoji is drawn wider and is centred. */
+@media (min-resolution: 1.5dppx) { :root[data-mac-chrome] .em { display: inline-block; width: 1em; } }
 .rail-row .em { display: inline-block; transition: transform .12s; }
 .react-mark, .ack-btn { transition: padding .12s; }
 .react-mark:hover, .ack-btn:hover { position: relative; z-index: 1; padding-top: calc(var(--fan, 0) * 1.4em); padding-bottom: calc(var(--fan, 0) * 1.4em); }

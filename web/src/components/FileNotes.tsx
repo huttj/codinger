@@ -374,7 +374,7 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
       <div className="ack-pop" ref={pop}>
         {on.size > 0 && <button className="ack-clear" data-emoji="remove" aria-label="Remove your reactions" onClick={() => toggle('remove', t)}><XIcon size={14} /></button>}
         <div className="ack-row">
-          {[...new Set([...on, ...topEmoji(8, sid)])].slice(0, Math.max(8, on.size)).map((e) => <button key={e} data-emoji={e} className={on.has(e) ? 'on' : ''} onClick={() => toggle(e, t)}><span>{e}</span></button>)}
+          {[...new Set([...on, ...topEmoji(8, sid)])].slice(0, Math.max(8, on.size)).map((e) => <button key={e} data-emoji={e} className={on.has(e) ? 'on' : ''} onClick={() => toggle(e, t)}><span className="em">{e}</span></button>)}
           <button className="more-emoji" data-emoji="+" aria-label="More emoji" onClick={() => toggle('+', t)}><span><PlusIcon size={17} /></span></button>
           <button className="more-emoji" data-emoji="comment" aria-label="Comment" onClick={() => toggle('comment', t)}><span><CommentIcon size={17} /></span></button>
         </div>
@@ -402,7 +402,7 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
         <div className="rail-row" style={{ top: target.top }}>
           <div className="rail-ack">
             <button ref={row ? btn : undefined} className="ack-btn" aria-label="React with your last emoji" onPointerDown={press(target, () => toggle(lastEmoji(), target))}>
-              <span>{lastEmoji()}</span>
+              <span><span className="em">{lastEmoji()}</span></span>
             </button>
             {searchKey === hereKey && picker}
           </div>

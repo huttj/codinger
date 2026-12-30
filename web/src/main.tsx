@@ -349,4 +349,6 @@ initTooltips()
 initPeek()
 // A window with one artifact only is not a session on view.
 if (!artifactWindow && !appWindow) startAttention()
+// For the width of an emoji in its box (styles.css).
+if (/Macintosh.* Chrome\//.test(navigator.userAgent)) document.documentElement.dataset.macChrome = ''
 createRoot(document.getElementById('root')!).render(<App />)

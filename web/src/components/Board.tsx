@@ -862,13 +862,13 @@ function ReactButton({ sid, place, mode, idle, className = '' }: { sid: string; 
       onPointerDown={press(() => stack || over ? toggle('comment') : toggle(lastEmoji()))}>
       {stack ? <span className="br-stack">{shown.map((e) => <span key={e} className="em">{e}</span>)}</span> : <>
         <span className="br-idle">{idle}</span>
-        {over ? <span className="br-over" style={overStyle(shown.length)}>{shown.map((e) => <span key={e} className="em">{e}</span>)}</span> : <span className="br-last">{lastEmoji()}</span>}
+        {over ? <span className="br-over" style={overStyle(shown.length)}>{shown.map((e) => <span key={e} className="em">{e}</span>)}</span> : <span className="br-last"><span className="em">{lastEmoji()}</span></span>}
       </>}
     </button>
     {row && createPortal(
       <div className="ack-pop" ref={pop}>
         <div className="ack-row">
-          {[...new Set([...on, ...topEmoji(8, sid)])].slice(0, Math.max(8, on.size)).map((e) => <button key={e} className={on.has(e) ? 'on' : ''} onClick={() => toggle(e)}><span>{e}</span></button>)}
+          {[...new Set([...on, ...topEmoji(8, sid)])].slice(0, Math.max(8, on.size)).map((e) => <button key={e} className={on.has(e) ? 'on' : ''} onClick={() => toggle(e)}><span className="em">{e}</span></button>)}
           <button className="more-emoji" aria-label="More emoji" onClick={() => toggle('+')}><span><PlusIcon size={17} /></span></button>
           <button className="more-emoji" aria-label="Comment" onClick={() => toggle('comment')}><span><CommentIcon size={17} /></span></button>
         </div>
