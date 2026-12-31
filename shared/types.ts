@@ -1,3 +1,4 @@
+import type { Keymap } from './keymap.ts'
 import type { LocalApp } from './apps.ts'
 import type { E2eLevel, E2eNote, E2eState } from './e2e.ts'
 import type { ProviderId } from './providers.ts'
@@ -347,6 +348,7 @@ export type Settings = {
   // What you pay a month for the other agents' plans (shared/agentplans.ts): plan, the plan name it is for.
   agentPlans?: Partial<Record<ProviderId, { plan: string; usd: number }>>
   autoUpdate?: UpdateMode   // updates from origin/main (server/update.ts); unset: ask
+  keys?: Keymap             // the keys you changed (shared/keymap.ts)
   emoji?: EmojiUse          // the reaction emoji you use, to put first in the rows and the picker
   emojiSessions?: SessionEmoji  // the reaction emoji you use in each session, for a boost in that session
   emojiTone?: string        // the skin tone of reaction emoji (shared/emoji.ts TONES); unset or '': the default yellow

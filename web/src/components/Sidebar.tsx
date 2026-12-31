@@ -11,6 +11,7 @@ import { iconOf, WorkspaceSelect, sendGroupItems, sendItems, workspaceAt, worksp
 import { fatigue, timeAgo } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { NewSession } from './NewSession.tsx'
+import { withKey } from '../keymap.ts'
 import { ArchiveIcon, BotIcon, ChevronIcon, ChildIcon, CloudIcon, DesktopIcon, GearIcon, LaptopIcon, PlusIcon, SearchIcon, TerminalIcon, XIcon } from './Icons.tsx'
 import { TasksDialog } from './TasksDialog.tsx'
 import { BlockersButton } from './Blockers.tsx'
@@ -289,8 +290,8 @@ export function Sidebar({ width }: { width: number }) {
         <WorkspaceSelect />
         {hasRemotes() && <RemoteToggle />}
         {/* Opens the palette (Palette.tsx), as ⌘K does: the way in on a phone. */}
-        <button className="icon-btn side-search" aria-label="Search" data-tip="Search (⌘K)" onClick={() => window.dispatchEvent(new Event('codinger:palette'))}><SearchIcon size={16} /></button>
-        <button className="primary" data-tip="New session (⌘O)" onClick={() => setNewIn({ cwd: '', machine: local ? LOCAL : others[0]?.name })}><PlusIcon size={13} />New</button>
+        <button className="icon-btn side-search" aria-label="Search" data-tip={withKey('Search', 'search')} onClick={() => window.dispatchEvent(new Event('codinger:palette'))}><SearchIcon size={16} /></button>
+        <button className="primary" data-tip={withKey('New session', 'new')} onClick={() => setNewIn({ cwd: '', machine: local ? LOCAL : others[0]?.name })}><PlusIcon size={13} />New</button>
         {/* Only on a phone, where the sidebar covers the page: its close button. A lost connection shows as a banner (main.tsx: Offline). */}
         <button className="icon-btn side-hide" aria-label="Hide sessions" onClick={() => { state.sideOpen = false; changed() }}><XIcon size={18} /></button>
       </div>

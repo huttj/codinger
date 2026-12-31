@@ -15,6 +15,7 @@ import { initPeek } from './peek.ts'
 import { startAttention } from './attention.ts'
 import { appWindow, artifactWindow, closeLinkedNew, initUrl, linkedNew, newTab, openSession } from './url.ts'
 import { NewSession } from './components/NewSession.tsx'
+import { isKey, withKey } from './keymap.ts'
 import { EncryptionBanner, PairDialogs } from './components/Encryption.tsx'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
 import { Lightbox, SHOT_SELECTOR, shotsAround } from './components/Lightbox.tsx'
@@ -75,9 +76,9 @@ function App() {
     <div className={`app${st.sideOpen ? ' side-open' : ''}${sideHidden() ? ' side-hidden' : ''}`}>
       <Sidebar width={side} />
       {/* On a wide screen a click on the splitter hides the sidebar; the strip in its place shows it again. */}
-      <Splitter width={side} setWidth={setSide} min={180} max={560} initial={260} tip="Drag to resize · click to hide (⌘\)"
+      <Splitter width={side} setWidth={setSide} min={180} max={560} initial={260} tip={withKey('Drag to resize · click to hide', 'sidebar')}
         onClick={() => setSideHidden(true)} />
-      <button className="side-reveal" aria-label="Show sessions (⌘\)" onClick={() => setSideHidden(false)}><ChevronIcon size={12} /></button>
+      <button className="side-reveal" aria-label={withKey('Show sessions', 'sidebar')} onClick={() => setSideHidden(false)}><ChevronIcon size={12} /></button>
       <main>
         {/* On a phone the sidebar covers the page; this shows it again. */}
         <button className="icon-btn side-show" aria-label="Sessions" onClick={() => { state.sideOpen = true; changed() }}><MenuIcon size={18} /></button>
@@ -270,9 +271,9 @@ document.addEventListener('click', (e) => {
   if (s) openSession(s.id, e)
 })
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.lightbox) { state.lightbox = null; changed() } })
-// ⌘\ (Ctrl+\ off a Mac) hides the sidebar on a wide screen, or shows it again.
+// ⌘\ (Ctrl+\ off a Mac; Settings → Keyboard changes it) hides the sidebar on a wide screen, or shows it again.
 document.addEventListener('keydown', (e) => {
-  if (e.key === '\\' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !phone.matches) { e.preventDefault(); setSideHidden(!sideHidden()) }
+  if (isKey(e, 'sidebar') && !phone.matches) { e.preventDefault(); setSideHidden(!sideHidden()) }
 })
 // No zoom on a phone: iOS Safari ignores user-scalable=no in the viewport tag, so stop the pinch here.
 for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false })

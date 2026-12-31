@@ -180,6 +180,7 @@ working on Codinger can turn it on with
   session's menu turns it on and off. Claude uses its Chrome extension, and its process does not
   restart. The other agents use Chrome DevTools MCP: turn on remote debugging once at
   `chrome://inspect/#remote-debugging`, and press Allow when Chrome asks.
+- **Settings → Keyboard** changes the keys for the search, a new session and the sidebar.
 - **⌘K** (Ctrl+K off a Mac) opens the command palette: the sessions (archived ones too), the
   artifacts, the tasks, the folders and the files of the open session. It also lists every
   Claude Code conversation on this machine that is not in Codinger, terminal ones included;

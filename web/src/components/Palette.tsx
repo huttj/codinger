@@ -28,6 +28,7 @@ import { SessionPreview, centerIn, markHits } from './SessionPreview.tsx'
 import { RemoteToggle } from './Sidebar.tsx'
 import { fatigue, holdKeyboard, timeAgo } from '../util.ts'
 import { onCircle } from '../../../shared/circle.ts'
+import { isKey } from '../keymap.ts'
 import { plainFor } from '../../../shared/plainmd.ts'
 import { Mascot } from './Mascot.tsx'
 import { appEntriesOf, appUrl, ArtifactFrame, ArtifactIcon, openAppPage, openArtifact, useAppsOff, windowUrl, type AppEntry } from './Artifacts.tsx'
@@ -136,15 +137,15 @@ export function Palette() {
   const [newIn, setNewIn] = useState<Pick<Folder, 'cwd' | 'machine'> | null>(null)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      // ⌘O (Ctrl+O off a Mac): a new session. ⌘N belongs to the browser. Not over another dialog.
-      if (e.key.toLowerCase() === 'o' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+      // A new session. Not over another dialog.
+      if (isKey(e, 'new')) {
         e.preventDefault()
         if (document.querySelector('.modal-back:not(.pal-back)')) return
         setOpen(false)
         setNewIn({ cwd: '', machine: currentMachine() })
         return
       }
-      if (e.key.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+      if (!isKey(e, 'search')) return
       e.preventDefault()
       setOpen((o) => !o)
     }

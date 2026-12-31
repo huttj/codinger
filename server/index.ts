@@ -17,6 +17,7 @@ import { execFile, spawn } from 'node:child_process'
 import os from 'node:os'
 import { Session, pushBody, slashCommand, toolSummary, type Hooks, type Launch, type SlashCommand } from './session.ts'
 import { Proc } from './proc.ts'
+import { cleanKeymap } from '../shared/keymap.ts'
 import { searchFolders } from './folders.ts'
 import { findHistory, importTranscript, lastCache, listDirs, listHistory } from './history.ts'
 import { boardOf, boardTool, initBoards, recordReplies, syncAuto, unhandledNote } from './board.ts'
@@ -1644,6 +1645,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       ...(typeof body.selfRestart === 'boolean' ? { selfRestart: body.selfRestart } : {}),
       ...(typeof body.resumeCut === 'boolean' ? { resumeCut: body.resumeCut } : {}),
       ...(['ask', 'always', 'never'].includes(body.autoUpdate) ? { autoUpdate: body.autoUpdate } : {}),
+      ...(body.keys ? { keys: cleanKeymap(body.keys) } : {}),
       ...(body.appearance ? { appearance: cleanAppearance(body.appearance) } : {}),
       ...(Array.isArray(body.groups) ? { groups: body.groups.filter((g: any) => g && g.id).map((g: any) => ({ id: String(g.id), name: String(g.name ?? '').trim() || 'Group', ...(g.workspace && g.workspace !== MAIN ? { workspace: String(g.workspace) } : {}) })) } : {}),
       ...(Number.isFinite(body.cacheGuard) && body.cacheGuard >= 0 ? { cacheGuard: Math.round(body.cacheGuard) } : {}),

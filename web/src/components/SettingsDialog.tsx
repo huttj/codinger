@@ -11,6 +11,7 @@ import DOMPurify from 'dompurify'
 import { api, changed, hubLabel, revealEvent, select, state, useStore } from '../store.ts'
 import { marked, timeAgo } from '../util.ts'
 import { shortPath } from './DirPicker.tsx'
+import { KeySettings } from './KeySettings.tsx'
 import { Select } from './Select.tsx'
 import { confirmDialog } from './ConfirmDialog.tsx'
 import { XIcon } from './Icons.tsx'
@@ -29,7 +30,7 @@ const GUARDS = [0, 20_000, 50_000, 100_000, 250_000, 500_000]
 const WARM_HOURS = [0, 1, 2, 4, 6, 8, 12, 16, 24]
 const WARM_MAX = [200_000, 300_000, 500_000, 750_000, 1_000_000]
 const WARM_USAGE = [50, 70, 80, 90, 100]
-const PAGES = [['general', 'General'], ['links', 'Link previews'], ['cost', 'Plan and cost'], ['estimates', 'Estimates'], ['appearance', 'Appearance'], ['context', 'Start-up context'], ['files', 'Notes files'], ['remote', 'Remote access'], ['attention', 'Attention data']] as const
+const PAGES = [['general', 'General'], ['links', 'Link previews'], ['cost', 'Plan and cost'], ['estimates', 'Estimates'], ['appearance', 'Appearance'], ['keys', 'Keyboard'], ['context', 'Start-up context'], ['files', 'Notes files'], ['remote', 'Remote access'], ['attention', 'Attention data']] as const
 export type Page = typeof PAGES[number][0]
 
 type FileRow = { path: string; builtIn: boolean; exists: boolean; versions: number; last: number | null }
@@ -203,6 +204,7 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
           {page === 'cost' && <section className="settings-page"><CostPanel /></section>}
           {page === 'estimates' && <section className="settings-page"><EstimatesPanel onClose={onClose} /></section>}
           {page === 'appearance' && <section className="settings-page"><AppearancePanel /></section>}
+          {page === 'keys' && <section className="settings-page"><KeySettings /></section>}
           {page === 'context' && <section className="settings-page"><StartContext /></section>}
           {page === 'remote' && <section className="settings-page"><RemotePanel /></section>}
           {page === 'attention' && <section className="settings-page"><AttentionData /></section>}
