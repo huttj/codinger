@@ -167,8 +167,9 @@ working on Codinger can turn it on with
 
 ## Sessions
 
-- **New session** picks a directory from a dropdown of recent ones (from Codinger *and* from
-  every Claude Code session on this machine), an in-place folder browser, or the native
+- **New session** (**⌘O**, Ctrl+O off a Mac) picks a directory from a dropdown of recent
+  ones (from Codinger *and* from every Claude Code session on this machine), a search of the
+  folders in your home folder, an in-place folder browser where you can also type, or the native
   macOS folder dialog (**Finder…**). Under Advanced: the model and its version (the list
   also gets versions released after this build, from Anthropic's models page), the MCP
   servers with the tokens each one adds, Claude Code flags (`--effort`, `--chrome`,

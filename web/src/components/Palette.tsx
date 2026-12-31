@@ -133,9 +133,17 @@ export function Palette() {
   const [open, setOpen] = useState(false)
   // What a pick opens after the palette closes: a task in the Tasks dialog, or a new session in a folder.
   const [task, setTask] = useState<string | null>(null)
-  const [newIn, setNewIn] = useState<Folder | null>(null)
+  const [newIn, setNewIn] = useState<Pick<Folder, 'cwd' | 'machine'> | null>(null)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // ⌘O (Ctrl+O off a Mac): a new session. ⌘N belongs to the browser. Not over another dialog.
+      if (e.key.toLowerCase() === 'o' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        if (document.querySelector('.modal-back:not(.pal-back)')) return
+        setOpen(false)
+        setNewIn({ cwd: '', machine: currentMachine() })
+        return
+      }
       if (e.key.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
       e.preventDefault()
       setOpen((o) => !o)

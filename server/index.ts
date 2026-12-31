@@ -17,6 +17,7 @@ import { execFile, spawn } from 'node:child_process'
 import os from 'node:os'
 import { Session, pushBody, slashCommand, toolSummary, type Hooks, type Launch, type SlashCommand } from './session.ts'
 import { Proc } from './proc.ts'
+import { searchFolders } from './folders.ts'
 import { findHistory, importTranscript, lastCache, listDirs, listHistory } from './history.ts'
 import { boardOf, boardTool, initBoards, recordReplies, syncAuto, unhandledNote } from './board.ts'
 import { BOARD_GUIDE, LOOK_NOTE, SESSIONS_GUIDE, WORKER_PROMPT, boardPrompt, forAgent, lookPrompt, sessionsPrompt, workerNotesPrompt } from './prompts.ts'
@@ -1795,6 +1796,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     const p = expandHome(url.searchParams.get('path') || '~')
     try { return send(res, 200, listDirs(p, url.searchParams.get('hidden') === '1')) } catch { throw new HttpError(400, `Can't read ${p}`) }
   }
+  if (a === 'fs' && id === 'search' && method === 'GET') return send(res, 200, await searchFolders(url.searchParams.get('q') ?? ''))
   if (a === 'fs' && id === 'stat' && method === 'GET') {
     const p = path.resolve(expandHome((url.searchParams.get('path') || '').trim() || '~'))
     let kind: 'dir' | 'file' | 'missing' = 'missing'

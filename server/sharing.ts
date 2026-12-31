@@ -147,7 +147,7 @@ export function checkApi(who: Who, method: string, [a, id, b]: string[], notFoun
   if (a === 'images' && method === 'POST' && anyWrite(acc)) return
   if (anyWrite(acc)) {
     if (read && WRITER_READS.has(a)) return
-    if (a === 'fs' && ['dirs', 'stat', 'exists', 'upload', 'reveal', 'pick'].includes(id)) return
+    if (a === 'fs' && ['dirs', 'search', 'stat', 'exists', 'upload', 'reveal', 'pick'].includes(id)) return
     if (a === 'mcp' && method === 'POST' && !id) return // look for servers in a folder
     if (a === 'history' && b === 'resume' && acc.ws[MAIN] === 'write') return // it comes back in main
   }
