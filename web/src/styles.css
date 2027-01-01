@@ -1227,6 +1227,11 @@ button.item-again { font-size: calc(12px * var(--fs, 1)); color: var(--muted); w
 .phone-ask-foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: calc(12px * var(--fs, 1)); }
 .cut-actions { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 6px; color: var(--muted); }
 .turn-end { height: 1px; background: linear-gradient(90deg, transparent, var(--line), transparent); margin: 14px 40px; }
+/* The start of a response that ended while you were away (Transcript.tsx). It takes no room, so the text does not move when it comes or goes. */
+.fresh-mark { position: relative; height: 0; pointer-events: none; }
+.fresh-mark span { position: absolute; right: 100%; top: 7px; margin-right: 6px; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 10.5px; font-weight: 600; line-height: 17px; }
+/* On the first line of an answer box, which has padding above it. */
+.fresh-mark:has(+ .assistant-text > .answer-block:first-child, + .assistant-text > :first-child > .answer-block:first-child) span { top: 19px; }
 .working-dots { display: flex; gap: 4px; padding: 10px 2px; margin-top: 22px; }
 /* WorkingDots (Transcript.tsx) makes them hop. */
 .working-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }

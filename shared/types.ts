@@ -59,6 +59,7 @@ export type SessionMeta = {
   status: Status
   running: boolean        // a claude process is alive for it right now
   unread: boolean
+  unreadAt?: number       // while unread: the seq of the first result you have not seen
   compacting: boolean
   startingFresh?: boolean // a fresh start from the notes writes them now (server/fresh.ts)
   // Claude Code's work in the background (an Agent or Bash call with run_in_background, a subagent

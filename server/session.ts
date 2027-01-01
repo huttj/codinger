@@ -702,6 +702,7 @@ export class Session {
   markUnread() {
     if (this.meta.unread) return
     this.meta.unread = true
+    this.meta.unreadAt = undefined
     this.refresh()
   }
 
@@ -848,7 +849,8 @@ export class Session {
         }
         if (!this.outstanding) this.interrupted = false
         if (msg.num_turns > 0 || msg.is_error) {
-          this.record('result', { durationMs: msg.duration_ms ?? 0, isError: !!msg.is_error, ...(msg.is_error ? { text: m.error! } : {}) })
+          const end = this.record('result', { durationMs: msg.duration_ms ?? 0, isError: !!msg.is_error, ...(msg.is_error ? { text: m.error! } : {}) })
+          if (!m.unread) m.unreadAt = end.seq
           m.unread = true
           Object.assign(m, this.openAsks())
         }

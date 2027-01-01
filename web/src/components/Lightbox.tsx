@@ -210,7 +210,9 @@ export function Lightbox({ items, start, onClose }: { items: Shot[]; start: numb
     }
     const dbl = (e: MouseEvent) => { if (mouse && onImage(e.clientX, e.clientY)) toggle(e.clientX, e.clientY) }
     // The arrow keys go to the image before or after, also while a text field has the focus.
+    // Escape closes only the viewer: a dialog or a field under it does not get the key.
     const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close.current(); return }
       if (e.metaKey || e.ctrlKey || e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
       e.preventDefault(); e.stopPropagation()
       go.current(e.key === 'ArrowLeft' ? -1 : 1)

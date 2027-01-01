@@ -270,7 +270,6 @@ document.addEventListener('click', (e) => {
     ?? state.sessions.find((x) => machineOf(x.id) === machine && localId(x.id).startsWith(id) && id.length >= 6)
   if (s) openSession(s.id, e)
 })
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.lightbox) { state.lightbox = null; changed() } })
 // ⌘\ (Ctrl+\ off a Mac; Settings → Keyboard changes it) hides the sidebar on a wide screen, or shows it again.
 document.addEventListener('keydown', (e) => {
   if (isKey(e, 'sidebar') && !phone.matches) { e.preventDefault(); setSideHidden(!sideHidden()) }

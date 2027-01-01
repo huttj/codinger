@@ -70,6 +70,29 @@ function fold(events: Event[]): Folded {
   return f
 }
 
+type Fresh = { sid: string; on?: boolean; seq?: number }
+const ENGAGED_MS = 60_000  // no input in the chat for this long: you are not engaged in it
+const isOwn = (e: Event) => e.t === 'user' && !e.from
+
+// Where the response that ended with result seq (none: the last result) starts: the seq of the
+// event before it, which is the end of the turn before or your last message, whichever is later.
+function startOf(events: Event[], seq?: number): number | null {
+  const end = events.findLastIndex((e) => e.t === 'result' && (seq === undefined || e.seq === seq))
+  if (end < 0) return null
+  return events.slice(0, end).findLast((e) => e.t === 'result' || isOwn(e))?.seq ?? 0
+}
+
+// The scroll position that shows a new response from its top. The message before it shows too
+// when it is short: at most this part of the view.
+const SHORT = 0.3
+function topOf(el: HTMLElement, mark: HTMLElement): number {
+  const at = mark.getBoundingClientRect().top
+  const before = mark.previousElementSibling
+  const top = before?.matches('.user-wrap') ? before.getBoundingClientRect().top : at
+  const first = at - top <= el.clientHeight * SHORT ? top : at
+  return el.scrollTop + first - el.getBoundingClientRect().top - 12
+}
+
 // Room for a column of text plus the comment gutter beside it.
 const GUTTER_MIN = 560 + GUTTER_GAP + CARD_W + 60
 
@@ -104,12 +127,76 @@ export function Transcript({ sid }: { sid: string }) {
   // Only a scroll by hand decides it: the page's own scrolls and a change of height are not you.
   const hand = useRef(0)
   const byHand = () => { hand.current = performance.now() }
+  // A response that ended while you were not engaged in the chat shows from its top, not its end.
+  // seq: the result of the first such response (none: the last result, once the events are here).
+  // It starts again with each session, before the page tells the server that the session is seen.
+  const [freshOf, setFresh] = useState<Fresh>({ sid: '' })
+  let fresh = freshOf
+  if (freshOf.sid !== sid) setFresh(fresh = { sid, on: !state.share && !!meta?.unread, seq: meta?.unreadAt })
+  const from = useMemo(() => fresh.on && events ? startOf(events, fresh.seq) : null, [fresh, events])
+  const mark = from === null ? -1 : groups.findIndex((g) => (g.kind === 'one' ? [g.item] : g.items).some(({ e }) => e.seq > from && e.t !== 'user'))
+  const markEl = useRef<HTMLDivElement>(null)
+  // While pinned, the top of the new response stays in place as images load. Any input, or a
+  // scroll that is not from here, ends it. at: the last scroll position set here.
+  const pin = useRef<{ at: number } | null>(null)
+  const letGo = useRef(false)   // the jump to the top stopped the following, not you
+  const acted = useRef(0)
+  const engaged = () => document.visibilityState === 'visible' && document.hasFocus() && performance.now() - acted.current < ENGAGED_MS
   const follow = () => {
     const el = scroller.current
-    if (el && stick.current && !document.activeElement?.closest('.note-card, [data-hold-keyboard]')) el.scrollTop = end(el)
+    if (!el?.clientHeight || document.activeElement?.closest('.note-card, [data-hold-keyboard]')) return
+    if (pin.current && markEl.current) {
+      el.scrollTop = Math.max(0, Math.min(end(el), topOf(el, markEl.current)))
+      pin.current.at = el.scrollTop
+      stick.current = Math.abs(el.scrollTop - end(el)) < 4
+      letGo.current = !stick.current
+    } else if (stick.current) el.scrollTop = end(el)
   }
-  useLayoutEffect(follow, [events?.length, sid])
-  useEffect(() => { stick.current = !state.share }, [sid])
+  useLayoutEffect(() => { stick.current = !state.share; letGo.current = false; pin.current = null }, [sid])
+  const last = useRef<{ sid: string; seq: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!events || state.share) return
+    const was = last.current?.sid === sid ? last.current.seq : null
+    last.current = { sid, seq: events.at(-1)?.seq ?? 0 }
+    // The session opened now.
+    if (was === null) { acted.current = performance.now(); if (fresh.on) pin.current = { at: -1 }; return }
+    const news = events.slice(events.findLastIndex((e) => e.seq <= was) + 1)
+    // Your own message: the mark goes, and the chat follows its end again if the jump stopped that.
+    if (news.some(isOwn)) {
+      pin.current = null
+      if (letGo.current) { stick.current = true; letGo.current = false }
+      if (fresh.on) setFresh({ sid })
+    }
+    const ended = news.find((e) => e.t === 'result')
+    // Scrolled away by hand, or an earlier new response still waits for you: stay there.
+    if (!ended || !stick.current || (pin.current && fresh.on) || engaged()) return
+    pin.current = { at: -1 }
+    setFresh({ sid, on: true, seq: ended.seq })
+  }, [events, sid])
+  useLayoutEffect(follow, [events?.length, sid, mark])
+  // You are engaged while you move the pointer, scroll or type in the chat.
+  useEffect(() => {
+    const chat = scroller.current?.closest('.session-main, .artifact-chat-session')
+    if (!chat || state.share) return
+    let x = -1, y = -1
+    const act = (e: globalThis.Event) => {
+      // The browser can send a pointer move when the page scrolls under a pointer that is still.
+      if (e.type === 'pointermove') {
+        const p = e as PointerEvent
+        if (p.screenX === x && p.screenY === y) return
+        x = p.screenX; y = p.screenY
+      }
+      acted.current = performance.now()
+    }
+    const unpin = () => { pin.current = null }
+    const ends = ['pointerdown', 'wheel', 'touchmove', 'keydown'], acts = ['pointermove', ...ends]
+    for (const t of acts) chat.addEventListener(t, act, { capture: true, passive: true })
+    for (const t of ends) window.addEventListener(t, unpin, { capture: true, passive: true })
+    return () => {
+      for (const t of acts) chat.removeEventListener(t, act, { capture: true })
+      for (const t of ends) window.removeEventListener(t, unpin, { capture: true })
+    }
+  }, [sid, !!events])
   // Messages that get shorter or longer later (a fold, an image) do not move the end out of view.
   useEffect(() => {
     if (!inner.current) return
@@ -292,10 +379,12 @@ export function Transcript({ sid }: { sid: string }) {
       // New output is followed only while you are at the end; any move up lets go at once.
       // A scroll within half a second of a scroll by hand is by hand too (a flick goes on by itself).
       onScroll={(e) => {
+        if (pin.current && pin.current.at >= 0 && Math.abs(e.currentTarget.scrollTop - pin.current.at) > 4) pin.current = null
         if (performance.now() - hand.current > 500) return
         byHand()
         const el = e.currentTarget
         stick.current = Math.abs(el.scrollTop - end(el)) < 4
+        letGo.current = false
       }}
       onWheel={(e) => { byHand(); if (e.deltaY < 0) stick.current = false }}
       onTouchMove={byHand}
@@ -304,9 +393,12 @@ export function Transcript({ sid }: { sid: string }) {
     >
       <div className={`transcript-inner${gutter ? ' gutter' : ''}`} ref={inner}>
         <div className="column" ref={column}>
-          {groups.map((g, i) => g.kind === 'one'
-            ? <ItemView key={g.item.key} sid={sid} item={g.item} f={folded} />
-            : <Activity key={g.items[0].key} sid={sid} items={g.items} f={folded} live={i === groups.length - 1 && meta?.status === 'working'} />)}
+          {groups.flatMap((g, i) => [
+            ...(i === mark ? [<div key="fresh" className="fresh-mark" ref={markEl}><span>New</span></div>] : []),
+            g.kind === 'one'
+              ? <ItemView key={g.item.key} sid={sid} item={g.item} f={folded} />
+              : <Activity key={g.items[0].key} sid={sid} items={g.items} f={folded} live={i === groups.length - 1 && meta?.status === 'working'} />,
+          ])}
           {!st.share && sendAsksOf(st.sessions, sid).filter(({ mail }) => !base.held.has(mail.id)).map(({ to, mail }) => <HoldCard key={mail.id} to={to} x={mail} />)}
           {!st.share && (meta?.outbox ?? []).filter((x) => !base.held.has(x.id)).map((x) => <RemoteHold key={x.id} sid={sid} x={x} />)}
           <Live sid={sid} working={meta?.status === 'working'} follow={follow} />
