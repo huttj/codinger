@@ -408,6 +408,11 @@ push gives the start of the last `<answer>`, or the open questions, with the cri
 icon. On an iPhone, add the page to the Home Screen first: Safari has web push only for a
 web app there.
 
+**Sounds** are off until you turn them on in Settings → General, for each browser. A session
+then plays a sound when it finishes, asks something, needs a permission or stops with an error.
+You can pick one of four sets of sounds and a volume, and add a quiet sound for buttons and
+switches. [ruido](https://github.com/AnaArsonist/ruido) makes the sounds in the browser.
+
 ## Cost, limits and estimates
 
 Codinger keeps a usage ledger: the cost of each session at API prices, its subagents

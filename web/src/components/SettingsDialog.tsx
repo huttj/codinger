@@ -23,6 +23,7 @@ import { RemotePanel } from './RemotePanel.tsx'
 import { DEFAULT_CACHE_GUARD } from '../../../shared/cache.ts'
 import { KEEP_WARM } from '../../../shared/notes.ts'
 import { disablePush, enablePush, pushSubscribed, pushSupported } from '../push.ts'
+import { SOUND_SETS, VOLUMES, loadSounds, playSound, setSounds, useSounds, type Sounds } from '../sounds.ts'
 import { AttentionData } from './AttentionData.tsx'
 import { LinkSettings } from './LinkSettings.tsx'
 
@@ -120,6 +121,7 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
             <div className="settings-group">
               <h3 className="cost-h">Notifications and messages</h3>
               <PushSetting />
+              <SoundSetting />
               <label className="settings-check">
                 <input type="checkbox" checked={st.showSteps} onChange={(e) => { state.showSteps = e.target.checked; changed() }} />
                 Show Claude's in-between messages
@@ -277,6 +279,32 @@ function PushSetting() {
     </label>
     {!reachable && !on && <div className="muted">Connect this machine to {hubLabel()} in Remote access first: it sends the notifications.</div>}
     {err && <div className="notice error">{err}</div>}
+  </>
+}
+
+// Saved in this browser, as the notifications are. Each choice plays a sound, so you hear what you picked.
+function SoundSetting() {
+  const s = useSounds()
+  // Loaded before you turn it on: Safari plays audio only from inside the click.
+  useEffect(() => { void loadSounds().catch(() => {}) }, [])
+  const set = (p: Partial<Sounds>) => { setSounds(p); void playSound('success') }
+  return <>
+    <label className="settings-check" data-pid="sounds">
+      <input type="checkbox" checked={s.on} onChange={(e) => set({ on: e.target.checked })} />
+      Play a sound in this browser when a session finishes, asks something, or needs a permission
+    </label>
+    {s.on && <div className="settings-under">
+      <div className="settings-check">
+        Sound
+        <Select label="Sound" value={s.set} onChange={(v) => set({ set: v })} options={SOUND_SETS.map(([value, label]) => ({ value, label }))} />
+        Volume
+        <Select label="Volume" value={s.volume} onChange={(v) => set({ volume: v })} options={VOLUMES.map(([value, label]) => ({ value, label }))} />
+      </div>
+      <label className="settings-check">
+        <input type="checkbox" checked={s.buttons} onChange={(e) => setSounds({ buttons: e.target.checked })} />
+        Also play a quiet sound when I press a button or a switch
+      </label>
+    </div>}
   </>
 }
 

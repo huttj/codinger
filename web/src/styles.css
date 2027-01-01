@@ -1664,6 +1664,8 @@ label > input[type="checkbox"] { flex: none; margin: 0; }
 .settings-page .settings-check { flex-direction: row; margin: 0; color: var(--text); }
 /* The General page in sections: a heading, then its settings. */
 .settings-group { display: flex; flex-direction: column; gap: 10px; } .settings-group + .settings-group { margin-top: 10px; } .settings-group > .cost-h { margin: 0; }
+/* Settings that belong to the checkbox above them: in line with its text. */
+.settings-under { display: flex; flex-direction: column; gap: 10px; padding-left: 16px; }
 .key-row { display: flex; align-items: center; gap: 10px; font-size: calc(13px * var(--fs, 1)); } .key-label { flex: 1; }
 .key-btn { min-width: 110px; padding: 3px 10px; font-size: calc(13px * var(--fs, 1)); } .key-btn.on { border-color: var(--accent); background: var(--accent-soft); }
 .key-err { color: var(--bad); }

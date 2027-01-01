@@ -13,6 +13,7 @@ import { ChevronIcon, MenuIcon } from './components/Icons.tsx'
 import { initTooltips } from './tooltip.ts'
 import { initPeek } from './peek.ts'
 import { startAttention } from './attention.ts'
+import { startSounds } from './sounds.ts'
 import { appWindow, artifactWindow, closeLinkedNew, initUrl, linkedNew, newTab, openSession } from './url.ts'
 import { NewSession } from './components/NewSession.tsx'
 import { isKey, withKey } from './keymap.ts'
@@ -348,7 +349,7 @@ void start()
 initTooltips()
 initPeek()
 // A window with one artifact only is not a session on view.
-if (!artifactWindow && !appWindow) startAttention()
+if (!artifactWindow && !appWindow) { startAttention(); startSounds() }
 // For the width of an emoji in its box (styles.css).
 if (/Macintosh.* Chrome\//.test(navigator.userAgent)) document.documentElement.dataset.macChrome = ''
 createRoot(document.getElementById('root')!).render(<App />)
