@@ -1,11 +1,13 @@
 // The video of a post on X, for the player in a markdown document (web/src/components/MdDoc.tsx). The
 // page plays the file in a <video>, so no script or cookie of X loads in it. The address of the file
 // comes from X's public embed service (the one its embedded posts use), asked with a general user agent
-// and no cookies. This server sends the file on to the page (xVideoFile): X's video server refuses a
-// request that has another site as its referrer, and so X does not see the user's address either.
+// and no cookies; when it refuses, an extra can give the same data (Extra.xPost). This server sends the
+// file on to the page (xVideoFile): X's video server refuses a request that has another site as its
+// referrer, and so X does not see the user's address either.
 
 import type http from 'node:http'
 import { Readable } from 'node:stream'
+import { extraXPost } from './extras.ts'
 
 export type XVideo = { src: string; poster?: string; width?: number; height?: number }
 
@@ -33,9 +35,9 @@ async function find(id: string): Promise<XVideo | null> {
   const r = await fetch(`https://cdn.syndication.twimg.com/tweet-result?id=${id}&token=${tokenOf(id)}&lang=en`, {
     headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(8000),
   })
-  if (!r.ok) return null
-  const j = await r.json() as { mediaDetails?: { type?: string; media_url_https?: string; original_info?: { width?: number; height?: number }; video_info?: { variants?: Variant[] } }[] }
-  const m = j.mediaDetails?.find((x) => x.type === 'video' || x.type === 'animated_gif')
+  if (!r.ok) await r.body?.cancel()
+  const j = (r.ok ? await r.json() : await extraXPost(id)) as { mediaDetails?: { type?: string; media_url_https?: string; original_info?: { width?: number; height?: number }; video_info?: { variants?: Variant[] } }[] } | null
+  const m = j?.mediaDetails?.find((x) => x.type === 'video' || x.type === 'animated_gif')
   const mp4 = (m?.video_info?.variants ?? []).filter((v) => v.content_type === 'video/mp4' && v.url?.startsWith('https://video.twimg.com/'))
   if (!m || !mp4.length) return null
   // The best file up to about 720p: enough for a column of text, and quick to start.

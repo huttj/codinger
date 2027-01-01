@@ -35,6 +35,9 @@ export type LinkHandler = {
 // What the index.ts of an extra exports as default.
 export type Extra = {
   linkHandlers?: LinkHandler[]
+  // The data of a post on X, in the form of X's embed service (mediaDetails), or null: the server asks
+  // for it when that service does not answer the server (server/xvideo.ts).
+  xPost?(id: string): Promise<unknown>
   prefetchHosts?: string[] // hosts whose cards the page gets in advance while the extra is on
   status?(): Promise<string | null>   // for Settings: what the extra needs and does not have ("Needs az login"); null when ready
 }

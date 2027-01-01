@@ -71,6 +71,16 @@ export async function extraPrefetchHosts(): Promise<string[]> {
   return out
 }
 
+// The data of a post on X from the first extra that is on and has it, else null.
+export async function extraXPost(id: string): Promise<unknown> {
+  for (const f of found()) {
+    if (!on[f.id]) continue
+    const post = await (await load(f)).extra?.xPost?.(id).catch(() => null)
+    if (post) return post
+  }
+  return null
+}
+
 // All extras, for Settings. An extra that is off shows only what its extra.json says.
 export async function extrasInfo(): Promise<ExtraInfo[]> {
   return Promise.all(found().map(async (f) => {

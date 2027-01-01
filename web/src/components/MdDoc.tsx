@@ -165,17 +165,19 @@ async function xPlayer(a: HTMLAnchorElement, post: string, machine: string) {
   void v.play().catch(() => { /* the controls start it */ })
 }
 
-// X's own embed of a post, in a frame. Its scripts run in the frame, on X's origin, and cannot read this
-// page. The frame sends its height, or that X does not have the post (none).
+// X's own embed of a post's video, in a frame: with maxWidth 1920 it shows only the player, as X's address
+// /i/videos/tweet/<id> does. Its scripts run in the frame, on X's origin, and cannot read this page. In a
+// browser that knows credentialless (Chrome), the frame has no cookies or storage from X's other pages.
+// The frame sends its height, or that X does not have the post (none).
 function xEmbed(post: string, none: () => void): HTMLIFrameElement {
   const f = document.createElement('iframe')
-  const dark = getComputedStyle(document.documentElement).colorScheme === 'dark' || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
   f.className = 'fb-xembed'
   f.title = 'Post on X'
   f.referrerPolicy = 'no-referrer'
+  f.setAttribute('credentialless', '')
   f.allow = 'fullscreen; encrypted-media; picture-in-picture'
   f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox')
-  f.src = `https://platform.twitter.com/embed/Tweet.html?id=${post}&dnt=true&hideThread=true&theme=${dark ? 'dark' : 'light'}`
+  f.src = `https://platform.twitter.com/embed/Tweet.html?id=${post}&maxWidth=1920&dnt=true`
   let shown = false
   const onMessage = (e: MessageEvent) => {
     if (shown && !f.isConnected) { removeEventListener('message', onMessage); return }
