@@ -5,9 +5,11 @@
 A web UI over Claude Code where you reply the way you'd mark up a draft: select any
 passage of Claude's answer and comment on it in the margin, answer its questions
 where it asks them, and send everything you've queued in one go. Approve or reject the
-agent's changes file by file, and see the pages it makes (artifacts) beside the chat.
+agent's changes file by file, and see the pages it makes (artifacts) beside the chat. In a
+long task, the agent keeps a [board](#the-board) with what waits for you.
 Several sessions run side by side, each with a little critter showing what it's doing and
-how tired it is, in workspaces and groups you make. Remote access (your machines from any
+how tired it is, in workspaces and groups you make. A session can also run on
+[ChatGPT, Gemini or Copilot](#other-agents). Remote access (your machines from any
 browser or your phone, with push notifications) is in preview: see
 [Remote access](#remote-access-and-the-phone-preview).
 
@@ -21,13 +23,29 @@ Needs Node 23.6+ (it runs the TypeScript server directly) and the `claude` CLI, 
 
 ## It runs on your Claude Code login, not the API
 
-Every session is a real `claude -p --input-format stream-json --output-format stream-json`
+Every Claude session is a real `claude -p --input-format stream-json --output-format stream-json`
 process: the same headless protocol the Agent SDK uses, but driven by your own installed
 Claude Code. It uses your subscription login, settings, CLAUDE.md, skills and MCP servers. The server
 deletes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from the child's environment, so
 it can't fall back to per-token billing, and posts a warning in the transcript if Claude
 ever reports a key-based auth source. The sidebar footer shows your plan's 5-hour and
 7-day usage as Claude Code reports it.
+
+### Other agents
+
+Claude Code is the default. A session can also run on the CLI of another agent, when that CLI is
+installed and signed in on your machine:
+
+| Agent | CLI |
+|---|---|
+| ChatGPT | Codex (`codex`) |
+| Gemini | Antigravity CLI (`agy`), or Gemini CLI (`gemini`) for Code Assist accounts and API keys |
+| Copilot | Copilot CLI (`copilot`) |
+
+**New session** lists the agents that Codinger finds, with their models, versions and thinking
+levels. A session keeps the agent it started with. Some functions are for Claude Code only, for
+example the import of old conversations. The code is in `server/providers.ts`, `server/codex.ts`
+and `server/acp.ts`.
 
 ## Replying
 
@@ -38,6 +56,8 @@ ever reports a key-based auth source. The sidebar footer shows your plan's 5-hou
   disappears when you click away; the X discards one. When the window is too narrow for a
   margin, cards sit under their passage instead. Selecting text just to copy it opens a
   card too, which vanishes as soon as you click elsewhere.
+- **Comments on documents.** The Files tab shows a markdown file as a document, with an outline.
+  Comments and reactions work there as in the chat, and the agent gets the lines of each passage.
 - **Seven kinds of content.** Claude is told (via `--append-system-prompt`) to mark its
   replies with XML tags on their own lines, and each kind looks different:
   - `<answer>`: the direct answer, marked in the accent colour; its first 180 characters
@@ -170,9 +190,9 @@ working on Codinger can turn it on with
 - **New session** (**⌘O**, Ctrl+O off a Mac) picks a directory from a dropdown of recent
   ones (from Codinger *and* from every Claude Code session on this machine), a search of the
   folders in your home folder, an in-place folder browser where you can also type, or the native
-  macOS folder dialog (**Finder…**). Under Advanced: the model and its version (the list
-  also gets versions released after this build, from Anthropic's models page), the MCP
-  servers with the tokens each one adds, Claude Code flags (`--effort`, `--chrome`,
+  macOS folder dialog (**Finder…**), and the agent. Under Advanced: the model and its version
+  (the list also gets versions released after this build, from Anthropic's models page), the
+  thinking level, the permission mode, the MCP servers with the tokens each one adds, Claude Code flags (`--effort`, `--chrome`,
   `--add-dir`, any flag you type), the workspace, and the session it is a sub-task of. A
   link can open the dialog with its fields filled in (`?new&cwd=…&title=…&prompt=…`).
 - **Your own Chrome** can go on after a session starts (Claude in Chrome, ChatGPT in Chrome, Gemini
@@ -184,7 +204,10 @@ working on Codinger can turn it on with
 - **⌘K** (Ctrl+K off a Mac) opens the command palette: the sessions (archived ones too), the
   artifacts, the tasks, the folders and the files of the open session. It also lists every
   Claude Code conversation on this machine that is not in Codinger, terminal ones included;
-  a pick imports its transcript and continues it with `--resume`.
+  a pick imports its transcript and continues it with `--resume`. It can search the text of the
+  transcripts too (**Full search**).
+- **Link previews.** A link in a message shows a card when the pointer is on it. Cards for other
+  kinds of links are extras, which are off until you turn them on (`extras/README.md`).
 - **Slash commands:** type `/` in the composer for the session's commands with descriptions:
   built-ins, your skills, project commands. A message that is just a slash command runs it
   as if typed at the `claude` prompt (`/model sonnet`, `/clear`, `/context`, `/code-review`…).
@@ -265,11 +288,29 @@ box. Its line is orange until you decide, and the review counts as an open issue
 - A review closes by itself when git has no uncommitted changes in its files: the work was
   committed or thrown away.
 
+## The board
+
+In a long task, the important things get lost in the conversation. The agent can keep a board: a
+page with only what you must attend to now. Its usual sections are:
+
+- **Needs you**: decisions with answers to choose, and actions that only you can do. On a decision
+  you can also press **You decide**.
+- **Later**: decisions and to-dos that are not due yet.
+- **You can test now**: links, and what is new since you looked.
+- **In work**: what the agent does now, its progress, and its next steps. Helper sessions have a
+  row here too.
+
+The agent can rename the sections and add its own, to fit the work. You answer on the cards, and
+comment on any line. All of it goes to the agent in one message. An item that holds back work is
+red and sends a push notification. The agent files the items that are finished, and you can still
+see them. The agent uses the `board` tool; the code is in `server/board.ts` and `shared/board.ts`.
+
 ## The panel beside a session
 
-One panel with three tabs (the button in the session's header opens it; each session keeps
-its own tab and width):
+One panel with four tabs (the button in the session's header opens it; each session keeps
+its own tab and width). It can change places with the conversation, so that it has the large space:
 
+- **Board**: see [The board](#the-board).
 - **Issues**: the open questions, items and reviews, with the completed ones folded below.
 - **Artifacts**: the pages the session made (see [Artifacts](#artifacts)).
 - **Files**: **For review** (the files each turn changed, newest first, with Approve and
@@ -301,6 +342,14 @@ and the page reads its data with `prolifica.data('<slot>')`.
   [Prolifica](https://prolifica.app), where other people run the same page on their own data.
   It can add a version or replace the last one, and shows its progress in a toast.
 
+## Local apps
+
+An agent that runs a web app on your machine, for example on `localhost:3000`, can ask to open it to
+you with `open_app`. A card shows the port, the program, and whether the app can change data. When
+you press **Open**, the app shows beside the chat, and in your other browsers through the hub.
+Codinger opens only that port, and closes the app when a different program uses it. An app can have
+a start command, which you allow on the same card; then the page can start and stop the app.
+
 ## Workspaces, groups and stars
 
 A workspace is an area of work kept apart, one level above the groups: the selector at the
@@ -312,12 +361,17 @@ panes. Star a session (right-click, or the star in its header) to put it first i
 ## Sessions that work together
 
 Every session has Codinger's tools for the others: `list_sessions`, `read_session`,
-`send_message` and `reply`, `spawn_session` (a child for a separate piece of work), and
-`archive_session`. A session's inbox is open unless it closes it with `set_inbox`. Some
-messages wait for your yes or no in the sender's session, with Send, Do not send and a
+`send_message` and `reply`, `spawn_session` (a child for a separate piece of work),
+`start_session` (a session that is not a child, which usually waits for your OK), and
+`archive_session`. Messages can carry files, and can go to sessions on your other machines. A
+session's inbox is open unless it closes it with `set_inbox`. Some messages wait for your yes or no in the sender's session, with Send, Do not send and a
 note: a message to an archived session, to a session in another workspace, or to a session
 whose prompt cache expired with a context at or above the size in Settings. An agent can
 link to another session with `[title](session:<id>)`.
+
+A button at the foot of the sidebar lists everything that waits for you over all sessions:
+permission requests, critical items, held messages, and sessions that an agent asks to start. You
+answer there, without opening each session. In the message box, **@** names another session.
 
 ## Remote access and the phone (preview)
 
@@ -337,6 +391,13 @@ at `web.<domain>`.
 
 On a phone the page has its own layout: a swipe from the left edge shows the sessions, menus
 open with press, drag and release, and a fast circle drawn with one finger opens the palette.
+**End-to-end encryption** is off at first. Turn it on in Settings → Remote access, then pair each
+browser: compare a code of six digits on both screens. The hub then cannot read what goes between
+paired browsers and machines. With **Enabled**, a browser that is not paired still works, without
+encryption. With **Required**, it does not. You can also mark one session or artifact "encrypted
+only". The design, with what the hub still sees, is in
+[`docs/hub-encryption-design.md`](docs/hub-encryption-design.md).
+
 **Push notifications** come through the hub: when a turn ends with something for you, the
 push gives the start of the last `<answer>`, or the open questions, with the critter as its
 icon. On an iPhone, add the page to the Home Screen first: Safari has web push only for a
@@ -347,7 +408,9 @@ web app there.
 Codinger keeps a usage ledger: the cost of each session at API prices, its subagents
 included, for each day and each machine (the machines sync their ledgers through the hub).
 Settings → Plan and cost shows it as line graphs or tables, with where the work went. The
-sidebar shows your plan's 5-hour and weekly limits from Claude Code's reports.
+sidebar shows your plan's 5-hour and weekly limits from Claude Code's reports. Sessions on other
+agents count too, at their makers' API prices, with the limits that their CLIs report. A click on
+the limits changes what the sidebar shows.
 
 Agents give estimates in agent time and dollars. `save_estimate` saves one before the work
 and `save_actual` after it; Codinger measures the active time (only the session's turns) and
@@ -382,9 +445,10 @@ conversation to the cache then anyway (see `server/session.ts`, `promptFile`).
 
 ## Where things live
 
-`~/.codinger/` (override with `CODINGER_HOME`): `AGENTS.md`, `sessions.json`, one append-only
-`events/<id>.jsonl` per session, pasted `images/`, `media/` (copies of what agents show),
-`artifacts/`, `tasks/` (task logs), `archive/` (a slim copy of every Claude Code transcript
+`~/.codinger/` (override with `CODINGER_HOME`): `AGENTS.md`, `sessions.db` (SQLite: the data
+about each session), one append-only `events/<id>.jsonl` per session, `boards/`, pasted
+`images/`, `media/` (copies of what agents show), `artifacts/`, `extras/` (code you add),
+`tasks/` (task logs), `archive/` (a slim copy of every Claude Code transcript
 and the usage ledger). Claude Code keeps its own transcripts as usual, so any session can also
 be picked up with `claude --resume`.
 
@@ -408,15 +472,19 @@ server/session.ts   one claude process: stream-JSON in/out, permissions, status,
 server/mcp.ts       minimal MCP-over-HTTP (JSON-RPC, no SSE)
 server/history.ts   Claude Code's own history: list, import a transcript, browse folders
 server/prompts.ts   what sessions are told
+server/providers.ts the agent CLIs on this machine; codex.ts and acp.ts run the other agents
+server/board.ts     the board of each session
 server/artifacts.ts artifacts: the host, versions, publish to Prolifica (prolifica.ts)
 server/changes.ts   who changed each line of a file (reviews, the Changes view)
 server/remote.ts    the connection to the hub; sharing.ts decides what each caller may do
+server/e2e.ts       end-to-end encryption through the hub; apps.ts opens local apps
 server/costs.ts     the usage ledger and costs; estimates.ts, spend.ts, meter.ts (limits)
 server/tasks.ts     long-running commands that agents start
 server/update.ts    updates from origin/main
 server/agentsmd.ts  the global AGENTS.md: defaults, reading, editing
 shared/             types and ask-block parsing used by both sides
 web/src/            React UI: store.ts (state + socket), anchoring.ts (Marginer), components/
+extras/             examples of code that a user can add, such as link cards
 remote/             the hub for remote access (a Cloudflare Worker with one owner): sign-in, machines, push
 site/               the codinger.app landing page with live demos (static; `npx wrangler deploy` from site/)
 tools/demo-home.mjs made-up sessions in a throwaway CODINGER_HOME, for screenshots of the real app
