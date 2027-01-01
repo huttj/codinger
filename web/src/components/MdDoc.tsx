@@ -116,7 +116,8 @@ const FOLD = '<svg class="icon" width="14" height="14" viewBox="0 0 16 16" fill=
 
 // A linked thumbnail of a video (a YouTube, Vimeo or X address): the player that a click loads in its
 // place. Nothing loads from those sites before the click. vertical: a YouTube Short. post: the id of a
-// post on X, whose video file the server finds (server/xvideo.ts), so that no script of X loads.
+// post on X, whose video file the server finds (server/xvideo.ts), so that no script of X loads. When
+// X does not give the server the file, X's own embed of the post shows.
 const PLAY = '<span class="fb-play" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>'
 const OUT = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
 function playerOf(href: string): { src: string; vertical?: boolean } | { post: string } | null {
@@ -129,7 +130,8 @@ function playerOf(href: string): { src: string; vertical?: boolean } | { post: s
   return embed ? { src: `${embed}?autoplay=1`, vertical: /\/shorts\//.test(u.pathname) } : null
 }
 // The video of a post on X in place of its link: the file plays in a <video>, with a link to the post
-// under it. With no video file (a post that is gone, or a network error), the link comes back with a note.
+// under it. With no video file (X refuses the server, or a network error), X's embed of the post shows
+// (xEmbed); when X does not have the post, the link comes back with a note.
 async function xPlayer(a: HTMLAnchorElement, post: string, machine: string) {
   const img = a.querySelector('img')
   const box = document.createElement('div')
@@ -150,15 +152,42 @@ async function xPlayer(a: HTMLAnchorElement, post: string, machine: string) {
   a.replaceWith(box)
   const r = await mfetch(urlOf(`/api/x-video?post=${post}`, machine)).then((x) => x.json() as Promise<{ src: string | null; width?: number; height?: number }>).catch(() => null)
   if (!r?.src) {
-    box.replaceWith(a)
-    a.insertAdjacentHTML('afterend', '<span class="fb-video-none">No video file for this post. The link opens it on X.</span>')
-    a.classList.remove('fb-video')
-    a.querySelector('.fb-play')?.remove()
+    v.replaceWith(xEmbed(post, () => {
+      box.replaceWith(a)
+      a.insertAdjacentHTML('afterend', '<span class="fb-video-none">X does not show this post. The link opens it on X.</span>')
+      a.classList.remove('fb-video')
+      a.querySelector('.fb-play')?.remove()
+    }))
     return
   }
   if (r.width && r.height) { v.style.aspectRatio = `${r.width} / ${r.height}`; v.classList.toggle('vertical', r.height > r.width) }
   v.src = urlOf(r.src, machine)
   void v.play().catch(() => { /* the controls start it */ })
+}
+
+// X's own embed of a post, in a frame. Its scripts run in the frame, on X's origin, and cannot read this
+// page. The frame sends its height, or that X does not have the post (none).
+function xEmbed(post: string, none: () => void): HTMLIFrameElement {
+  const f = document.createElement('iframe')
+  const dark = getComputedStyle(document.documentElement).colorScheme === 'dark' || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+  f.className = 'fb-xembed'
+  f.title = 'Post on X'
+  f.referrerPolicy = 'no-referrer'
+  f.allow = 'fullscreen; encrypted-media; picture-in-picture'
+  f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox')
+  f.src = `https://platform.twitter.com/embed/Tweet.html?id=${post}&dnt=true&hideThread=true&theme=${dark ? 'dark' : 'light'}`
+  let shown = false
+  const onMessage = (e: MessageEvent) => {
+    if (shown && !f.isConnected) { removeEventListener('message', onMessage); return }
+    if (e.source !== f.contentWindow || e.origin !== 'https://platform.twitter.com') return
+    shown = true
+    const m = (e.data as { 'twttr.embed'?: { method?: string; params?: { height?: number }[] } } | null)?.['twttr.embed']
+    const height = m?.params?.[0]?.height
+    if (m?.method === 'twttr.private.resize' && typeof height === 'number' && height > 0) f.style.height = `${Math.min(height, 2000)}px`
+    if (m?.method === 'twttr.private.no_results') { removeEventListener('message', onMessage); none() }
+  }
+  addEventListener('message', onMessage)
+  return f
 }
 
 // GitHub's names for headings: lower case, no punctuation, a hyphen for each space; a second one gets -1.

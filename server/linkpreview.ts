@@ -144,6 +144,8 @@ const NO_SCRIPT = /\b(enable|turn on|activate|requires?|needs?) (your )?java ?sc
 // The first paragraph of the main text with some length, for a page with no description.
 function firstParagraph(html: string): string {
   const body = html.replace(/<(script|style|noscript|svg|nav|header|footer|aside)\b[\s\S]*?<\/\1>/gi, ' ')
+    // Tags without their attributes: an attribute's value can hold tags (Wikipedia's data-mw).
+    .replace(/<([a-z][\w-]*)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/gi, '<$1>')
   const main = /<(main|article)\b[\s\S]*?<\/\1>/i.exec(body)?.[0] ?? body
   for (const p of main.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
     const t = plain(p[1])

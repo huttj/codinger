@@ -613,7 +613,9 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 .md.fb-doc .fb-player { display: block; width: 100%; max-width: 640px; aspect-ratio: 16 / 9; border: none; border-radius: 6px; background: #000; }
 .md.fb-doc .fb-player.vertical { width: auto; height: min(80vh, 640px); aspect-ratio: 9 / 16; }
 .md.fb-doc .fb-xvideo { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.md.fb-doc .fb-xvideo:has(.fb-xembed) { width: 550px; max-width: 100%; }
 .md.fb-doc video.fb-player { aspect-ratio: auto; object-fit: contain; }
+.md.fb-doc .fb-xembed { display: block; width: 100%; max-width: 550px; height: 320px; border: none; color-scheme: normal; }
 .md.fb-doc .fb-xlink { display: inline-flex; align-items: center; gap: 4px; font-size: .85em; color: var(--muted); }
 .md.fb-doc .fb-xlink:hover { color: var(--text); text-decoration: none; }
 .md.fb-doc .fb-video-none { display: block; margin-top: 4px; font-size: .85em; color: var(--muted); }
