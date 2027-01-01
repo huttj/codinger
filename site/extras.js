@@ -1,6 +1,6 @@
 // The live demos of the landing page outside the reply (demo.js has the reply): the ⌘K
-// palette, an artifact with comment mode and versions, the phone, workspaces with groups,
-// sessions that work together, cost and estimates, and the crowd of critters.
+// palette, an artifact with comment mode and versions, the board, the phone, workspaces with
+// groups, and the crowd of critters.
 {
 const h = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const cr = (o) => window.critter(o)
@@ -10,9 +10,7 @@ const ICON = {
   case: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
   home: '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
   star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
-  snow: '<path d="M12 2v20M2 12h20M5 5l14 14M19 5 5 19"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
-  globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
 }
 const svg = (name, size = 14, extra = '') => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${ICON[name]}</svg>`
 function toast(where, text, ms = 2400) {
@@ -25,20 +23,19 @@ function toast(where, text, ms = 2400) {
 // ---- the ⌘K palette: it searches this page ------------------------------------------
 
 const PAL_ITEMS = () => [
-  ...[...document.querySelectorAll('section[id] h2, h3.sub[id]')].map((el) => ({ tab: 'Sections', title: el.firstChild.textContent.trim(), sub: 'Section of this page', go: `#${el.id || el.closest('section').id}` })),
-  ...[...document.querySelectorAll('.new-card[href^="#"]:not([href="#"])')].map((el) => ({ tab: 'Sections', title: el.querySelector('b').firstChild.textContent.trim(), sub: el.querySelector(':scope > span').textContent, go: el.getAttribute('href') })),
+  ...[...document.querySelectorAll('section[id] h2')].map((el) => ({ tab: 'Sections', title: el.firstChild.textContent.trim(), sub: 'Section of this page', go: `#${el.closest('section').id}` })),
   { tab: 'Sessions', title: 'Pricing page', sub: 'Launch · shop · has questions', go: '.hero-demo', look: { color: 'teal', hat: 'beret', held: 'pencil', status: 'asking' } },
-  { tab: 'Sessions', title: 'Fix the build', sub: 'Launch · shop · working', go: '#workspaces', look: { color: 'moss', hat: 'hard-hat', face: 'smile' } },
-  { tab: 'Sessions', title: 'Migrate to Postgres', sub: 'Backend · api · needs permission', go: '#workspaces', look: { color: 'grape', hat: 'wizard', eyewear: 'round-glasses', status: 'permission' } },
-  { tab: 'Sessions', title: 'Screenshots', sub: 'Archived · helper of Pricing page', go: '#together', look: { color: 'ocean', hat: 'cap', child: true } },
+  { tab: 'Sessions', title: 'Fix the build', sub: 'Launch · shop · working', go: '#ws-demo', look: { color: 'moss', hat: 'hard-hat', face: 'smile' } },
+  { tab: 'Sessions', title: 'Migrate to Postgres', sub: 'Backend · api · needs permission', go: '#ws-demo', look: { color: 'grape', hat: 'wizard', eyewear: 'round-glasses', status: 'permission' } },
+  { tab: 'Sessions', title: 'Screenshots', sub: 'Archived · helper of Pricing page', go: '#sessions', look: { color: 'ocean', hat: 'cap', child: true } },
   { tab: 'Artifacts', title: 'signups-by-plan', sub: 'v3 · Pricing page', go: '#artifacts' },
   { tab: 'Tasks', title: 'npm run dev', sub: 'shop · running · http://localhost:5173', go: '#sessions' },
   { tab: 'Files', title: 'src/pages/pricing.tsx', sub: 'Changed in this session', go: '#review' },
-  { tab: 'Sections', title: 'Install', sub: 'Four commands, or let your agent do it', go: '#install' },
 ]
 let pal = null
 function openPalette() {
   if (pal) return pal.querySelector('input').focus()
+  const from = document.activeElement
   const items = PAL_ITEMS(), tabs = ['All', 'Sections', 'Sessions', 'Artifacts', 'Tasks', 'Files']
   let tab = 'All', sel = 0, shown = [], inList = false
   pal = document.createElement('div')
@@ -63,9 +60,9 @@ function openPalette() {
     close()
     if (!i) return
     const el = i.go.startsWith('#') ? document.getElementById(i.go.slice(1)) : $(i.go)
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    el?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
   }
-  const close = () => { pal?.remove(); pal = null }
+  const close = () => { pal?.remove(); pal = null; from?.focus?.({ preventScroll: true }) }
   const move = (d) => {
     tab = tabs[(tabs.indexOf(tab) + d + tabs.length) % tabs.length]; sel = 0; paint()
     pal.querySelector('.pal-tabs .on').scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -90,9 +87,9 @@ function openPalette() {
 window.openPalette = openPalette
 addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); pal ? pal.remove() || (pal = null) : openPalette() } })
 for (const el of document.querySelectorAll('[data-pal]')) el.addEventListener('click', (e) => { e.preventDefault(); openPalette() })
-if (!/Mac|iPhone|iPad/.test(navigator.platform)) for (const k of document.querySelectorAll('.kbd-btn kbd')) k.textContent = 'Ctrl K'
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) for (const k of document.querySelectorAll('.palk')) k.textContent = 'Ctrl K'
 
-// ---- an artifact: versions, comment mode, publish -----------------------------------
+// ---- an artifact: versions, comment mode -----------------------------------
 
 const art = document.getElementById('art-demo')
 if (art) {
@@ -101,13 +98,12 @@ if (art) {
   const PLANS = [['Free', '#9aa3ad', [420, 510, 560, 610]], ['Team', '#4c8dff', [180, 240, 470, 520]], ['Pro', '#e08a3c', [60, 80, 150, 170]]]
   const total = (m) => PLANS.reduce((s, p) => s + p[2][m], 0)
   const VERSIONS = { 1: 'First chart: total signups', 2: 'Split by plan', 3: 'Launch note and totals' }
-  let v = 3, mode = false, comments = [], starred = false, hover = null
+  let v = 3, mode = true, comments = [{ v: 3, where: 'bar-oct-team', label: 'Oct, Team: 470 signups', kind: 'element', text: 'Why did this double? Show it by week.' }], starred = false, hover = null
   art.innerHTML = `<div class="art-bar"><b class="art-name">${NAME}</b><button class="art-icon art-star" aria-label="Star">${svg('star', 15)}</button><span class="x-grow"></span>
     <button class="art-btn art-cm" aria-pressed="false">${svg('chat', 14)} Comment</button>
-    <span class="art-ver"><button class="art-btn art-vbtn">v3 ▾</button><div class="art-vlist" hidden></div></span>
-    <button class="art-btn art-pub">${svg('globe', 14)} Publish</button></div>
+    <span class="art-ver"><button class="art-btn art-vbtn">v3 ▾</button><div class="art-vlist" hidden></div></span></div>
     <div class="art-page" data-theme></div>
-    <p class="art-hint">Turn on <b>Comment</b>, or tap <kbd>Option</kbd> with the pointer on the page. Then click a word, a bar or a number. Drag across words to comment on more than one.</p>`
+    <p class="art-hint">Click a bar, a number or a word to comment on it. The <b>v3</b> menu shows the older versions of the page.</p>`
   const page = $('.art-page', art), live = document.getElementById('art-live')
   const vbtn = $('.art-vbtn', art), vlist = $('.art-vlist', art)
 
@@ -136,6 +132,7 @@ if (art) {
     page.innerHTML = `<h4 data-pid="title">Signups by plan</h4><p class="art-sub" data-pid="subtitle">New accounts each month, ${v === 1 ? 'all plans' : 'by the plan they chose'}.</p>${stats}
       <svg class="art-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${grid}${bars}${note}</svg>${legend}
       <div class="art-box" hidden></div>`
+    for (const el of page.querySelectorAll('.art-stats [data-pid], rect[data-pid]')) { el.setAttribute('tabindex', '0'); el.setAttribute('role', 'button'); el.setAttribute('aria-label', `Comment on ${el.dataset.label}`) }
     paintCards()
   }
   const markOf = (t) => t?.closest?.('[data-pid]')
@@ -176,9 +173,10 @@ if (art) {
     comments = comments.filter((x) => x.text.trim())
     comments.push(c)
     active = c
-    paintCards()
+    paintCards(true)
   }
-  function paintCards() {
+  // focus: only when you opened the card, not when the page draws again.
+  function paintCards(focus = false) {
     page.querySelectorAll('.art-card, .art-pin').forEach((x) => x.remove())
     page.querySelectorAll('.art-hl').forEach((x) => x.classList.remove('art-hl'))
     const p = page.getBoundingClientRect()
@@ -190,7 +188,7 @@ if (art) {
         const pin = document.createElement('button')
         pin.className = 'art-pin'; pin.textContent = i + 1; pin.setAttribute('aria-label', `Comment ${i + 1}`)
         pin.style.left = `${Math.min(r.right - p.left - 8, page.clientWidth - 22)}px`; pin.style.top = `${Math.max(2, r.top - p.top - 10)}px`
-        pin.addEventListener('click', (e) => { e.stopPropagation(); active = c; paintCards() })
+        pin.addEventListener('click', (e) => { e.stopPropagation(); active = c; paintCards(true) })
         page.append(pin)
         return
       }
@@ -208,7 +206,7 @@ if (art) {
         active = null; paintCards()
       }, 150))
       $('.art-x', card).addEventListener('click', () => drop(c))
-      ta.focus()
+      if (focus) ta.focus()
     })
     paintLive()
   }
@@ -220,7 +218,7 @@ if (art) {
   function paintLive() {
     const done = comments.filter((c) => c.text.trim())
     live.textContent = done.length ? done.map((c) => `> [artifact ${NAME}@${c.v}, ${c.kind} ${c.where}] ${c.label}\n\n${c.text.trim()}`).join('\n\n')
-      : 'Nothing yet. Turn on Comment and click a part of the chart.'
+      : 'Nothing yet. Click a part of the chart.'
   }
   function paintVersions() {
     vbtn.textContent = `v${v} ▾`
@@ -242,7 +240,7 @@ if (art) {
     paintWord(null)
     if (word) return addComment(m.dataset.pid, word.toString(), 'text in')
     const open = comments.find((c) => c.v === v && c.where === m.dataset.pid && c.kind === 'element')
-    if (open) { active = open; return paintCards() }
+    if (open) { active = open; return paintCards(true) }
     addComment(m.dataset.pid, m.dataset.label ?? m.textContent.trim(), 'element')
   })
   page.addEventListener('mouseup', () => setTimeout(() => {
@@ -262,21 +260,72 @@ if (art) {
   vbtn.addEventListener('click', () => { vlist.hidden = !vlist.hidden })
   vlist.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; v = +b.dataset.v; vlist.hidden = true; paintVersions(); draw() })
   document.addEventListener('mousedown', (e) => { if (!e.target.closest('.art-ver')) vlist.hidden = true })
-  $('.art-pub', art).addEventListener('click', (e) => {
-    const btn = e.currentTarget
-    if (btn.disabled) return
-    btn.disabled = true
-    const t = document.createElement('div')
-    t.className = 'art-pubtoast'
-    t.innerHTML = '<span></span><i><b></b></i>'
-    art.append(t)
-    const steps = ['Reading the page on Prolifica…', 'Uploading index.html', 'Uploading data/signups.csv', `Published v${v} on Prolifica`]
-    steps.forEach((s, i) => setTimeout(() => { $('span', t).textContent = s; $('b', t).style.width = `${(i + 1) / steps.length * 100}%` }, i * 650))
-    setTimeout(() => { t.classList.add('out'); btn.disabled = false }, steps.length * 650 + 1400)
-    setTimeout(() => t.remove(), steps.length * 650 + 1800)
+  // With the keyboard: Tab goes to the marks, and Enter comments on one.
+  page.addEventListener('keydown', (e) => {
+    if (!mode || e.key !== 'Enter' || !e.target.matches('[data-pid]')) return
+    e.preventDefault()
+    addComment(e.target.dataset.pid, e.target.dataset.label, 'element')
   })
-  paintVersions(); draw()
+  paintVersions(); setMode(true); draw()
   new ResizeObserver(() => draw()).observe(art)
+}
+
+// ---- the board: decisions on cards, sent together ---------------------------------------
+
+const bd = document.getElementById('board-demo')
+if (bd) {
+  const CARDS = {
+    price: { title: 'Do current customers keep the old price?', body: 'The new Team plan costs $4 more each month. 212 customers have the old one.',
+      picks: ['Keep it for a year', 'Move everyone now'], auto: 'You decide' },
+    sales: { title: 'Ask sales to check the prices', body: 'The numbers on the page are from June.', picks: ['Done'] },
+  }
+  // What the agent does with each answer.
+  const DID = {
+    'Keep it for a year': 'Current customers keep the old price until next year.',
+    'Move everyone now': 'All customers get the new price, and an email about it is ready.',
+    'You decide': 'I kept the old price for a year. It is easy to change later.',
+    Done: 'I took the note about old prices off the page.',
+  }
+  const TICK = '<path d="M20 6 9 17l-5-5"/>', RING = '<circle cx="12" cy="12" r="8"/>'
+  const mark = (d) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
+  const badge = (text, color) => `<span class="bd-badge" style="--c:${color}">${text}</span>`
+  const pick = {}, sent = {}
+  let busy = [], run = 0
+  function render() {
+    const n = Object.keys(pick).length, open = Object.keys(CARDS).filter((k) => !sent[k]).length
+    const works = busy.length > 0, ready = !!sent.price && !busy.includes('price')
+    const steps = [['Build the pricing page', true], ['Add the table of features', true], ['Set the price for current customers', ready], ['Ask you for a review', false]]
+    const at = steps.filter((s) => s[1]).length
+    const card = ([k, c]) => {
+      if (sent[k]) return `<div class="bd-card"><h3><span>${c.title}</span>${busy.includes(k) ? badge('Working', '#4c8dff') : badge('Done', '#3fb950')}</h3><p class="bd-said">You: ${sent[k]}</p>${busy.includes(k) ? '' : DID[sent[k]]}</div>`
+      const b = (t, cls = '') => `<button data-card="${k}" data-pick="${t}" aria-pressed="${pick[k] === t}"${cls}>${t}</button>`
+      return `<div class="bd-card${pick[k] ? ' set' : ''}"><h3>${c.title}</h3><p>${c.body}</p><div class="bd-row">${c.picks.map((t) => b(t)).join('')}${c.auto ? b(c.auto, ' class="bd-auto"') : ''}</div></div>`
+    }
+    bd.innerHTML = `<div class="bd-top">${cr({ color: 'teal', hat: 'beret', held: 'pencil', walk: works, status: open && !works ? 'asking' : undefined, size: 26 })}<b>Pricing page</b><span class="x-grow"></span>
+        ${Object.keys(sent).length && !works ? '<button class="btn small ghost" data-bd="reset">Start over</button>' : ''}${open ? `<button class="btn small" data-bd="send"${n && !works ? '' : ' disabled'}>Send${n ? ` ${n}` : ''}</button>` : ''}</div>
+      <div class="bd-cols"><div><p class="bd-band">Needs you <small>${open || ''}</small></p>${Object.entries(CARDS).map(card).join('')}</div>
+      <div><p class="bd-band">You can test now</p><div class="bd-card"><h3>The pricing page</h3><p>New: a table that compares the three plans.</p><code>localhost:5173/pricing</code></div>
+        <p class="bd-band">In work</p><div class="bd-card"><h3><span>${ready ? 'Gets the review ready' : busy.includes('price') ? 'Sets the price' : 'Waits for the price decision'}</span><small class="d-muted">${at} of 4</small></h3><div class="bd-bar"><i style="width:${at * 25}%"></i></div>
+        <ul class="bd-steps">${steps.map(([t, d]) => `<li class="${d ? 'done' : ''}">${mark(d ? TICK : RING)}${t}</li>`).join('')}</ul></div></div></div>`
+  }
+  bd.addEventListener('click', (e) => {
+    const p = e.target.closest('[data-pick]'), a = e.target.closest('[data-bd]')?.dataset.bd
+    if (p) {
+      const k = p.dataset.card, t = p.dataset.pick
+      if (pick[k] === t) delete pick[k]; else pick[k] = t
+      render(); bd.querySelector(`[data-card="${k}"][data-pick="${CSS.escape(t)}"]`)?.focus({ preventScroll: true })
+    } else if (a === 'send') {
+      const id = ++run
+      busy = Object.keys(pick); Object.assign(sent, pick); for (const k in pick) delete pick[k]
+      render()
+      setTimeout(() => { if (id !== run) return; busy = []; render(); bd.querySelector('[data-bd="reset"]')?.focus({ preventScroll: true }) }, 1600)
+    } else if (a === 'reset') {
+      run++; busy = []
+      for (const o of [sent, pick]) for (const k in o) delete o[k]
+      render(); bd.querySelector('[data-pick]').focus({ preventScroll: true })
+    }
+  })
+  render()
 }
 
 // ---- the phone ------------------------------------------------------------------------
@@ -328,6 +377,7 @@ if (phone) {
     else if (e.target.closest('.ph-row') && !e.target.closest('.ph-row.on')) { openDrawer(0); toast(phone, 'This demo has one live session.') }
     else if (e.target.closest('.ph-drawer') && !e.target.closest('.ph-drawer-in')) openDrawer(0)
   })
+  phone.addEventListener('keydown', (e) => { if (e.key === 'Escape') openDrawer(0) })
   // A swipe from the left edge pulls the sessions out under the finger.
   phone.addEventListener('pointerdown', (e) => {
     const edge = e.target.closest('.ph-edge'), d = $('.ph-drawer.open', phone)
@@ -342,7 +392,7 @@ if (phone) {
   })
   const ctl = document.createElement('div')
   ctl.className = 'ph-ctl'
-  ctl.innerHTML = '<button class="btn small" data-ph="push">Send a push</button><button class="btn small ghost" data-ph="reset">Start over</button>'
+  ctl.innerHTML = '<button class="btn small" data-ph="push">Send a notification</button><button class="btn small ghost" data-ph="reset">Start over</button>'
   phone.after(ctl)
   ctl.addEventListener('click', (e) => {
     const a = e.target.closest('[data-ph]')?.dataset.ph
@@ -361,17 +411,17 @@ if (ws) {
   const W = {
     shop: { name: 'Shop', icon: 'bag', groups: [
       { name: 'Launch', items: [S('Pricing page', 'shop', '1m', { color: 'teal', hat: 'beret', held: 'pencil', status: 'asking' }, { star: true }), S('Fix the build', 'shop', 'now', { color: 'moss', hat: 'hard-hat', face: 'smile', walk: true }), S('Pricing copy', 'shop', 'now', { color: 'bubblegum', hair: 'bun', held: 'flower', child: true })] },
-      { name: 'Backend', items: [S('Migrate to Postgres', 'api', '2m', { color: 'grape', hat: 'wizard', eyewear: 'round-glasses', status: 'permission' }), S('Rate limits', 'api', '4m', { color: 'gold', face: 'moustache', neck: 'bowtie', status: 'waiting' }), S('Long refactor', 'api', '2h', { color: 'slate', hat: 'headphones', held: 'coffee', tired: true }, { cold: true })] },
+      { name: 'Backend', items: [S('Migrate to Postgres', 'api', '2m', { color: 'grape', hat: 'wizard', eyewear: 'round-glasses', status: 'permission' }), S('Rate limits', 'api', '4m', { color: 'gold', face: 'moustache', neck: 'bowtie', status: 'waiting' }), S('Long refactor', 'api', '2h', { color: 'slate', hat: 'headphones', held: 'coffee', tired: true })] },
     ] },
-    acme: { name: 'Client: Acme', icon: 'case', groups: [
+    acme: { name: 'Client work', icon: 'case', groups: [
       { name: 'Audit', items: [S('Security review', 'acme-api', '12m', { color: 'midnight', hat: 'pirate', eyewear: 'monocle' }), S('Load tests', 'acme-api', '1h', { color: 'tangerine', hat: 'propeller', walk: true })] },
-      { name: 'Reports', items: [S('Weekly report', 'acme-docs', '3h', { color: 'ocean', hair: 'curly', neck: 'tie', status: 'waiting' }, { cold: true })] },
+      { name: 'Reports', items: [S('Weekly report', 'acme-docs', '3h', { color: 'ocean', hair: 'curly', neck: 'tie', status: 'waiting' })] },
     ] },
     home: { name: 'Home', icon: 'home', groups: [
-      { name: 'Projects', items: [S('Garden planner', 'garden', '1d', { color: 'moss', hat: 'flower', face: 'freckles' }, { cold: true }), S('Recipe scraper', 'recipes', '5m', { color: 'tangerine', hat: 'chef', held: 'coffee', walk: true })] },
+      { name: 'Projects', items: [S('Garden planner', 'garden', '1d', { color: 'moss', hat: 'flower', face: 'freckles' }), S('Recipe scraper', 'recipes', '5m', { color: 'tangerine', hat: 'chef', held: 'coffee', walk: true })] },
     ] },
   }
-  let cur = 'shop', open = false, log = 'Drag a critter onto another group.'
+  let cur = 'shop', open = false, log = 'Put the sessions in the groups you want. Try it:'
   const count = (k) => W[k].groups.reduce((n, g) => n + g.items.length, 0)
   function render() {
     const w = W[cur]
@@ -379,19 +429,33 @@ if (ws) {
       <div class="ws-top"><button class="ws-sel">${svg(w.icon)} ${w.name} <span class="d-caret">▾</span></button>
         <div class="ws-list"${open ? '' : ' hidden'}>${Object.entries(W).map(([k, x]) => `<button data-ws="${k}" class="${k === cur ? 'on' : ''}">${svg(x.icon)} ${x.name}<small>${count(k)}</small></button>`).join('')}</div></div>
       ${w.groups.map((g, gi) => `<div class="ws-group" data-g="${gi}"><div class="ws-ghead">${h(g.name)} <small>${g.items.length}</small></div>
-        ${[...g.items].sort((a, b) => (b.star ? 1 : 0) - (a.star ? 1 : 0)).map((s) => `<div class="ws-row" data-t="${h(s.title)}"><span class="ws-cr" title="">${cr({ ...s.look, starred: s.star, size: 24 })}</span>
-          <span class="ws-txt"><b>${h(s.title)}</b><small>${s.folder} · ${s.ago}${s.cold ? ` <span class="ws-snow">${svg('snow', 10, 'stroke-width="2.6"')}</span>` : ''}</small></span>
+        ${[...g.items].sort((a, b) => (b.star ? 1 : 0) - (a.star ? 1 : 0)).map((s) => `<div class="ws-row" data-t="${h(s.title)}"><button class="ws-cr" aria-label="Move ${h(s.title)} to the next group">${cr({ ...s.look, starred: s.star, size: 24 })}</button>
+          <span class="ws-txt"><b>${h(s.title)}</b><small>${s.folder} · ${s.ago}</small></span>
           <button class="ws-star${s.star ? ' on' : ''}" aria-label="Star">${svg('star', 14)}</button></div>`).join('')}</div>`).join('')}
       <div class="ws-group ws-new" data-g="new"><div class="ws-ghead">+ New group</div></div>
-    </div><div class="ws-help"><p class="ws-log">${h(log)}</p><ul>
-      <li>Open <b>${w.name} ▾</b> and pick another workspace.</li>
-      <li>Drag <b>Rate limits</b> onto <b>Launch</b>.</li>
-      <li>Drag a critter onto <b>+ New group</b>.</li>
-      <li>Click the star of <b>Fix the build</b>.</li></ul></div>`
+    </div><div class="ws-help"><p class="ws-log" role="status">${h(log)}</p><ul>
+      <li>Drag a critter onto another group. Or click it: it moves to the next group.</li>
+      <li>Click a star to put a session first.</li>
+      <li>Open <b>${w.name} ▾</b> to see another area of work.</li></ul></div>`
+  }
+  // Moves a session to group gi, or to a new group (-1). An empty group goes away.
+  function moveTo(g0, i0, gi) {
+    const s = g0.items[i0], groups = W[cur].groups
+    let g = groups[gi]
+    if (!g) { g = { name: `Group ${groups.length + 1}`, items: [] }; groups.push(g) }
+    if (g !== g0) { g0.items.splice(i0, 1); g.items.unshift(s); log = `Moved ${s.title} to ${g.name}.` }
+    if (!g0.items.length) groups.splice(groups.indexOf(g0), 1)
   }
   const find = (t) => { for (const g of W[cur].groups) { const i = g.items.findIndex((s) => s.title === t); if (i >= 0) return [g, i] } }
   ws.addEventListener('click', (e) => {
-    if (e.target.closest('.ws-sel')) { open = !open; render() }
+    const crit = e.target.closest('.ws-cr')
+    if (crit) {
+      const t = crit.closest('.ws-row').dataset.t, [g, i] = find(t), groups = W[cur].groups
+      if (groups.length < 2) return
+      moveTo(g, i, (groups.indexOf(g) + 1) % groups.length); render()
+      ws.querySelector(`[data-t="${CSS.escape(t)}"] .ws-cr`)?.focus({ preventScroll: true })
+    }
+    else if (e.target.closest('.ws-sel')) { open = !open; render() }
     else if (e.target.closest('[data-ws]')) { cur = e.target.closest('[data-ws]').dataset.ws; open = false; log = `Workspace ${W[cur].name}: ${count(cur)} sessions.`; render() }
     else if (e.target.closest('.ws-star')) { const [g, i] = find(e.target.closest('.ws-row').dataset.t); g.items[i].star = !g.items[i].star; log = g.items[i].star ? `Starred ${g.items[i].title}. It comes first in ${g.name}.` : `Took the star off ${g.items[i].title}.`; render() }
   })
@@ -405,8 +469,9 @@ if (ws) {
     ghost.className = 'ws-ghost'; ghost.innerHTML = cr({ ...s.look, walk: true, size: 34 })
     document.body.append(ghost)
     row.classList.add('dragging')
-    let target = null
+    let target = null, moved = false
     const move = (ev) => {
+      if (Math.abs(ev.clientX - e.clientX) + Math.abs(ev.clientY - e.clientY) > 4) moved = true
       ghost.style.left = `${ev.clientX}px`; ghost.style.top = `${ev.clientY}px`
       ghost.hidden = true
       const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.ws-group')
@@ -415,119 +480,15 @@ if (ws) {
     }
     const up = () => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up); ghost.remove()
-      if (target) {
-        const gi = target.dataset.g
-        let g = gi === 'new' ? null : W[cur].groups[+gi]
-        if (gi === 'new') { g = { name: `Group ${W[cur].groups.length + 1}`, items: [] }; W[cur].groups.push(g) }
-        if (g !== g0) { g0.items.splice(i0, 1); g.items.unshift(s); log = `Moved ${s.title} to ${g.name}.` }
-        if (!g0.items.length) W[cur].groups.splice(W[cur].groups.indexOf(g0), 1)
-      }
+      // A press with no drag is a click: the click handler moves the session.
+      if (!moved) return row.classList.remove('dragging')
+      if (target) moveTo(g0, i0, target.dataset.g === 'new' ? -1 : +target.dataset.g)
       render()
     }
     move(e)
     addEventListener('pointermove', move); addEventListener('pointerup', up)
   })
   render()
-}
-
-// ---- sessions that work together ----------------------------------------------------
-
-const tg = document.getElementById('together-demo')
-if (tg) {
-  const PARENT = { color: 'teal', hat: 'beret', held: 'pencil' }
-  let kids, msg, extra
-  const reset = () => {
-    kids = [{ title: 'Pricing copy', look: { color: 'bubblegum', hair: 'bun', held: 'flower' }, st: 'working', line: 'Writes the plan blurbs' },
-      { title: 'Screenshots', look: { color: 'ocean', hat: 'cap', eyewear: 'goggles' }, st: 'archived', line: 'Archived yesterday' }]
-    msg = 'wait'; extra = 0
-  }
-  reset()
-  const JOBS = ['Check the links', 'Write the changelog', 'Test on Safari', 'Compress the images']
-  function render() {
-    tg.innerHTML = `<div class="tg-tree">
-      <div class="tg-node parent">${cr({ ...PARENT, status: msg === 'wait' ? 'asking' : undefined, size: 34 })}<span><b>Pricing page</b><small>parent</small></span></div>
-      <div class="tg-kids">${kids.map((k) => `<div class="tg-node ${k.st}">${cr({ ...k.look, child: true, walk: k.st === 'working', size: 28 })}<span><b>${h(k.title)}</b><small>${h(k.line)}</small></span></div>`).join('')}
-        <button class="tg-spawn">+ Start a helper</button></div></div>
-      <div class="tg-msg st-${msg}">
-        ${msg === 'wait' ? `<div class="tg-msg-head">${cr({ ...PARENT, size: 18 })}<b>Pricing page</b> → <b>Screenshots</b> <span class="tg-why">archived · waits for your yes</span></div>
-          <div class="tg-msg-body">Take new screenshots of <code>/plans</code> at 390 px and 1280 px wide, and put them in <code>shots/</code>.</div>
-          <input class="tg-note" placeholder="Note for the agent (optional)">
-          <div class="tg-btns"><button class="btn small ghost" data-tg="no">Do not send</button><button class="btn small" data-tg="yes">Send</button></div>`
-        : msg === 'sent' ? '<div class="tg-msg-head">Sent. <b>Screenshots</b> left the archive and works on it.</div>'
-        : msg === 'replied' ? '<div class="tg-msg-head"><b>Screenshots</b> replied to <b>Pricing page</b>:</div><div class="tg-msg-body">Done: <code>shots/plans-390.png</code> and <code>shots/plans-1280.png</code>.</div><button class="btn small ghost" data-tg="reset">Start over</button>'
-        : `<div class="tg-msg-head">Not sent. Pricing page gets your note${tg.querySelector('.tg-note')?.value ? '' : ''}.</div><button class="btn small ghost" data-tg="reset">Start over</button>`}
-      </div>`
-  }
-  tg.addEventListener('click', (e) => {
-    const a = e.target.closest('[data-tg]')?.dataset.tg
-    if (a === 'yes') { msg = 'sent'; const k = kids.find((x) => x.title === 'Screenshots'); k.st = 'working'; k.line = 'Takes the screenshots'; render(); setTimeout(() => { msg = 'replied'; k.st = 'idle'; k.line = 'Done · 2 files'; render() }, 2200) }
-    else if (a === 'no') { msg = 'declined'; render() }
-    else if (a === 'reset') { reset(); render() }
-    else if (e.target.closest('.tg-spawn')) {
-      if (kids.length >= 5) return toast(tg, 'A parent can have only so many helpers at a time. Archive one first.')
-      kids.push({ title: JOBS[extra++ % JOBS.length], look: window.randomLook(), st: 'working', line: 'Started just now' }); render()
-    }
-  })
-  render()
-}
-
-// ---- cost and estimates -----------------------------------------------------------------
-
-const cost = document.getElementById('cost-demo')
-if (cost) {
-  let seed = 7
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-  const DAYS = 30
-  const day = (i) => { const d = new Date(); d.setDate(d.getDate() - (DAYS - 1 - i)); return d }
-  const SERIES = [
-    { name: 'MacBook Pro', color: '#4c8dff', on: true, vals: Array.from({ length: DAYS }, (_, i) => +(14 + 10 * Math.sin(i / 3) + rnd() * 16 + (i % 7 > 4 ? -10 : 0)).toFixed(2)) },
-    { name: 'Studio', color: '#e08a3c', on: true, vals: Array.from({ length: DAYS }, (_, i) => +(Math.max(0, 6 + rnd() * 12 + (i > 18 ? 8 : 0) + (i % 7 > 4 ? -6 : 0))).toFixed(2)) },
-  ]
-  SERIES.forEach((s) => { s.vals = s.vals.map((x) => Math.max(1, x)) })
-  const EST = [
-    ['Pricing page', '25 min · $4.10', '7 min · $1.62', .28],
-    ['Migrate to Postgres', '2 h · $18.00', '41 min · $9.40', .34],
-    ['Fix the flaky test', '10 min · $1.20', '14 min · $1.95', 1.4],
-    ['Rate limits', '40 min · $6.00', 'open', null],
-  ]
-  cost.innerHTML = `<div class="cost-chart"><div class="cost-bar"><b>Cost each day</b><span class="x-grow"></span>${SERIES.map((s, i) => `<button class="cost-tog on" data-s="${i}"><i style="background:${s.color}"></i>${s.name}</button>`).join('')}</div>
-      <div class="cost-plot"><svg></svg><div class="cost-tip" hidden></div></div><small class="d-muted">Example data, at API prices</small></div>
-    <div class="cost-side">
-      <div class="cost-limits"><b>Plan limits</b><div><span>5-hour</span><i><b style="width:32%"></b></i><small>32%</small></div><div><span>Week</span><i><b style="width:58%"></b></i><small>58%</small></div></div>
-      <div class="cost-est"><b>Estimates and what the work took</b>${EST.map(([t, e, a, r]) => `<div class="cost-row"><span>${t}</span><small>${e}</small><small class="${r == null ? 'open' : 'took'}">${r == null ? 'still open' : 'took ' + a}</small><em class="${r == null ? '' : r <= 1 ? 'good' : 'over'}">${r == null ? '…' : r + '×'}</em></div>`).join('')}
-      <p class="d-muted">Agents learn from the ratios: the next estimate takes them into account.</p></div>
-    </div>`
-  const plot = $('.cost-plot', cost), tip = $('.cost-tip', cost)
-  function draw() {
-    const W = plot.clientWidth, H = 250, L = 34, B = 22, T = 8
-    const shown = SERIES.filter((s) => s.on)
-    const max = Math.max(10, ...shown.flatMap((s) => s.vals)) * 1.1
-    const x = (i) => L + i * (W - L - 8) / (DAYS - 1), y = (v) => T + (H - T - B) * (1 - v / max)
-    const ticks = [0, max / 2, max].map((v) => `<line x1="${L}" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}" class="art-grid"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" class="art-ax">$${Math.round(v)}</text>`).join('')
-    const dates = [0, 10, 20, 29].map((i) => `<text x="${x(i)}" y="${H - 5}" text-anchor="${i === 29 ? 'end' : i ? 'middle' : 'start'}" class="art-ax">${day(i).toLocaleDateString([], { month: 'short', day: 'numeric' })}</text>`).join('')
-    const lines = shown.map((s) => `<path d="${s.vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"/>`).join('')
-    $('svg', plot).outerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${ticks}${dates}${lines}<line class="cost-x" y1="${T}" y2="${H - B}" visibility="hidden"/>${shown.map((s, k) => `<circle class="cost-dot" data-k="${k}" r="4" fill="${s.color}" visibility="hidden"/>`).join('')}</svg>`
-    const svgEl = $('svg', plot)
-    svgEl.onpointermove = (e) => {
-      const r = svgEl.getBoundingClientRect(), i = Math.round((e.clientX - r.left - L) / ((W - L - 8) / (DAYS - 1)))
-      if (i < 0 || i >= DAYS) return
-      const xl = $('.cost-x', svgEl); xl.setAttribute('x1', x(i)); xl.setAttribute('x2', x(i)); xl.setAttribute('visibility', 'visible')
-      shown.forEach((s, k) => { const c = svgEl.querySelector(`[data-k="${k}"]`); c.setAttribute('cx', x(i)); c.setAttribute('cy', y(s.vals[i])); c.setAttribute('visibility', 'visible') })
-      tip.hidden = false
-      tip.innerHTML = `<b>${day(i).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</b>${shown.map((s) => `<span><i style="background:${s.color}"></i>${s.name}<em>$${s.vals[i].toFixed(2)}</em></span>`).join('')}${shown.length > 1 ? `<span>Total<em>$${shown.reduce((n, s) => n + s.vals[i], 0).toFixed(2)}</em></span>` : ''}`
-      const tx = x(i) + 12 + tip.offsetWidth > W ? x(i) - 12 - tip.offsetWidth : x(i) + 12
-      tip.style.left = `${tx}px`; tip.style.top = '8px'
-    }
-    svgEl.onpointerleave = () => { tip.hidden = true; svgEl.querySelectorAll('.cost-x, .cost-dot').forEach((n) => n.setAttribute('visibility', 'hidden')) }
-  }
-  cost.addEventListener('click', (e) => {
-    const b = e.target.closest('.cost-tog'); if (!b) return
-    const s = SERIES[+b.dataset.s]
-    if (s.on && SERIES.filter((x) => x.on).length === 1) return
-    s.on = !s.on; b.classList.toggle('on', s.on); draw()
-  })
-  draw()
-  new ResizeObserver(() => draw()).observe(plot)
 }
 
 // ---- the crowd: click a critter for another look -----------------------------------------

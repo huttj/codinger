@@ -77,9 +77,9 @@ dist/index.html   0.46 kB │ gzip: 0.30 kB
     <li><code>src/pages/pricing.tsx</code>: the new page.</li>
     <li><code>src/data/plans.ts</code>: the three plans and their features.</li>
     <li><code>src/styles/pricing.css</code>: the cards and the table.</li></ul></details>`,
-  review: `<div class="d-review" data-key="rv1" data-title="Pricing page, ready to ship">
-    <div class="d-con-head"><b class="d-text">Pricing page, ready to ship</b><button class="d-x" data-act="dismiss-review" title="Dismiss">✕</button></div>
-    <div class="d-rv-say d-text" data-react>Three plans and the table, with no annual plan. State: not committed, not deployed. Test: open <code>/pricing</code> and click each plan. I need a go to commit and push.</div>
+  review: `<div class="d-review" data-key="rv1" data-title="The pricing page is ready">
+    <div class="d-con-head"><b class="d-text">The pricing page is ready</b><button class="d-x" data-act="dismiss-review" title="Dismiss">✕</button></div>
+    <div class="d-rv-say d-text" data-react>It has three plans and a table, with no annual plan. Nothing is published yet. To test it, open <code>/pricing</code> and click each plan. Can I publish it?</div>
     <div class="d-rv-files"></div>
     <textarea class="d-rv-note" rows="1" placeholder="Note (optional)"></textarea>
     <div class="d-rv-decide"><span class="d-rv-hint d-muted">Click a file to see its changes. Click a line number to comment on the line.</span><span class="d-rv-btns big"><button class="rv reject" data-act="rv-all" data-v="reject">✕ Reject</button><button class="rv approve" data-act="rv-all" data-v="approve">✓ Approve</button></span></div>
@@ -146,6 +146,14 @@ class Demo {
     this.render()
     for (const ev of ['pointerdown', 'keydown', 'input', 'pointermove']) root.addEventListener(ev, () => this.touch(), { passive: true })
     root.addEventListener('mouseup', (e) => setTimeout(() => this.onSelect(e), 0))
+    // A finger selects with no mouseup: the selection is ready when it stays the same for a moment.
+    let touch = false, wait
+    addEventListener('pointerdown', (e) => { touch = e.pointerType === 'touch' }, { passive: true, capture: true })
+    document.addEventListener('selectionchange', () => {
+      clearTimeout(wait)
+      const at = getSelection().anchorNode, el = at?.nodeType === 1 ? at : at?.parentElement
+      if (touch && el && this.col?.contains(el)) wait = setTimeout(() => this.onSelect({ target: el }), 900)
+    })
     root.addEventListener('pointerdown', (e) => { const b = e.target.closest('.d-ack'); if (b) this.hold(e, b) })
     root.addEventListener('click', (e) => this.onClick(e))
     root.addEventListener('input', (e) => this.onInput(e))
@@ -188,9 +196,17 @@ class Demo {
 
   // What the demo beside "What the agent sees" starts with: a reaction, a comment, a
   // reply to the item to consider, and an answer.
+  // With data-preset="one" only the comment, so that the question is still open. With "review" an
+  // approved file and a note.
   preset() {
+    const one = this.root.dataset.preset === 'one'
+    if (this.root.dataset.preset === 'review') {
+      this.setFile('src/pages/pricing.tsx', 'approve')
+      this.state.rvNote = this.root.querySelector('.d-rv-note').value = 'Can the Team plan cost $26?'
+      return
+    }
     const answer = this.col.querySelector('.d-answer')
-    if (answer) this.toggleReact(this.wholeOf(answer), '👍')
+    if (answer && !one) this.toggleReact(this.wholeOf(answer), '👍')
     const para = this.col.querySelector('p.d-text')
     const text = para && [...para.childNodes].find((t) => t.nodeType === 3 && t.data.includes('compares the features.'))
     if (text) {
@@ -198,6 +214,7 @@ class Demo {
       range.setStart(text, at); range.setEnd(text, at + 'compares the features.'.length)
       this.addNote({ quote: range.toString(), range, anchor: text, item: null }, 'Does it show the full feature list?')
     }
+    if (one) return
     const con = this.col.querySelector('.d-consider')
     if (con) this.addNote(this.itemPass(con), 'Do you know that price?')
     const pick = [...this.col.querySelectorAll('.d-ask [data-act="choose"]')].find((b) => b.textContent === '/plans')
@@ -206,7 +223,6 @@ class Demo {
 
   frame(body) {
     const row = (look, title, sub, o = {}) => `<div class="d-sess${o.on ? ' on' : ''}${o.child ? ' child' : ''}" data-act="${o.on ? '' : 'other-session'}"${o.on ? ' data-me' : ''}><span class="d-sess-cr" data-critter='${JSON.stringify({ ...look, size: 22 })}'></span><span><span class="d-st">${title}</span><small>${sub}</small></span></div>`
-    const snow = '<svg class="d-snow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 2v20M2 12h20M5 5l14 14M19 5 5 19"/></svg>'
     const panelIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>'
     const starIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>'
     return `<div class="d-window">
@@ -220,7 +236,7 @@ class Demo {
         <div class="d-dir">BACKEND</div>
         ${row({ color: 'grape', hat: 'wizard', eyewear: 'round-glasses', status: 'permission' }, 'Migrate to Postgres', 'api · 2m')}
         ${row({ color: 'gold', face: 'moustache', neck: 'bowtie', status: 'waiting' }, 'Rate limits', 'api · 4m')}
-        ${row({ color: 'slate', hat: 'headphones', held: 'coffee', tired: true }, 'Long refactor', `api · 2h ${snow}`)}
+        ${row({ color: 'slate', hat: 'headphones', held: 'coffee', tired: true }, 'Long refactor', 'api · 2h')}
         <div class="d-limits"><div><span>5-hour</span><i><b style="width:32%"></b></i><small>32%</small></div><div><span>Week</span><i><b style="width:18%"></b></i><small>18%</small></div></div>
       </aside>
       <div class="d-session">
@@ -402,6 +418,9 @@ class Demo {
   // ---- clicks ----
 
   onClick(e) {
+    // A key press on a reaction button; for the pointer, see hold().
+    const ack = e.detail === 0 && e.target.closest('.d-ack')
+    if (ack) { this.toggleReact(this.wholeOf(ack.parentElement), this.last); return this.update() }
     const b = e.target.closest('[data-act]')
     if (!b) return this.clickHighlight(e)
     if (!this.root.contains(b)) return
@@ -671,7 +690,7 @@ class Demo {
     const sc = this.root.querySelector('.d-scroll')
     if (!el || !sc) return
     const er = el.getBoundingClientRect(), sr = sc.getBoundingClientRect()
-    sc.scrollTo({ top: sc.scrollTop + er.top - sr.top - (sc.clientHeight - er.height) / 2, behavior: 'smooth' })
+    sc.scrollTo({ top: sc.scrollTop + er.top - sr.top - (sc.clientHeight - er.height) / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }
 
   // ---- the session's star and its panel ----

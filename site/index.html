@@ -3,9 +3,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Codinger — reply to your coding agent the way you mark up a draft</title>
-<meta name="description" content="A web UI for Claude Code. Comment on the agent's answer in the margin, answer its questions in place, approve its changes file by file, see the pages it makes, and run many sessions side by side. Every session is your own Claude Code.">
+<meta name="description" content="Codinger shows Claude Code in your browser. Comment on its answers, click to answer its questions, check its changes, and work with many agents at once. Free and open source.">
 <meta property="og:title" content="Codinger">
-<meta property="og:description" content="Reply to your coding agent the way you mark up a draft. Comments in the margin, a go or no go on each file, artifacts beside the chat, and many sessions side by side.">
+<meta property="og:description" content="Codinger shows Claude Code in your browser. Comment on its answers, click to answer its questions, check its changes, and work with many agents at once.">
 <meta property="og:image" content="https://codinger.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="demo.css">
@@ -33,13 +33,12 @@
   .brand { display: flex; align-items: center; gap: .5rem; font-weight: 700; text-decoration: none; color: var(--fg); font-size: 1.05rem; }
   nav a { color: var(--muted); text-decoration: none; margin-left: 1.4rem; font-size: .95rem; }
   nav a:hover { color: var(--fg); }
-  @media (max-width: 40rem) { nav a[href^="#"] { display: none; } }
+  @media (max-width: 40rem) { nav a:not(.keep) { display: none; } }
 
   .hero-row { display: grid; grid-template-columns: minmax(0, 44rem) 1fr; gap: 2.5rem; }
   .hero { padding: 3rem 0 1rem; }
-  .margin-note { align-self: start; margin-top: 6.9rem; max-width: 17rem; background: var(--card); border: 1px solid var(--line); border-left: 3px solid #f5b400; border-radius: 0 10px 10px 0; padding: .6rem .8rem; font-size: .92rem; line-height: 1.5; box-shadow: 0 8px 24px rgba(0,0,0,.08); transform: rotate(.6deg); }
+  .margin-note { align-self: start; margin-top: 6.9rem; max-width: 17rem; background: var(--card); border: 1px solid var(--line); border-left: 3px solid #f5b400; border-radius: 0; padding: .6rem .8rem; font-size: .92rem; line-height: 1.5; box-shadow: 0 8px 24px rgba(0,0,0,.08); transform: rotate(.6deg); }
   .margin-note .q { color: var(--muted); border-left: 2px solid var(--hl); padding-left: .5rem; margin-bottom: .35rem; font-size: .84rem; }
-  .margin-note .rx { margin-top: .4rem; font-size: .95rem; }
   .hero-row:has(.margin-note:hover) h1 mark { background: rgba(255, 170, 0, .62); }
   @media (max-width: 60rem) { .hero-row { grid-template-columns: 1fr; } .margin-note { display: none; } }
   h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.1; margin: 0 0 1rem; letter-spacing: -.01em; }
@@ -62,24 +61,43 @@
   .tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.2rem 1.3rem; }
   .tile p:last-child { margin: 0; }
   .tag { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-  figure { margin: 0; }
-  figcaption { font-size: .9rem; color: var(--muted); margin: .7rem 0 0; }
-  img { display: block; max-width: 100%; height: auto; }
-  .shot { margin-top: 2.2rem; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: 0 18px 50px rgba(0,0,0,.12); }
 
   /* What you see, what the agent sees */
   .pair { display: grid; grid-template-columns: 2fr 1fr; gap: 1.4rem; margin-top: 1.4rem; align-items: stretch; }
   .pair .side-label { display: block; margin-bottom: .5rem; }
   .pair .seen { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg); }
-  .arrow { display: none; }
   @media (max-width: 52rem) { .pair { grid-template-columns: 1fr; } }
 
-  /* Five kinds */
-  .kinds { display: grid; gap: 1.6rem; margin-top: 1.6rem; }
-  .kind { display: grid; grid-template-columns: 15rem 1fr; gap: 1.4rem; align-items: start; }
-  .kind img { border-radius: 10px; border: 1px solid var(--line); }
-  .kind p { margin: 0; color: var(--muted); font-size: .95rem; }
-  @media (max-width: 52rem) { .kind { grid-template-columns: 1fr; gap: .6rem; } }
+  /* The three things to try above the demo */
+  .steps { margin: 1.6rem 0 .9rem; font-size: .95rem; }
+  .steps ol { list-style: none; counter-reset: s; margin: .5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem 1.4rem; }
+  .steps li { counter-increment: s; position: relative; padding-left: 2rem; line-height: 1.45; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font: 700 .8rem/1.4rem system-ui; text-align: center; }
+  @media (max-width: 52rem) { .steps ol { grid-template-columns: 1fr; } }
+
+  /* In a terminal, in Codinger */
+  .versus { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .versus th { text-align: left; font-size: .95rem; padding: 0 1.4rem .5rem 0; }
+  .versus td { vertical-align: top; padding: .8rem 1.4rem .8rem 0; border-top: 1px solid var(--line); line-height: 1.5; }
+  .versus th:first-child, .versus td:first-child { color: var(--muted); }
+  @media (max-width: 40rem) {
+    .versus thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .versus tbody { display: block; }
+    .versus tr { display: block; border-top: 1px solid var(--line); padding: .8rem 0; }
+    .versus td { display: block; border: 0; padding: .15rem 0; }
+    .versus td::before { display: block; font-size: .8rem; font-weight: 700; color: var(--muted); }
+    .versus td:first-child::before { content: 'In a terminal'; }
+    .versus td:last-child::before { content: 'In Codinger'; }
+  }
+  .also { margin: 1.2rem 0 0; }
+  .side-label { display: block; margin-bottom: .5rem; }
+
+  /* Small features */
+  .more { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.2rem 2rem; margin: 0; }
+  .more dt { font-weight: 650; }
+  .more dd { margin: .1rem 0 0; color: var(--muted); font-size: .95rem; line-height: 1.5; }
+  .linkish { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   /* Critters */
   .crowd { display: flex; flex-wrap: wrap; gap: 1.2rem 1.6rem; align-items: flex-end; margin: 1.6rem 0 .4rem; }
@@ -87,7 +105,7 @@
   .walk .leg-a { animation: step .5s steps(1) infinite; }
   .walk .leg-b { animation: step .5s steps(1) infinite .25s; }
   @keyframes step { 50% { transform: translateY(-1px); } }
-  .badge-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .8rem; margin-top: 1rem; }
+  .badge-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .8rem; margin: 1.2rem 0 1.8rem; }
   .badge-row div { display: flex; align-items: center; gap: .6rem; font-size: .92rem; }
 
   /* Runs through Claude Code */
@@ -97,242 +115,204 @@
   .harness-lede { font-size: 1.15rem; }
   .fine { font-size: .82rem; color: var(--muted); margin: 1rem 0 0; }
   footer .fine { margin: 0; flex-basis: 100%; }
+  .crowd-sec p { margin: 0; color: var(--muted); }
   .pair > div { min-width: 0; display: flex; flex-direction: column; }
   .pair pre { flex: 1; }
-  .kind > [data-demo] { min-width: 0; }
 
   /* Install */
   .install { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1.4rem; margin-top: 1.2rem; }
   .install .tile { display: flex; flex-direction: column; gap: .7rem; }
   .copyable { position: relative; }
   .copyable .btn { position: absolute; top: .5rem; right: .5rem; }
-  .copyable pre { padding-right: 5.5rem; }
+  .copyable pre { padding-right: 5.5rem; overflow-wrap: anywhere; }
 
   .faq details { border-bottom: 1px solid var(--line); padding: .8rem 0; }
   .faq summary { cursor: pointer; font-weight: 600; }
   .faq details p { margin: .6rem 0 0; color: var(--muted); }
-  .sibling { display: flex; gap: 1.2rem; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.2rem 1.4rem; }
-  .sibling .em { font-size: 2.2rem; }
-  .sibling p { margin: 0; }
-  .tip { position: relative; border-bottom: 1px dotted var(--muted); cursor: help; }
-  .tip::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); white-space: nowrap; background: var(--fg); color: var(--bg); font-size: .82rem; font-weight: 600; padding: .25rem .6rem; border-radius: 6px; opacity: 0; pointer-events: none; transition: opacity .15s; }
-  .tip:hover::after, .tip:focus::after { opacity: 1; }
   /* #og: the layout tools/og-image.sh renders into og.png */
-  .og .wrap > header, .og .hero .lede, .og .hero .cta, .og .try { display: none; }
+  .og .wrap > header, .og .hero .lede, .og .hero .cta, .og .try, .og .steps, .og main > section { display: none; }
   .og .hero { padding-top: 2.2rem; } .og .hero-demo { margin-top: 1rem; }
   footer { padding: 2.5rem 0 3rem; color: var(--muted); font-size: .92rem; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 
 <div class="wrap">
   <header>
     <a class="brand" href="/"><span data-critter='{"size":26}'></span> Codinger</a>
-    <nav><a href="#replying">Replying</a><a href="#review">Reviews</a><a href="#artifacts">Artifacts</a><a href="#phone">Phone</a><a href="#sessions">Sessions</a><a href="#install">Install</a><a href="https://github.com/huttj/codinger">GitHub</a><button class="kbd-btn" data-pal aria-label="Search this page"><kbd>⌘K</kbd></button></nav>
+    <nav aria-label="Main"><a href="#replying">Reply</a><a href="#board">Decide</a><a href="#review">Review</a><a href="#sessions">Many agents</a><a href="#phone">Phone</a><a class="keep" href="#install">Install</a><a class="keep" href="https://github.com/huttj/codinger">GitHub</a></nav>
   </header>
 
+  <main>
   <div class="hero-row">
   <div class="hero">
     <h1>Reply to your coding agent the way you <mark>mark up a draft</mark>.</h1>
-    <p class="lede">Codinger is a web UI for Claude Code. Comment on any passage of the agent's answer in the margin. Answer its questions where it asks them. Give a go or no go on its changes, file by file. See the pages it makes beside the chat. Run many sessions side by side, each with a small critter that shows what it is doing.</p>
+    <p class="lede">Claude Code is an AI agent that writes and changes code on your computer. Most people talk to it in a terminal. Codinger shows it in your browser instead, so you can comment on its answers, click to answer its questions, check its changes, and work with many agents at once.</p>
     <div class="cta">
       <a class="btn" href="#install">Install</a>
       <a class="btn ghost" href="https://github.com/huttj/codinger">Source on GitHub</a>
-      <span class="note">Free and open source. Needs Claude Code.</span>
+      <span class="note">Free and open source. Runs on your own computer. Needs Claude Code.</span>
     </div>
   </div>
   <aside class="margin-note" aria-label="A comment in the margin">
     <div class="q">mark up a draft</div>
-    Like this. Select any passage and say what you think. Red pen not included 😉
-    <div class="rx">✍️ 💪</div>
+    Like this. Select the words, and say what you think.
   </aside>
   </div>
 
-  <div class="hero-demo" data-demo="user activity answer para consider ask review run" data-full></div>
-  <p class="try">This is a live copy, not a picture. Scroll the conversation inside the window. Select text to comment on it. Answer the question, approve the files of the review, star the session, open the panel at the top right, or press <b>Run in Terminal</b>. Then press <b>Send</b> to see what the agent gets.</p>
+  <div class="steps">
+    <b>This is a working demo. Try it:</b>
+    <ol>
+      <li>Select some words in the answer, and type a comment.</li>
+      <li>Click an answer to the question.</li>
+      <li>Press <b>Send</b> to see the message that the agent gets.</li>
+    </ol>
+  </div>
+  <div class="hero-demo" data-demo="user answer para ask consider review" data-full data-preset="one"></div>
+  <p class="try">This is one agent's answer, with a comment that is ready to send. On a wide screen, the list at the left shows the other agents, each with its own task.</p>
 
-  <section id="new" class="new">
-    <h2>New since October <span class="tag">287 changes</span></h2>
-    <p>Codinger changes every day. These are the largest changes since the first version of this page. Each card goes to a part of the page that you can try.</p>
-    <div class="new-grid">
-      <a class="new-card" href="#review" style="--c:#e08a3c"><b>Go or no go</b><span>The agent asks for a review of its changes. Approve or reject each file, and comment on lines.</span></a>
-      <a class="new-card" href="#artifacts" style="--c:#4c8dff"><b>Artifacts</b><span>Charts, tables and small tools that agents make, beside the chat. Comment on any part of them.</span></a>
-      <a class="new-card" href="#phone" style="--c:#3fb950"><b>On your phone <span class="new-dot">preview</span></b><span>Your machines from any browser or your phone, with push notifications, through a hub that you deploy.</span></a>
-      <a class="new-card" href="#workspaces" style="--c:#8a5cc7"><b>Workspaces and groups</b><span>Keep areas of work apart. Drag a critter onto a group. Star the sessions that matter.</span></a>
-      <a class="new-card" href="#together" style="--c:#2b98c6"><b>Sessions work together</b><span>An agent can start helpers, send them work and read their replies. You approve what needs you.</span></a>
-      <a class="new-card" href="#cost" style="--c:#d9a521"><b>Cost and estimates</b><span>See the cost of each session and each machine. Agents estimate their work and check the estimate.</span></a>
-      <a class="new-card" href="#" data-pal style="--c:#7d8a99"><b>⌘K palette</b><span>Find any session, artifact, task or file. Try it on this page: press ⌘K.</span></a>
-      <a class="new-card" href="#kinds" style="--c:#e5534b"><b>Seven kinds of content</b><span>Reviews, drafts, critical items, highlights, images, videos and PDFs in the reply.</span></a>
-    </div>
+  <section id="why">
+    <h2>What gets easier</h2>
+    <table class="versus">
+      <thead><tr><th scope="col">In a terminal</th><th scope="col">In Codinger</th></tr></thead>
+      <tbody>
+        <tr><td>You copy a sentence, paste it back, and explain what is wrong with it.</td><td>You <a href="#replying">select the sentence</a> and type beside it.</td></tr>
+        <tr><td>You scroll up through a long answer to find what the agent asked you.</td><td>Each question is a card, and open decisions can go on <a href="#board">one board</a>.</td></tr>
+        <tr><td>You open another program to read the files it changed.</td><td>You <a href="#review">approve or reject each file</a> next to the agent's explanation.</td></tr>
+        <tr><td>Five agents are five windows, and you look in each one.</td><td><a href="#sessions">One list</a> shows who works and who waits for you.</td></tr>
+      </tbody>
+    </table>
   </section>
 
   <section id="replying">
-    <h2>Reply in the margin</h2>
-    <p>A chat box makes you quote by hand. In Codinger you select a passage and type your note beside it, the way you review a draft. A reaction is one click. A suggested answer is one click. Codinger turns all of it into one plain message.</p>
+    <h2>Reply to the exact words</h2>
+    <p>Select a passage and type your note beside it. Click an emoji to react, or click an answer to a question. Codinger puts all of it into one message, so the agent knows which words each note is about.</p>
     <div class="pair">
       <div>
-        <span class="tag side-label">What you see (try it)</span>
+        <span class="tag side-label">What you do (try it)</span>
         <div data-demo="answer para consider ask" data-live="agent-live" data-preset></div>
       </div>
       <div>
-        <span class="tag side-label">What the agent sees</span>
+        <span class="tag side-label">What the agent gets</span>
         <pre class="agent-live"><code id="agent-live"></code></pre>
       </div>
     </div>
-    <div class="grid">
-      <div class="tile"><span class="tag">Comments</span><h3>Select, then type</h3><p>A comment card opens in the right margin, level with the passage. Cards stack so they never overlap. Sent comments stay as read-only cards.</p></div>
-      <div class="tile"><span class="tag">Reactions</span><h3>An emoji on any paragraph</h3><p>Click the faint emoji at the left of a paragraph. Press and hold for more. The emoji that you use most in a session move to the front.</p></div>
-      <div class="tile"><span class="tag">One send</span><h3>Nothing slips past</h3><p>The Issues tab lists the open questions, items and reviews. The agent gets one line for the items you set aside, and one for the items you left open.</p></div>
-      <div class="tile"><span class="tag">Files and pastes</span><h3>Drop it in the message</h3><p>Drop, paste or pick a file, and it shows as a pill in the text. A long paste becomes a file in the session's folder, so the message stays short.</p></div>
-    </div>
+    <p class="also">You can comment in the same way on the documents that an agent writes and on the pages that it makes.</p>
   </section>
 
-  <section id="kinds">
-    <h2>Seven kinds of content</h2>
-    <p>Codinger tells the agent to mark each part of its reply. Each kind looks different, so you can see at a glance what needs you.</p>
-    <div class="kinds">
-      <div class="kind"><div><h3>Answer</h3><p>The direct answer, first, in the accent colour. Its first words go into the push notification on your phone.</p></div><div data-demo="answer"></div></div>
-      <div class="kind"><div><h3>Consider</h3><p>A problem, risk or trade-off. Reply, dismiss it, or mark it done. A <b>critical</b> item is red, and you must reply to it before you send.</p></div><div data-demo="consider critical"></div></div>
-      <div class="kind"><div><h3>Ask</h3><p>A question in place, with suggested answers to click and a box for your own.</p></div><div data-demo="ask"></div></div>
-      <div class="kind"><div><h3>Review <span class="new-dot">new</span></h3><p>A request for your go or no go on the agent's changes. Approve or reject each file, or all of them.</p></div><div data-demo="review"></div></div>
-      <div class="kind"><div><h3>Draft <span class="new-dot">new</span></h3><p>Text the agent wrote for you to use: a commit message, an email. Edit it in place, or approve it as it is.</p></div><div data-demo="draft"></div></div>
-      <div class="kind"><div><h3>Details</h3><p>Supporting detail, folded until you open it. The steps fold too: thinking, commands and edits, each with its input and output.</p></div><div data-demo="activity details"></div></div>
-      <div class="kind"><div><h3>Run</h3><p>A command you must run yourself. <b>Run in Terminal</b> opens it in a new window, and the exit code and output go back to the agent.</p></div><div data-demo="run"></div></div>
-    </div>
-    <div class="grid">
-      <div class="tile"><span class="tag">Media</span><h3>Screenshots in the reply</h3><p>An agent puts an image, a video, audio or a PDF in its message, and it shows in place. You can react to it and comment on it like any paragraph.</p></div>
-      <div class="tile"><span class="tag">Highlights</span><h3><mark class="d-hl">Like this</mark></h3><p>An agent can highlight a phrase with <code>==text==</code>, in yellow or in one of five other colours.</p></div>
-      <div class="tile"><span class="tag">Raised again</span><h3>Nothing gets lost</h3><p>An agent can show an earlier item again when the work depends on it. A link takes you to the newest copy.</p></div>
-    </div>
+  <section id="board">
+    <h2>See what needs you, on one board</h2>
+    <p>In a long task, the important things get lost in the conversation. So the agent can keep a <b>board</b>: a page with the decisions that wait for you, what you can test, and what the agent does now. You answer on the card.</p>
+    <span class="tag side-label">Try it: choose an answer, then press Send</span>
+    <div class="bd" id="board-demo"></div>
   </section>
 
   <section id="review">
-    <h2>Go or no go, file by file</h2>
-    <p>When an agent wants your decision on its changes, it asks for a review. It says what it changed, whether it committed or deployed, and what you must test. You approve or reject each file, comment on single lines, and add a note. The agent does not commit or push until you say go.</p>
+    <h2>Check the changes before they go live</h2>
+    <p>When the work is ready, the agent asks for a review. It says what it changed and what to test. You approve or reject each file, and comment on single lines. Codinger tells the agent to publish nothing in the review until you approve.</p>
     <div class="pair">
       <div>
-        <span class="tag side-label">What you see (try it)</span>
-        <div data-demo="review" data-live="review-live" data-open-diff="src/data/plans.ts" data-empty="Nothing yet. Approve or reject a file, click a line number to comment on a line, or write a note."></div>
+        <span class="tag side-label">What you do (try it)</span>
+        <div data-demo="review" data-preset="review" data-live="review-live" data-open-diff="src/data/plans.ts" data-empty="Nothing yet. Approve or reject a file, click a line number to comment on a line, or write a note."></div>
       </div>
       <div>
-        <span class="tag side-label">What the agent sees</span>
+        <span class="tag side-label">What the agent gets</span>
         <pre class="agent-live"><code id="review-live"></code></pre>
       </div>
     </div>
-    <div class="grid">
-      <div class="tile"><span class="tag">Who changed what</span><h3>Each line has an author</h3><p>The Changes view shows which session wrote each changed line. It knows your own edits and changes made with a shell command too.</p></div>
-      <div class="tile"><span class="tag">Files tab</span><h3>For review</h3><p>The files each turn changed, newest first, with Approve and Reject. A <b>Commit and push</b> button asks the agent to finish the work.</p></div>
-      <div class="tile"><span class="tag">Tidy</span><h3>It closes by itself</h3><p>When git has no changes left in a review's files, because they were committed or thrown away, the review closes.</p></div>
-    </div>
+    <p class="also">The small mark on each line shows who wrote it: this agent, another agent, or you.</p>
   </section>
 
   <section id="artifacts">
-    <h2>Pages, not walls of text</h2>
-    <p>Ask for a chart, a table to explore, a dashboard or a small tool, and the agent makes an <b>artifact</b>: a page that shows beside the session. Each turn that changes it makes a new version. Comment on any part of the page, as you comment on a reply.</p>
+    <h2>Get a page, not a wall of text</h2>
+    <p>Ask for a chart, a table or a small tool, and the agent makes a page that opens beside the conversation. Codinger calls it an <b>artifact</b>. Point at the part you want to change, and say what you want.</p>
     <div class="pair">
       <div>
-        <span class="tag side-label">What you see (try it)</span>
+        <span class="tag side-label">What you do (try it)</span>
         <div class="art" id="art-demo"></div>
       </div>
       <div>
-        <span class="tag side-label">What the agent sees</span>
+        <span class="tag side-label">What the agent gets</span>
         <pre class="agent-live"><code id="art-live"></code></pre>
       </div>
     </div>
+  </section>
+
+  <section id="sessions">
+    <h2>Run many agents, and keep track of them</h2>
+    <p>Give each task its own <b>session</b>: one conversation with one agent. Each session has a <b>critter</b>, a small pixel animal that shows what its agent is doing.</p>
+    <div class="badge-row">
+      <div><span data-critter='{"walk":true,"size":34,"color":"moss","hat":"hard-hat"}'></span> Working</div>
+      <div><span data-critter='{"status":"asking","size":34,"hat":"beret"}'></span> Has a question</div>
+      <div><span data-critter='{"status":"review","size":34,"color":"bubblegum","hair":"bun"}'></span> Wants a review</div>
+      <div><span data-critter='{"status":"waiting","size":34,"color":"gold","face":"moustache"}'></span> Finished, your turn</div>
+    </div>
+    <div class="ws-demo" id="ws-demo"></div>
     <div class="grid">
-      <div class="tile"><span class="tag">Chat</span><h3>Talk to the page</h3><p>Each artifact has a chat button. A session starts in the artifact's folder, with your comments on the page as its first message.</p></div>
-      <div class="tile"><span class="tag">In the reply</span><h3>A card in the message</h3><p>An agent can put a card for a version of an artifact in its message. A click opens that version beside the session.</p></div>
-      <div class="tile"><span class="tag">Share</span><h3>Publish to Prolifica</h3><p>Publish an artifact to <a href="https://prolifica.app">Prolifica</a>, where other people can run the same page on their own data. The page keeps its data apart, so it works for anyone.</p></div>
+      <div class="tile"><h3>Agents can get help</h3><p>An agent can start another agent for a part of its task, and read the result. The helper shows under it in the list.</p></div>
+      <div class="tile"><h3>Not only Claude</h3><p>A session can also run on ChatGPT, Gemini or Copilot. Codinger uses the command-line tool of each one, with your own account.</p></div>
+      <div class="tile"><h3>One place to say yes</h3><p>When agents need your permission, one button lists all the requests. You answer them there, without opening each session.</p></div>
     </div>
   </section>
 
   <section id="phone">
-    <h2>Your sessions, in your pocket <span class="new-dot">preview</span></h2>
+    <h2>Answer from your phone <span class="new-dot">preview</span></h2>
     <div class="phone-row">
       <div class="phone-copy">
-        <p>Connect your machines to a hub, and open your sessions from any browser or from your phone. You approve each machine with a code. Each machine chooses what the others can see and do.</p>
+        <p>You start a task and leave your desk. When the agent needs you, your phone tells you, and you answer there. The agent goes on with the work on your computer.</p>
         <ul class="checks">
-          <li><b>Push notifications.</b> When an agent needs you, your phone shows its critter and the start of its answer, or its question.</li>
-          <li><b>Answer from the lock screen.</b> A tap opens the session at the question. Pick an answer and send.</li>
-          <li><b>All machines in one sidebar.</b> Each machine has its own pane, and you start a session on any of them.</li>
-          <li><b>Made for a thumb.</b> Swipe from the left edge for your sessions. Press, drag and release to pick from a menu.</li>
-          <li><b>Share a transcript.</b> Publish a session as a read-only page with its own link.</li>
+          <li><b>See all your computers in one list.</b> You choose what each one shares.</li>
+          <li><b>Look at the app you are building.</b> Open it on your phone while it runs on your computer, after you allow it.</li>
+          <li><b>Keep it private.</b> Turn on end-to-end encryption, and the server between your devices cannot read what they send.</li>
         </ul>
-        <p class="note"><b>Run a hub of your own.</b> The hub is a Cloudflare Worker with one owner, and the one at web.codinger.app signs in only its maintainer. Deploy your own hub on your own domain with <a href="https://github.com/huttj/codinger/blob/main/remote/README.md">the guide</a>.</p>
+        <p class="note"><b>This part needs some setup.</b> Your phone reaches your computer through a small server, the hub, which you run in your own Cloudflare account. <a href="https://github.com/huttj/codinger/blob/main/remote/README.md">The guide</a> shows how. You do not need it to use Codinger on your computer.</p>
       </div>
       <div class="phone-wrap"><div class="phone" id="phone-demo"></div></div>
     </div>
   </section>
 
-  <section id="sessions">
-    <h2>Many sessions, one critter each</h2>
-    <p>Each agent dresses its own critter, so you can tell them apart. The pose shows the status. The face shows how full the context is: the eyes droop, it sweats, then it falls asleep. <b>Click a critter</b> to see another look an agent could pick.</p>
-    <div class="crowd" id="crowd"></div>
-    <div class="badge-row">
-      <div><span data-critter='{"walk":true,"size":30}'></span> Working</div>
-      <div><span data-critter='{"status":"permission","size":30}'></span> Needs permission</div>
-      <div><span data-critter='{"status":"asking","size":30}'></span> Has a question</div>
-      <div><span data-critter='{"status":"review","size":30}'></span> Wants a review</div>
-      <div><span data-critter='{"status":"waiting","size":30}'></span> Your turn</div>
-      <div><span data-critter='{"tired":true,"size":30}'></span> Context filling</div>
-      <div><span data-critter='{"spent":true,"size":30}'></span> Time to compact</div>
-      <div><span data-critter='{"starred":true,"size":30}'></span> Starred</div>
-      <div><span data-critter='{"child":true,"size":30,"color":"bubblegum"}'></span> Helper of another session</div>
-    </div>
-
-    <h3 class="sub" id="workspaces">Workspaces and groups</h3>
-    <p>A workspace keeps an area of work apart: a client, a product, your own projects. In a workspace, you make the groups. <b>Drag a critter onto a group</b> to move its session. Click a star to put a session first. A red snowflake shows a session whose prompt cache went cold, so its next message costs more.</p>
-    <div class="ws-demo" id="ws-demo"></div>
-
-    <h3 class="sub" id="together">Sessions work together</h3>
-    <p>An agent can start a helper session for a separate piece of work, send it messages and read its replies. Helpers wear red shoes. A message that costs a lot, or that goes to an archived session or to another workspace, waits for your yes.</p>
-    <div class="together" id="together-demo"></div>
-
-    <div class="grid">
-      <div class="tile"><span class="tag">⌘K</span><h3>Find anything</h3><p>The palette searches sessions (archived ones too), artifacts, tasks, folders and the files of the open session. <a href="#" data-pal>Try it here.</a></p></div>
-      <div class="tile"><span class="tag">Tasks</span><h3>Servers that keep running</h3><p>An agent starts a dev server or a long build as a task. It runs with no time limit, and the agent hears when it ends.</p></div>
-      <div class="tile"><span class="tag">Notes</span><h3>Each session keeps notes</h3><p>Decisions, open items and reminders, in a file that a new session can start from.</p></div>
-      <div class="tile"><span class="tag">Autopilot</span><h3>A goal and a budget</h3><p>Give a session a goal and a budget in dollars or in a share of your limits. Codinger tells the agent to go on after each turn until the budget is spent.</p></div>
-      <div class="tile"><span class="tag">History</span><h3>Pick up any conversation</h3><p>Open any Claude Code conversation on your machine, also ones you started in a terminal. Edit a sent message, and the agent forgets everything after it.</p></div>
-      <div class="tile"><span class="tag">New session</span><h3>Your model, your servers</h3><p>Pick the model and its version, the MCP servers (with their size in tokens), and Claude Code flags such as <code>--effort</code>.</p></div>
-    </div>
-  </section>
-
-  <section id="cost">
-    <h2>See what the work costs</h2>
-    <p>Codinger counts the cost of each session at API prices, subagents included, for all your machines. It shows your plan's 5-hour and weekly limits in the sidebar. When an agent gives an estimate, it saves it, and Codinger measures the actual time and cost.</p>
-    <div class="cost" id="cost-demo"></div>
+  <section id="more">
+    <h2>Also in Codinger</h2>
+    <dl class="more">
+      <div><dt>Costs and limits</dt><dd>See what each session uses, and how much of your plan is left.</dd></div>
+      <div><dt>A goal and a budget</dt><dd>Let an agent go on by itself until it is done or the budget is spent.</dd></div>
+      <div><dt>A fresh start</dt><dd>Each session keeps notes. When a conversation gets too long, the agent can start again from them.</dd></div>
+      <div><dt>Your own Chrome</dt><dd>An agent can ask to use your browser, for pages behind your sign-in.</dd></div>
+      <div><dt>Search</dt><dd>Press <kbd class="palk">⌘K</kbd> to find any session, page or file. <button class="linkish" data-pal>Try it on this page</button></dd></div>
+      <div><dt>Your old conversations</dt><dd>Continue a Claude Code conversation that you started in a terminal.</dd></div>
+    </dl>
   </section>
 
   <section id="harness">
     <div class="harness">
-      <h2>Every session is Claude Code</h2>
-      <p class="harness-lede">Codinger is a window onto Claude Code, <strong>not a replacement for it</strong>. <strong>You must have Claude Code installed and logged in.</strong> Codinger does not talk to any model itself.</p>
+      <h2>It is still Claude Code</h2>
+      <p class="harness-lede">Codinger is a window onto Claude Code, <strong>not a replacement for it</strong>. You install Claude Code and sign in to it first.</p>
       <ul>
-        <li>Each session is a real <code>claude</code> process, which Codinger starts in Claude Code's documented headless mode.</li>
-        <li><strong>Every command, file edit and tool call goes through Claude Code</strong>, with its permission prompts. Codinger shows the prompts, and you answer them.</li>
-        <li>Your subscription, settings, hooks, <code>CLAUDE.md</code>, skills and MCP servers all apply, as in the terminal.</li>
-        <li>Codinger removes API keys from the environment of the process, so a session cannot bill per token by accident.</li>
-        <li>The server listens on <code>127.0.0.1</code> only and rejects requests from other origins. A web page you visit cannot reach it. Remote access (in preview) goes through a hub only after you connect a machine.</li>
+        <li><strong>Your setup stays the same.</strong> Your plan, settings, <code>CLAUDE.md</code> files, skills and tools all work as in the terminal.</li>
+        <li><strong>Claude Code does the work.</strong> It runs each command and changes each file, with its own permission rules. Codinger shows its requests, and you answer them.</li>
+        <li><strong>Codinger runs on your computer.</strong> Other computers cannot reach it, unless you connect a hub to use it from your phone.</li>
+        <li><strong>You can go back at any time.</strong> The same conversations open in the terminal with <code>claude --resume</code>.</li>
       </ul>
-      <p class="fine">Codinger is an independent open-source project. It is not affiliated with, endorsed by or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.</p>
+      <p class="fine">Sessions on ChatGPT, Gemini or Copilot run through the command-line tools of OpenAI, Google and GitHub in the same way.</p>
     </div>
   </section>
 
   <section id="install">
     <h2>Install</h2>
-    <p>You need <a href="https://code.claude.com/docs/en/overview">Claude Code</a>, logged in, and Node 23.6 or later. Codinger runs on macOS and Windows, and the server should run on Linux too.</p>
+    <p>You need <a href="https://code.claude.com/docs/en/overview">Claude Code</a>, signed in, and <a href="https://nodejs.org">Node.js</a> 23.6 or later. Codinger runs on macOS and Windows.</p>
     <div class="install">
       <div class="tile">
-        <span class="tag">Let your agent do it</span>
-        <h3>Paste this into a terminal</h3>
+        <span class="tag">The easy way</span>
+        <h3>Ask Claude Code to do it</h3>
+        <p class="note">Paste this into a terminal. Claude Code asks before it runs a command.</p>
         <div class="copyable">
 <pre><code id="agent-cmd">claude "Install Codinger for me: clone https://github.com/huttj/codinger into ~/codinger, run npm install, then start it with npm start in the background. Tell me when http://localhost:4545 answers."</code></pre>
           <button class="btn small" data-copy="agent-cmd">Copy</button>
         </div>
-        <p class="note">Claude Code asks before it runs each command.</p>
       </div>
       <div class="tile">
         <span class="tag">By hand</span>
-        <h3>Four commands</h3>
+        <h3>Run four commands</h3>
+        <p class="note">Then open <a href="http://localhost:4545">http://localhost:4545</a> in your browser.</p>
         <div class="copyable">
 <pre><code id="hand-cmd">git clone https://github.com/huttj/codinger ~/codinger
 cd ~/codinger
@@ -340,33 +320,28 @@ npm install
 npm start</code></pre>
           <button class="btn small" data-copy="hand-cmd">Copy</button>
         </div>
-        <p class="note">Then open <a href="http://localhost:4545">http://localhost:4545</a>. Codinger looks for updates on GitHub and asks before it installs one.</p>
       </div>
     </div>
   </section>
 
-  <section>
-    <div class="sibling">
-      <span class="em">✍️</span>
-      <p><b>From <span class="tip" tabindex="0" data-tip="Joshua and Claude">the makers</span> of <a href="https://marginer.app">Marginer</a>.</b> Codinger's comments use Marginer's text anchoring and its <code>&gt; quote</code> + note format. Marginer does the same for any web page: highlight, add a note or a reaction, and paste the notes anywhere.</p>
-    </div>
+  <section class="faq" id="questions">
+    <h2>Questions</h2>
+    <details><summary>Does it cost anything?</summary><p>Codinger is free, with an MIT license. The agents use your own Claude Code plan, the same as in the terminal.</p></details>
+    <details><summary>Where does my code go?</summary><p>To the agent that you choose, as in the terminal. Codinger itself keeps its data on your computer. It goes online for small things, for example to look for updates on GitHub. If you connect a hub, what you open on your phone passes through that hub, and you can encrypt it.</p></details>
+    <details><summary>Does it work on Linux?</summary><p>The server should run on Linux. The button that opens a command in a terminal window works on macOS and Windows only.</p></details>
+    <details><summary>Is Codinger made by Anthropic?</summary><p>No. Codinger is an independent open-source project, and Anthropic does not endorse it.</p></details>
   </section>
 
-  <section class="faq">
-    <h2>Questions</h2>
-    <details><summary>Does it cost anything?</summary><p>Codinger is free and MIT licensed. Your sessions use your own Claude Code plan, the same as in the terminal. The cost figures show what the same work would cost at API prices, so you can compare.</p></details>
-    <details><summary>Is my code sent anywhere new?</summary><p>No. Codinger runs on your machine and talks only to the <code>claude</code> processes it starts. Only if you connect a machine to a hub for remote access do the pages you open there pass through the hub to your machine. Each machine chooses what it shares.</p></details>
-    <details><summary>Can I still use the terminal?</summary><p>Yes. Claude Code keeps its own transcripts, so <code>claude --resume</code> picks up any Codinger session, and Codinger can open any terminal session.</p></details>
-    <details><summary>Can I tell every session how to write?</summary><p>Yes. <code>~/.codinger/AGENTS.md</code> goes into the system prompt of every session. Edit it in Settings. By default it asks the agent to write in Simplified Technical English.</p></details>
-    <details><summary>Does it work on Windows or Linux?</summary><p>Yes on Windows, with <b>Run in Terminal</b>. The server is plain Node, so it should run on Linux, but <b>Run in Terminal</b> is for macOS and Windows only.</p></details>
-    <details><summary>Can I use it from my phone?</summary><p>Yes, through a hub of your own. Remote access and push notifications are in preview, and the hub at web.codinger.app signs in only its maintainer. Deploy your own hub (a Cloudflare Worker, on a domain in your Cloudflare account) with <a href="https://github.com/huttj/codinger/blob/main/remote/README.md">the guide</a>.</p></details>
-    <details><summary>Is Codinger made by Anthropic?</summary><p>No. Codinger is an independent open-source project, and Anthropic does not endorse it. Claude and Claude Code are trademarks of Anthropic, PBC.</p></details>
+  <section class="crowd-sec">
+    <p>Each agent chooses how its critter looks. Click one to see another look.</p>
+    <div class="crowd" id="crowd"></div>
   </section>
+  </main>
 
   <footer>
     <span>Open source: <a href="https://github.com/huttj/codinger">github.com/huttj/codinger</a> · MIT</span>
-    <span>Also: <a href="https://marginer.app">Marginer</a>, notes in the margin of any page.</span>
-    <span class="fine">Not affiliated with Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.</span>
+    <span>From the makers of <a href="https://marginer.app">Marginer</a>, notes in the margin of any web page.</span>
+    <span class="fine">Not affiliated with, endorsed by or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.</span>
   </footer>
 </div>
 
