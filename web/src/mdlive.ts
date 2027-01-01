@@ -221,34 +221,62 @@ function inline(text: string): Node[] {
   return out
 }
 
-// In a list, each character of an indent or a marker takes the same width
-// (--n of them, styles.css), so "- " and the two spaces that continue its item
-// line up, and a long line wraps under its own text (a hanging indent).
+// In a list, the indent and the marker are boxes of a fixed number of columns (--n,
+// styles.css), and a long line wraps under its own text (a hanging indent). "- " and "1. "
+// are as wide as "10. ", so the text after each starts at the same place.
+const MARKER = 4
+// The open items of the list: where the text of each starts, in characters of the source
+// and in columns on the screen. An indent that reaches an item's text lines up with it.
+type Items = { chars: number; cols: number }[]
+const indentCols = (items: Items, chars: number) => {
+  const p = items.findLast((x) => x.chars <= chars)
+  return p ? p.cols + chars - p.chars : chars
+}
 const hang = (cls: string, lead: number, ...kids: Node[]) => {
   const s = span(`md-line md-hang ${cls}`, ...kids)
   s.style.setProperty('--n', String(lead))
+  // With text after the marker, the marker and the indent float (styles.css), each to its own column.
+  if (!(s.lastChild instanceof Element && s.lastChild.classList.contains('md-cols'))) {
+    s.classList.add('md-has-text')
+    let left = lead
+    for (const k of s.querySelectorAll<HTMLElement>(':scope > .md-cols')) {
+      k.style.setProperty('--left', String(left))
+      left -= Number(k.style.getPropertyValue('--n'))
+    }
+  }
   return s
 }
-const cols = (cls: string, t: string) => {
+const cols = (cls: string, t: string, n: number) => {
   const s = span(`md-cols ${cls}`, t)
-  s.style.setProperty('--n', String(t.length))
+  s.style.setProperty('--n', String(n))
   return s
 }
 
-// list: the line before was a list item, or continued one.
-function line(text: string, list: boolean): { nodes: Node[]; list: boolean } {
+function item(items: Items, cls: string, markerCls: string, indent: string, marker: string, text: string): { nodes: Node[]; list: Items } {
+  const at = indentCols(items, indent.length), width = Math.max(MARKER, marker.length)
+  return {
+    nodes: [hang(cls, at + width, ...(indent ? [cols('', indent, at)] : []), cols(markerCls, marker, width), ...inline(text))],
+    list: [...items.filter((x) => x.chars <= indent.length), { chars: indent.length + marker.length, cols: at + width }],
+  }
+}
+
+// list: the open items, when the line before was a list item, or continued one.
+function line(text: string, list: Items | null): { nodes: Node[]; list: Items | null } {
   let m: RegExpExecArray | null
   // A heading or a quote with no text yet always shows its marker (md-empty): with it hidden, the line
   // has no place for a caret, and a tap on it went to another line.
-  if ((m = /^(#{1,6} )(.*)$/.exec(text))) return { nodes: [span(`md-x md-line md-h md-h${m[1].length - 1}${m[2] ? '' : ' md-empty'}`, mark(m[1], true), ...inline(m[2]))], list: false }
+  if ((m = /^(#{1,6} )(.*)$/.exec(text))) return { nodes: [span(`md-x md-line md-h md-h${m[1].length - 1}${m[2] ? '' : ' md-empty'}`, mark(m[1], true), ...inline(m[2]))], list: null }
   // An unordered marker is drawn as a bullet off its line (styles.css).
   if ((m = /^(\s*)([-*+] )(.*)$/.exec(text)))
-    return { nodes: [hang('md-x md-li', m[1].length + 2, ...(m[1] ? [cols('', m[1])] : []), cols('md-bullet md-ul', m[2]), ...inline(m[3]))], list: true }
+    return item(list ?? [], 'md-x md-li', 'md-bullet md-ul', m[1], m[2], m[3])
   if ((m = /^(\s*)(\d+[.)] )(.*)$/.exec(text)))
-    return { nodes: [hang('md-li', m[1].length + m[2].length, ...(m[1] ? [cols('', m[1])] : []), cols('md-bullet md-ol', m[2]), ...inline(m[3]))], list: true }
-  if (list && (m = /^([ \t]+)(\S.*)$/.exec(text))) return { nodes: [hang('md-cont', m[1].length, cols('', m[1]), ...inline(m[2]))], list: true }
-  if ((m = /^(> ?)(.*)$/.exec(text))) return { nodes: [span(`md-x md-line md-quote${m[2] ? '' : ' md-empty'}`, mark(m[1], true), ...inline(m[2]))], list: false }
-  return { nodes: inline(text), list: false }
+    return item(list ?? [], 'md-li', 'md-bullet md-ol', m[1], m[2], m[3])
+  if (list && (m = /^([ \t]+)(\S.*)$/.exec(text))) {
+    const at = indentCols(list, m[1].length)
+    return { nodes: [hang('md-cont', at, cols('', m[1], at), ...inline(m[2]))], list }
+  }
+  if ((m = /^(> ?)(.*)$/.exec(text))) return { nodes: [span(`md-x md-line md-quote${m[2] ? '' : ' md-empty'}`, mark(m[1], true), ...inline(m[2]))], list: null }
+  return { nodes: inline(text), list: null }
 }
 
 // A table (GFM): a head line with pipes, a delimiter line (|---|:--:|), then the lines with pipes
@@ -361,13 +389,14 @@ export function render(el: HTMLElement, value: string, machine?: string) {
     if (!prev || isAtom(prev) || (prev.nodeType === Node.TEXT_NODE && prev.textContent!.endsWith('\n'))) push(gapNode())
     push(n)
   }
+  // A list goes on past an image or a pill in one of its items.
+  let list: Items | null = null
   for (const c of splitPastes(value)) {
     if ('paste' in c) { pill(pasteNode(c.paste)); continue }
     for (const r of splitImages(c.text)) {
       if ('url' in r) { push(image(r.url, r.size)); continue }
       for (const f of splitFiles(r.text)) {
         if ('file' in f) { pill(fileNode(f.file)); continue }
-        let list = false
         const lines = f.text.split('\n')
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i]
@@ -375,7 +404,7 @@ export function render(el: HTMLElement, value: string, machine?: string) {
           // The rest of an open list line is not the start of a line.
           if (open) { push(...inline(l)); continue }
           const code = fenceAt(lines, i)
-          if (code) { nodes.push(fence(lines.slice(i, i + code.rows), code.closed)); i += code.rows - 1; list = false; continue }
+          if (code) { nodes.push(fence(lines.slice(i, i + code.rows), code.closed)); i += code.rows - 1; list = null; continue }
           const rows = list ? 0 : tableAt(lines, i)
           if (rows) { nodes.push(table(lines.slice(i, i + rows))); i += rows - 1; continue }
           const out = line(l, list)

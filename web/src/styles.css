@@ -1310,7 +1310,7 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
 
 .rich-input { width: 100%; }
 .modal .field .rich-input { color: var(--text); font-size: calc(14px * var(--fs, 1)); }
-.ri-field { position: relative; }
+.ri-field { position: relative; container: field / inline-size; }
 .ri-uploads { font-size: calc(12px * var(--fs, 1)); padding: 3px 8px 0; }
 .ri-edit { display: block; box-sizing: border-box; width: 100%; max-height: 420px; overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 5px 30px 5px 8px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 20px; cursor: text; }
 /* Live markdown in the fields (mdlive.ts): markers show only in the span or line you are in. */
@@ -1342,15 +1342,23 @@ button.primary.send.critical { background: var(--bad); border-color: var(--bad);
 .ri-edit .md-mention.md-active > .md-mark { color: var(--blue); }
 .ri-edit .md-h { font-weight: 700; } .ri-edit .md-h1 { font-size: 1.2em; } .ri-edit .md-h2 { font-size: 1.1em; }
 .ri-edit .md-bullet { color: var(--muted); }
-/* Lists (mdlive.ts): each indent or marker character is one column wide, and a
+/* Lists (mdlive.ts): an indent or a marker takes --n columns, and a
    wrapped line hangs under the item's text. "- " shows as a bullet until the caret
    is on its line; the text stays "- ", so the caret's offsets do not move. */
 .ri-edit { --col: .55em; }
+/* A narrow field (a comment beside the text): a smaller indent leaves more room for the text.
+   "20. " still fits in its columns. OpenDyslexic is wider, so it keeps the full indent. */
+@container field (max-width: 340px) { :root:not([data-font=dyslexic]) .ri-edit { --col: .45em; } }
 .ri-edit .md-hang { display: inline-block; width: 100%; box-sizing: border-box; vertical-align: top; padding-left: calc(var(--n) * var(--col)); text-indent: calc(var(--n) * var(--col) * -1); }
 /* A marker or an indent is narrower than its columns: it sits at their right, as in a list
    on the page, so the gap before the text is one space and the rest indents it. Chrome draws
    a caret at the start of the text at the end of the box's text, so there it is next to the text. */
 .ri-edit .md-cols { display: inline-block; width: calc(var(--n) * var(--col)); text-indent: 0; white-space: pre; overflow: hidden; vertical-align: top; text-align: right; }
+/* Before text, the boxes float in the padding. The browser can break a line after an inline-block, so a
+   link too long for the line went under its bullet. An empty item keeps the inline-block: with only a
+   float, its line has no place for the caret. */
+.ri-edit .md-hang.md-has-text { text-indent: 0; }
+.ri-edit .md-has-text > .md-cols { float: left; margin-left: calc(var(--left) * var(--col) * -1); }
 /* The bullet takes the place of "- ", so the line does not move when "- " shows. */
 .ri-edit .md-li:not(.md-active) > .md-ul { position: relative; color: transparent; }
 .ri-edit .md-li:not(.md-active) > .md-ul::before { content: '• '; position: absolute; right: 0; color: var(--muted); }
