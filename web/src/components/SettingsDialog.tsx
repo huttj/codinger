@@ -63,6 +63,8 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
   const page: Page = PAGES.find(([p]) => p === st.settingsPage)?.[0] ?? 'general'
   const go = (p: Page) => { localStorage.setItem('codinger.settingsPage', p); state.settingsPage = p; changed() }
   const guard = st.settings.cacheGuard ?? DEFAULT_CACHE_GUARD
+  // Your own system prompt (server/baseprompt.ts): the switch works once its file is there.
+  const own = files.find((f) => f.builtIn && /[\\/]system-prompt\.md$/.test(f.path))
   const [stale, setStale] = useState(false)   // the server predates file history: it needs a restart
   const loadFiles = () => api<FileRow[]>('/api/files', 'GET')
     .then((f) => { setFiles(f); setSel((s) => s || f[0]?.path || '') })
@@ -142,6 +144,13 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
                 <input type="checkbox" checked={st.settings.estimates !== false} onChange={(e) => void api('/api/settings', 'PUT', { estimates: e.target.checked })} />
                 Estimates in agent time and cost, measured against the work
               </label>
+              {own && <div className="settings-check" data-pid="own-prompt">
+                <label className="settings-check" data-tip="Your file takes the place of Claude Code's default system prompt. Codinger's own instructions stay. Current conversations keep their prompt; a fresh start takes the new one.">
+                  <input type="checkbox" disabled={!own.exists} checked={own.exists && st.settings.ownPrompt !== false} onChange={(e) => void api('/api/settings', 'PUT', { ownPrompt: e.target.checked })} />
+                  Use my own system prompt for Claude Code
+                </label>
+                <button className="link" onClick={() => { setSel(own.path); setTab(own.exists ? 'read' : 'edit'); go('files') }}>{own.exists ? 'Open the file' : 'Write it first'}</button>
+              </div>}
             </div>
             <div className="settings-group">
               <h3 className="cost-h">Prompt cache and notes</h3>

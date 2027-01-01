@@ -45,6 +45,7 @@ import { WEEK } from '../shared/prices.ts'
 import { configsFor, probe, serversFor } from './mcpservers.ts'
 import { answerChrome, chromePrompt, chromeServer, chromeTool, setChrome, startChrome } from './chrome.ts'
 import { DEFAULT_CACHE_GUARD, cacheLeft, knownTtl } from '../shared/cache.ts'
+import { BASE_PROMPT_FILE, basePrompt } from './baseprompt.ts'
 import { AGENTS_FILE, agentsPrompt, readAgentsMd, writeAgentsMd } from './agentsmd.ts'
 import { handleMcp, type Tool } from './mcp.ts'
 import { spendSince, spendText } from './spend.ts'
@@ -73,7 +74,7 @@ import { answerE2e, e2eNote, e2eTool, startE2eTool } from './e2etool.ts'
 import { accessNote, artifactAllowed, artifactsFor, checkApi, Denied, filterMsg, filterTasks, levelIn, mustSeal, seals, sharingDeps, whoIs, type Who } from './sharing.ts'
 import { startUpdates, updateModeChanged, updateNow, updatePrompt, updateStatus } from './update.ts'
 import {
-  DATA, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, resolveModel, aliasModels, foundModels, loadSessions, keptPrompt, promptFile, promptHash, loadSettings, saveImage, saveSessions, saveSettings,
+  DATA, appendEvent, deleteEvents, readEvents, expandHome, imageFile, knownWindow, resolveModel, aliasModels, foundModels, loadSessions, keptBasePrompt, keptPrompt, promptFile, promptHash, setBasePrompt, loadSettings, saveImage, saveSessions, saveSettings,
 } from './store.ts'
 import { startModelCheck } from './models.ts'
 import { claudeVersion, customLogos, knownProviders, providers, removeLogos } from './providers.ts'
@@ -462,6 +463,7 @@ function launchFor(meta: SessionMeta): () => Launch {
         '--add-dir', ARTIFACTS,
       ],
       prompt: promptOf(meta),
+      base: settings.ownPrompt !== false && providerOf(meta) === 'claude' ? basePrompt({ cwd: meta.cwd, model: resolveModel(meta.model, claudeVersion()) ?? meta.expectedModel ?? null }) : null,
     }
   }
 }
@@ -1303,12 +1305,15 @@ function startContext(cwd: string, fresh: boolean): Promise<string> {
   const hit = contexts.get(cwd)
   if (hit && !fresh && Date.now() - hit.at < 600_000) return Promise.resolve(hit.text)
   const meta = newMeta({ cwd, title: 'context' })
-  const { args, prompt } = launchFor(meta)()
+  const { args, prompt, base } = launchFor(meta)()
   const file = promptFile(meta.id, prompt)
+  setBasePrompt(meta.id, base)
+  const own = keptBasePrompt(meta.id)
   return new Promise((resolve, reject) => {
-    execFile(CLAUDE, ['-p', '--output-format', 'json', '--no-session-persistence', '--append-system-prompt-file', file, ...args, '--', '/context'],
+    execFile(CLAUDE, ['-p', '--output-format', 'json', '--no-session-persistence', ...(own ? ['--system-prompt-file', own] : []), '--append-system-prompt-file', file, ...args, '--', '/context'],
       { cwd, env: childEnv(), timeout: 120_000, windowsHide: true, maxBuffer: 8 << 20 }, (err, out) => {
         fs.rm(file, { force: true }, () => {})
+        setBasePrompt(meta.id, null)
         let text = ''
         try { text = String(JSON.parse(out).result ?? '') } catch { /* reported below */ }
         if (!text) return reject(new Error(err?.message ?? 'Claude Code gave no answer'))
@@ -1650,6 +1655,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       ...(Array.isArray(body.groups) ? { groups: body.groups.filter((g: any) => g && g.id).map((g: any) => ({ id: String(g.id), name: String(g.name ?? '').trim() || 'Group', ...(g.workspace && g.workspace !== MAIN ? { workspace: String(g.workspace) } : {}) })) } : {}),
       ...(Number.isFinite(body.cacheGuard) && body.cacheGuard >= 0 ? { cacheGuard: Math.round(body.cacheGuard) } : {}),
       ...(typeof body.notes === 'boolean' ? { notes: body.notes } : {}),
+      ...(typeof body.ownPrompt === 'boolean' ? { ownPrompt: body.ownPrompt } : {}),
       ...(typeof body.estimates === 'boolean' ? { estimates: body.estimates } : {}),
       ...(PREVIEW_MODES.some(([m]) => m === body.linkPreviews) ? { linkPreviews: body.linkPreviews } : {}),
       ...(Array.isArray(body.linkPrefetch) ? { linkPrefetch: hostList(body.linkPrefetch) } : {}),
@@ -2401,7 +2407,7 @@ if (DEV) {
 
 // A missing or expired login starts a sign-in; once signed in, what failed goes again.
 // Files whose history is kept: the notes every session reads, and any you add in Settings.
-const BUILT_IN = () => [AGENTS_FILE, path.join(os.homedir(), '.claude', 'CLAUDE.md')]
+const BUILT_IN = () => [AGENTS_FILE, BASE_PROMPT_FILE, path.join(os.homedir(), '.claude', 'CLAUDE.md')]
 // A file, or the part that the request asks for: video and audio ask for parts (Safari plays
 // nothing without them), and the Files pane asks for the first part of a long text file. An
 // open-ended part is at most MEDIA_PART: through web.codinger.app, a whole answer is one WebSocket message.

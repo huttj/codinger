@@ -248,6 +248,11 @@ working on Codinger can turn it on with
   then the agent starts with an empty context, the notes and your last three messages. The session
   keeps its id, name, board, child sessions, tasks and costs, and the old conversation stays in
   the transcript and in the search. `/compact` still works when you type it.
+- **Your own system prompt** (Settings → General, on by default). When `~/.codinger/system-prompt.md`
+  exists, new Claude Code conversations use it in place of Claude Code's default prompt. Codinger's own instructions
+  still go after it. In the file, `{{memory_dir}}` becomes the project's memory folder, and
+  `{{#model claude-opus-5-6}}…{{/model}}` keeps a part for that model only. Conversations that started
+  before keep their prompt, until you start them fresh. With no file, or an empty one, the default stays.
 - **Prompt cache.** A sidebar row shows a red snowflake when the session's prompt cache
   expired, so its next message costs more. Keep-warm (Settings → General) can keep caches
   warm for a set time.

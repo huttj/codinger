@@ -321,6 +321,7 @@ export type AgentLimits = { fiveHour?: number; sevenDay?: number; month?: number
 // groups: the sidebar's groups you made, top first. cacheGuard: tokens; see shared/cache.ts.
 // notes, keepWarmHours, keepWarmMax, keepWarmUsage: see server/notes.ts.
 // estimates: agents may estimate in agent time and dollars, and save each estimate with what the work took (server/estimates.ts); on by default.
+// ownPrompt: new conversations use your system-prompt.md in place of Claude Code's default prompt (server/baseprompt.ts), when that file is there; on by default.
 // plan: what you pay a month (yearly: you pay for a year, usd is that over 12), for the plan
 // you confirmed it for. reviewSeen: the last weekly and monthly review you closed. See shared/costs.ts.
 // A group is in one workspace (none: main).
@@ -336,7 +337,7 @@ export type Settings = {
   // Each workspace, field by field, with the time of its last change (shared/workspaces.ts WsState):
   // what the browser merges across your machines. `workspaces` is the list made from it.
   wsState?: WsState
-  notes?: boolean; estimates?: boolean; keepWarmHours?: number; keepWarmMax?: number; keepWarmUsage?: number
+  notes?: boolean; estimates?: boolean; ownPrompt?: boolean; keepWarmHours?: number; keepWarmMax?: number; keepWarmUsage?: number
   // Preview cards for links in messages (shared/linkpreview.ts): what they show (unset: text and
   // image), the hosts whose cards the page gets in advance (unset: PREFETCH_HOSTS), and the hosts
   // whose cards show no image, or no text (with neither, no card).

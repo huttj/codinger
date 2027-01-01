@@ -39,7 +39,7 @@ import { countTokens, usageTokens } from './claudetokens.ts'
 import { baseGap, gapOf, lastCostState, see, startGap, tokOf, totalsOf, usageOf, type Gap, type Tok } from './hiddenspend.ts'
 import { spend } from './meter.ts'
 import { offTranscript } from './usage.ts'
-import { appendEvent, flushEvents, imageFile, keptPrompt, knownWindow, learnModel, learnWindow, promptFile, promptHash, readEvents, writeEvents } from './store.ts'
+import { appendEvent, flushEvents, imageFile, keptBasePrompt, keptPrompt, knownWindow, learnModel, learnWindow, promptFile, promptHash, readEvents, setBasePrompt, writeEvents } from './store.ts'
 
 export type Hooks = {
   meta(s: Session): void
@@ -55,7 +55,8 @@ export type Hooks = {
 
 export type SlashCommand = { name: string; description: string; argumentHint: string }
 
-export type Launch = { args: string[]; prompt: string }
+// base: your own system prompt in place of Claude Code's (server/baseprompt.ts); null: Claude Code's.
+export type Launch = { args: string[]; prompt: string; base: string | null }
 
 // A session's display name in Claude Code: "codinger-" and its Codinger id.
 export const claudeName = (id: string) => `codinger-${id}`
@@ -252,7 +253,9 @@ export class Session {
       this.refresh()
       return
     }
-    const { args, prompt } = this.launch()
+    const { args, prompt, base } = this.launch()
+    // Claude Code records the system prompt once for each conversation, so only a new conversation takes yours.
+    if (!m.started && !m.resumeAt) setBasePrompt(m.id, base)
     const full = [
       '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
       '--include-partial-messages', '--permission-prompt-tool', 'stdio',
@@ -265,6 +268,7 @@ export class Session {
       ...flagArgs(m.flags, os.homedir()),
       ...(m.resumeAt ? ['--resume', m.claudeSessionId, '--resume-session-at', m.resumeAt, '--fork-session']
         : m.started ? ['--resume', m.claudeSessionId] : ['--session-id', m.claudeSessionId]),
+      ...this.baseArgs(),
       '--append-system-prompt-file', this.promptFile(prompt, true),
       ...args,
     ]
@@ -406,6 +410,7 @@ export class Session {
         // Its flags too: the same tools, so the same prompt cache.
         ...flagArgs(m.flags, os.homedir()),
         '--resume', m.claudeSessionId, '--fork-session', '--no-session-persistence', '--max-turns', '1',
+        ...this.baseArgs(),
         '--append-system-prompt-file', this.promptFile(prompt),
         ...args,
       ],
@@ -436,6 +441,11 @@ export class Session {
     this.meta.promptBase = promptHash(built)
     this.meta.promptChanged = undefined
     return promptFile(this.meta.id, built)
+  }
+
+  private baseArgs(): string[] {
+    const f = keptBasePrompt(this.meta.id)
+    return f ? ['--system-prompt-file', f] : []
   }
 
   renewPrompt() {

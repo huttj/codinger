@@ -298,4 +298,12 @@ export function keptPrompt(id: string): string | null {
   return fs.existsSync(f) ? f : null
 }
 
+// Your own system prompt as a conversation started with it (server/baseprompt.ts); null: Claude Code's default.
+const baseFile = (id: string) => path.join(PROMPTS, `${id}.base.md`)
+export function setBasePrompt(id: string, text: string | null) {
+  if (text == null) fs.rmSync(baseFile(id), { force: true })
+  else fs.writeFileSync(baseFile(id), text)
+}
+export const keptBasePrompt = (id: string): string | null => fs.existsSync(baseFile(id)) ? baseFile(id) : null
+
 export const promptHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
