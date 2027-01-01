@@ -156,7 +156,20 @@ export function previewCard(p: LinkPreview, url: string, changed: (empty: boolea
     const body = el('div', 'lc-body')
     const head = el('div', 'lc-head', p.head)
     if (old) { const r = el('span', 'lc-refresh'); r.innerHTML = REFRESH; r.setAttribute('aria-label', 'Getting the current data'); head.append(r) }
-    body.append(closer('lc-x lc-notext', `No text from ${host}`, 'linkNoText', body), head, el('div', 'lc-title', p.title))
+    const names = el('div', 'lc-names')
+    names.append(head, el('div', 'lc-title', p.title))
+    const who = el('div', 'lc-who')
+    if (p.avatar && showImage(url)) {
+      const img = document.createElement('img')
+      img.className = 'lc-avatar'
+      img.referrerPolicy = 'no-referrer'
+      img.alt = ''
+      img.onerror = () => img.remove()
+      img.src = p.avatar
+      who.append(img)
+    }
+    who.append(names)
+    body.append(closer('lc-x lc-notext', `No text from ${host}`, 'linkNoText', body), who)
     card.append(body)
     if (m === 'image' && image) return card
     if (p.text) body.append(el('div', 'lc-text', p.text))

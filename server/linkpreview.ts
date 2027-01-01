@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { isPreviewLink, type LinkPreview, type PreviewMore, type PreviewReply, type Reply } from '../shared/linkpreview.ts'
-import { linkHandlers } from './extras.ts'
+import { extraXPost, linkHandlers } from './extras.ts'
 import { DATA } from './store.ts'
 
 const MIN = 60_000
@@ -41,7 +41,7 @@ export async function linkPreview(url: string, more = false): Promise<Reply<Link
   } else {
     kind = 'page'
     const post = xPost(url)
-    key = post ? `x post ${post}` : `page2 ${url.split('#')[0]}`   // page2: the cards saved as "page" could hold a notice about JavaScript
+    key = post ? `x post2 ${post}` : `page2 ${url.split('#')[0]}`   // page2: the cards saved as "page" could hold a notice about JavaScript; post2: those saved as "post" have no avatar
     resolve = () => post ? xCard(post) : webPage(url)
   }
   const hit = cache.get(key)
@@ -191,10 +191,21 @@ async function webPage(url: string): Promise<LinkPreview | null> {
 // --- A post on X ------------------------------------------------------------------------------
 
 // A page of X has no content without scripts, so the card of a post comes from X's public oEmbed
-// service, which gives the author, the text and the date. It has no data about a profile.
+// service, which gives the author, the text and the date. It has no picture of the author: that comes
+// from an extra that is on (Extra.xPost), if any.
 const xPost = (url: string) => /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:i\/web|\w+)\/status(?:es)?\/(\d{1,25})(?![^/?#])/i.exec(url)?.[1]
 
+// The author's picture, or undefined when no extra gives it in 4 seconds: the card does not wait longer.
+async function xAvatar(id: string): Promise<string | undefined> {
+  const late = new Promise<null>((r) => setTimeout(r, 4000, null).unref())
+  const post = await Promise.race([extraXPost(id).catch(() => null), late]) as { user?: { profile_image_url_https?: unknown } } | null
+  const src = post?.user?.profile_image_url_https
+  // _normal is 48px wide, _bigger 73px: enough for 32px on a sharp screen.
+  return typeof src === 'string' && src.startsWith('https://pbs.twimg.com/') ? src.replace(/_normal(\.\w+)$/, '_bigger$1') : undefined
+}
+
 async function xCard(id: string): Promise<LinkPreview | null> {
+  const picture = xAvatar(id)
   const r = await fetch(`https://publish.x.com/oembed?omit_script=1&dnt=1&url=${encodeURIComponent(`https://x.com/i/status/${id}`)}`, {
     headers: { 'user-agent': UA, accept: 'application/json', 'accept-language': 'en' }, signal: AbortSignal.timeout(8000),
   })
@@ -206,5 +217,7 @@ async function xCard(id: string): Promise<LinkPreview | null> {
   const handle = /\/(\w+)\/?$/.exec(j.author_url ?? '')?.[1]
   if (!j.author_name && !handle) return null
   const date = plain(/<a\b[^>]*>([^<]*)<\/a>\s*<\/blockquote>/i.exec(html)?.[1] ?? '')
-  return { head: ['X', date].filter(Boolean).join(' · '), title: cut([j.author_name, handle && `@${handle}`].filter(Boolean).join(' '), 200), text: text ? cut(text, 320) : undefined, fields: [] }
+  const avatar = await picture
+  // A card with no avatar stays for less time, so that it gets one soon after the extra is on.
+  return { avatar, keep: avatar ? undefined : 10 * MIN, head: ['X', date].filter(Boolean).join(' · '), title: cut([j.author_name, handle && `@${handle}`].filter(Boolean).join(' '), 200), text: text ? cut(text, 320) : undefined, fields: [] }
 }

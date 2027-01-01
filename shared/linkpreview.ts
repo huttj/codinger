@@ -11,6 +11,7 @@ export type LinkPreview = {
   title: string
   text?: string            // a page's description, or the start of its main text
   image?: string           // a page's own preview image (og:image), an https URL
+  avatar?: string          // the author's picture, small and round next to the head and the title, an https URL
   fields: PreviewField[]
   keep?: number            // how long the card stays current, in ms: a handler sets it from the state (a running build: short)
   signIn?: string          // the card's data needs a sign-in: the command that does it ("az login"); the card shows a button that runs it in Terminal
@@ -35,8 +36,8 @@ export type LinkHandler = {
 // What the index.ts of an extra exports as default.
 export type Extra = {
   linkHandlers?: LinkHandler[]
-  // The data of a post on X, in the form of X's embed service (mediaDetails), or null: the server asks
-  // for it when that service does not answer the server (server/xvideo.ts).
+  // The data of a post on X, in the form of X's embed service (mediaDetails, user), or null: the
+  // server asks for it when that service does not answer the server (server/xvideo.ts, server/linkpreview.ts).
   xPost?(id: string): Promise<unknown>
   prefetchHosts?: string[] // hosts whose cards the page gets in advance while the extra is on
   status?(): Promise<string | null>   // for Settings: what the extra needs and does not have ("Needs az login"); null when ready

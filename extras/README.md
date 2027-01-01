@@ -69,8 +69,9 @@ export default {
   command that signs in: `{ head, title: 'Sign in to see this preview', signIn: 'my-cli login',
   keep: 5_000, fields: [] }`. The card shows a button that runs the command in Terminal. Build the
   command from fixed text, not from the link.
-- `xPost(id)`: the data of a post on X, in the form of X's embed service (`mediaDetails`), or null.
-  The video player in documents asks for it when that service refuses the server.
+- `xPost(id)`: the data of a post on X, in the form of X's embed service (`mediaDetails`, `user`),
+  or null. The video player in documents asks for it when that service refuses the server, and the
+  card of a post takes the author's picture (`user.profile_image_url_https`) from it.
 - An extra runs in the server with the user's rights. Fetch only what the card needs, and never
   send the user's details to a host that the link does not name.
 
