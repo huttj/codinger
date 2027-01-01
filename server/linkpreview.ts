@@ -40,8 +40,9 @@ export async function linkPreview(url: string, more = false): Promise<Reply<Link
     resolve = () => h.resolve(m, url)
   } else {
     kind = 'page'
-    key = `page ${url.split('#')[0]}`
-    resolve = () => webPage(url)
+    const post = xPost(url)
+    key = post ? `x post ${post}` : `page2 ${url.split('#')[0]}`   // page2: the cards saved as "page" could hold a notice about JavaScript
+    resolve = () => post ? xCard(post) : webPage(url)
   }
   const hit = cache.get(key)
   if (hit) {
@@ -137,12 +138,16 @@ const plain = (html: string) => decode(html.replace(/<\/?(p|div|br|li|ul|ol|tr|t
 const cut = (s: string, n: number) => s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, '')}…`
 const attrs = (tag: string) => Object.fromEntries([...tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)].map((a) => [a[1].toLowerCase(), a[2] ?? a[3] ?? a[4]]))
 
+// The notice of a page that needs scripts: it says nothing about the link.
+const NO_SCRIPT = /\b(enable|turn on|activate|requires?|needs?) (your )?java ?script\b|\bjava ?script (is|has been) (disabled|not (available|enabled)|turned off|required)\b/i
+
 // The first paragraph of the main text with some length, for a page with no description.
 function firstParagraph(html: string): string {
   const body = html.replace(/<(script|style|noscript|svg|nav|header|footer|aside)\b[\s\S]*?<\/\1>/gi, ' ')
   const main = /<(main|article)\b[\s\S]*?<\/\1>/i.exec(body)?.[0] ?? body
   for (const p of main.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
     const t = plain(p[1])
+    if (NO_SCRIPT.test(t)) return ''   // the rest of such a page is its footer
     if (t.length >= 60) return t
   }
   return ''
@@ -166,6 +171,8 @@ async function webPage(url: string): Promise<LinkPreview | null> {
   const title = meta.get('og:title') || meta.get('twitter:title') || plain(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '')
   const text = meta.get('og:description') || meta.get('description') || meta.get('twitter:description') || firstParagraph(html)
   if (!title && !text) return null
+  // Only the name of the site, which the link shows already ("X" for x.com).
+  if (!text && title.toLowerCase() === new URL(page.url).hostname.replace(/^www\./, '').split('.')[0]) return null
   // A sign-in page on another host that a path does not show (a login server with its own paths).
   if (new URL(page.url).hostname !== new URL(url).hostname && /\b(sign|log) ?in\b/i.test(title)) return null
   let image: string | undefined
@@ -177,4 +184,25 @@ async function webPage(url: string): Promise<LinkPreview | null> {
   const host = new URL(page.url).hostname.replace(/^www\./, '')
   const site = meta.get('og:site_name')
   return { head: site && site.toLowerCase() !== host ? `${cut(site, 60)} · ${host}` : host, title: cut(title || host, 200), text: text ? cut(text, 320) : undefined, image, fields: [] }
+}
+
+// --- A post on X ------------------------------------------------------------------------------
+
+// A page of X has no content without scripts, so the card of a post comes from X's public oEmbed
+// service, which gives the author, the text and the date. It has no data about a profile.
+const xPost = (url: string) => /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:i\/web|\w+)\/status(?:es)?\/(\d{1,25})(?![^/?#])/i.exec(url)?.[1]
+
+async function xCard(id: string): Promise<LinkPreview | null> {
+  const r = await fetch(`https://publish.x.com/oembed?omit_script=1&dnt=1&url=${encodeURIComponent(`https://x.com/i/status/${id}`)}`, {
+    headers: { 'user-agent': UA, accept: 'application/json', 'accept-language': 'en' }, signal: AbortSignal.timeout(8000),
+  })
+  if (!r.ok) { await r.body?.cancel(); return null }
+  const j = await r.json() as { author_name?: string; author_url?: string; html?: string }
+  const html = j.html ?? ''
+  // The links to the post's own pictures or video at the end say nothing in a card.
+  const text = plain(/<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(html)?.[1] ?? '').replace(/(\s*pic\.(twitter|x)\.com\/\w+)+$/i, '')
+  const handle = /\/(\w+)\/?$/.exec(j.author_url ?? '')?.[1]
+  if (!j.author_name && !handle) return null
+  const date = plain(/<a\b[^>]*>([^<]*)<\/a>\s*<\/blockquote>/i.exec(html)?.[1] ?? '')
+  return { head: ['X', date].filter(Boolean).join(' · '), title: cut([j.author_name, handle && `@${handle}`].filter(Boolean).join(' '), 200), text: text ? cut(text, 320) : undefined, fields: [] }
 }
