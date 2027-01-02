@@ -251,32 +251,39 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
     return () => ro.disconnect()
   }, [sig, deps])
 
+  // From the press on, so that nothing else takes the target before the row is open.
+  const pressing = useRef(false)
   // The passage under the pointer: the smallest whose first line is level with it.
   useEffect(() => {
     const root = doc.current, wrap = root?.closest<HTMLElement>('.fb-content') ?? root?.parentElement
     if (!root || !wrap) return
-    const move = (e: MouseEvent) => {
-      if (row || search) return
+    const level = (x: number, y: number, at: EventTarget | null) => {
+      if (row || search || pressing.current || (at as Element | null)?.closest?.('.rail-row')) return
       const r = root.getBoundingClientRect()
-      if (e.clientX < r.left - 48 || e.clientX > r.right || (e.target as Element).closest?.('.note-card')) { setTarget(null); return }
+      if (x < r.left - 48 || x > r.right || (at as Element | null)?.closest?.('.note-card')) { setTarget(null); return }
       let best: HTMLElement | null = null, h = Infinity
-      for (const x of targets()) {
-        const b = x.getBoundingClientRect()
-        if (e.clientY >= b.top - 4 && e.clientY <= b.bottom + 4 && b.height < h) { best = x; h = b.height }
+      for (const el of targets()) {
+        const b = el.getBoundingClientRect()
+        if (y >= b.top - 4 && y <= b.bottom + 4 && b.height < h) { best = el; h = b.height }
       }
       setTarget((t) => best ? (t?.el === best ? t : targetOf(best)) : null)
     }
-    const leave = () => { if (!row && !search) setTarget(null) }
+    const move = (e: MouseEvent) => level(e.clientX, e.clientY, e.target)
+    // On a touch screen the button shows as the finger goes down, as in the chat, so a passage you
+    // scroll into view has it already.
+    const touch = (e: TouchEvent) => { if (e.touches.length === 1) level(e.touches[0].clientX, e.touches[0].clientY, e.target) }
+    const leave = () => { if (!row && !search && !pressing.current) setTarget(null) }
     wrap.addEventListener('mousemove', move)
+    wrap.addEventListener('touchstart', touch, { passive: true })
     wrap.addEventListener('mouseleave', leave)
-    return () => { wrap.removeEventListener('mousemove', move); wrap.removeEventListener('mouseleave', leave) }
+    return () => { wrap.removeEventListener('mousemove', move); wrap.removeEventListener('touchstart', touch); wrap.removeEventListener('mouseleave', leave) }
   }, [row, search, deps])
 
   // A finger makes no hover, so on a touch screen the button never showed. A press where the button
   // will be (left of the text, level with the first line of a passage) shows it and works as a
   // press on it at once, as in the chat (AssistantMessage.tsx): a tap adds your last emoji, or on a
-  // passage with reactions opens a comment; a hold or a drag up opens the row. Not within 20px of
-  // the screen's left edge, where a swipe opens the sessions.
+  // passage with reactions opens a comment; a hold or a drag up opens the row. Not within 12px of
+  // the screen's left edge, where a swipe opens the sessions (main.tsx); the button starts at 14px.
   const pressAt = useRef<(t: Target, e: PointerEvent) => void>(() => {})
   pressAt.current = (t, e) => press(t, () => marked.has(keyOf(t.el)) ? comment(t) : toggle(lastEmoji(), t))(e as unknown as React.PointerEvent)
   useEffect(() => {
@@ -285,7 +292,7 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
     const skip = (at: EventTarget | null) => !!(at as Element | null)?.closest?.('.rail-row, .ack-pop, button, a, input, textarea, .note-card')
     const hit = (x: number, y: number): Target | null => {
       const r = root.getBoundingClientRect(), left = r.left + parseFloat(getComputedStyle(root).paddingLeft)
-      if (x < Math.max(20, left - 44) || x > left - 2) return null
+      if (x < Math.max(12, left - 44) || x > left - 2) return null
       let best: Target | null = null, h = Infinity
       for (const el of targets()) {
         const b = el.getBoundingClientRect()
@@ -296,7 +303,7 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
       return best
     }
     const down = (e: PointerEvent) => {
-      if (e.pointerType !== 'touch' || skip(e.target)) return
+      if (e.pointerType !== 'touch' || row || search || pressing.current || skip(e.target)) return
       const t = hit(e.clientX, e.clientY)
       if (!t) return
       flushSync(() => setTarget(t))
@@ -307,7 +314,7 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
     wrap.addEventListener('pointerdown', down)
     wrap.addEventListener('touchstart', hold, { passive: false })
     return () => { wrap.removeEventListener('pointerdown', down); wrap.removeEventListener('touchstart', hold) }
-  }, [deps])
+  }, [row, search, deps])
 
   const mine = (t: { line: number; end: number; old?: boolean }) => draftsOf(sid).filter((d): d is LineDraft => d.kind === 'line' && !!d.reaction && d.path === path && d.line === t.line && d.end === t.end && !!d.old === !!t.old)
   const toggle = (emoji: string, t: Target) => {
@@ -323,19 +330,23 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
     addLine(sid, { group, path, rel, line: t.line, end: t.end, ...(t.old ? { old: true } : {}), code: '', quote: quoteOf(t.el), reaction: true, verdict: 'unsure', text: emoji })
   }
   const comment = (t: Target) => addLine(sid, { group, path, rel, line: t.line, end: t.end, ...(t.old ? { old: true } : {}), code: '', quote: quoteOf(t.el), verdict: 'unsure', text: '' })
-  // A click does the button's own thing; a press held for 350 ms, or a drag up, opens the row.
+  // A click does the button's own thing; a press held for 200 ms, or a drag up, opens the row, as in the chat.
   const press = (t: Target, click: () => void) => (e: React.PointerEvent) => {
     if (e.button !== 0) return
     e.preventDefault()
+    pressing.current = true
     const y0 = e.clientY
     let opened = false
     const open = () => { if (!opened) { opened = true; setRow(t) } }
-    const timer = setTimeout(open, 350)
-    const move = (m: PointerEvent) => { if (y0 - m.clientY > 8) { clearTimeout(timer); open() } }
+    const timer = setTimeout(open, 200)
+    const move = (m: PointerEvent) => { if (y0 - m.clientY > 4) { clearTimeout(timer); open() } }
     const up = (u: PointerEvent) => {
       clearTimeout(timer)
+      pressing.current = false
       document.removeEventListener('pointermove', move)
       document.removeEventListener('pointerup', up)
+      document.removeEventListener('pointercancel', up)
+      if (u.type === 'pointercancel') return
       if (!opened) return click()
       // A press, a drag to an emoji of the row, and a release there picks it, as in the chat
       // (AssistantMessage.tsx). The press and the release are on different elements, so the browser
@@ -348,6 +359,7 @@ function Gutter({ sid, doc, path, rel, group, drafts, sent, deps }: {
     }
     document.addEventListener('pointermove', move)
     document.addEventListener('pointerup', up)
+    document.addEventListener('pointercancel', up)
   }
 
   // The row of emoji opens above its button, in the page's body (the file's scroll would clip it).

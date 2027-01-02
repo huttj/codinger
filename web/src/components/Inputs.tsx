@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ImageRef } from '../../../shared/types.ts'
 import { htmlToMarkdown } from '../htmlmd.ts'
-import { activate, arrowKey, mentioned, deleteKey, enterKey, fenceKey, fromDom, gapKey, imageCaret, imgNode, nodeOffset, pasteText, pillText, rangeAt, rangeOffset, render, select, selectionOffsets, snapCaret, sizeImg, uploadNode, wrapKey } from '../mdlive.ts'
+import { activate, arrowKey, mentioned, deleteKey, enterKey, fenceKey, fromDom, gapKey, imageCaret, imgNode, nodeOffset, pasteText, pillText, plainBackspace, rangeAt, rangeOffset, render, select, selectionOffsets, snapCaret, sizeImg, uploadNode, wrapKey } from '../mdlive.ts'
 import { imagesFrom, uploadImage } from '../util.ts'
 import { machineOf, media, uploadFile } from '../store.ts'
 import { MentionMenu, mentionMatches, mentionText } from './Mentions.tsx'
@@ -55,10 +55,12 @@ function caretAt(x: number, y: number): Range | null {
 type Snap = { v: string; s: number; e: number; t: number }
 
 // Draw the text again, and keep the pills of files still on their way where they were.
-function draw(el: HTMLElement, v: string, machine?: string) {
+// Returns true when the DOM changed, so that the caret has to go back to its place.
+function draw(el: HTMLElement, v: string, machine?: string): boolean {
   const keep = [...el.querySelectorAll<HTMLElement>('[data-uploading]')].map((p) => [p, nodeOffset(el, p)] as const)
-  render(el, v, machine)
+  const redrawn = render(el, v, machine)
   for (const [p, at] of keep) rangeAt(el, Math.min(at, v.length)).insertNode(p)
+  return redrawn
 }
 
 // Cmd+Left and Cmd+Right go to the start and the end of the line as drawn. With a pill in the
@@ -304,8 +306,10 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
     const v = fromDom(el)
     // An image still uploading is not in the text yet; drawing again would drop it.
     if (!composing.current && !el.querySelector('img.loading')) {
-      draw(el, v, machine)
-      if (sel && document.activeElement === el) select(el, sel[0], sel[1])
+      // Plain typing leaves the DOM as the browser made it. Then the selection stays untouched too: on a
+      // phone, setting it makes the keyboard lose the word it corrects.
+      const redrawn = draw(el, v, machine)
+      if (redrawn && sel && document.activeElement === el) select(el, sel[0], sel[1])
     }
     activate(el)
     if (sel) reveal(el, sel[1] === v.length)
@@ -454,6 +458,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
     if (!sel || composing.current) return false
     const plainEnter = e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey
     if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.key === 'Backspace' && matchMedia('(pointer: coarse)').matches && plainBackspace(el)) return false
       const d = deleteKey(el, fromDom(el), sel[0], sel[1], e.key === 'Backspace')
       if (!d) return false
       // Like typing: deletes within a moment of each other are one step to undo.

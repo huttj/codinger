@@ -373,7 +373,9 @@ function fence(lines: string[], closed: boolean): HTMLElement {
 
 // The images in the field stay the same elements: a new one loads its image again, which takes a moment
 // on a phone, and until then the text beside it moves. One that did not load is made again.
-export function render(el: HTMLElement, value: string, machine?: string) {
+// Nodes that already show the text stay too, and the result says if any changed: a phone's keyboard
+// loses the word it works on when its node is replaced, and then corrects or spaces the wrong text.
+export function render(el: HTMLElement, value: string, machine?: string): boolean {
   const had = [...el.querySelectorAll<HTMLImageElement>('img.ri-img[data-url]')].filter((x) => !x.complete || x.naturalWidth > 0)
   const image = (url: string, size: ImageSize | null) => {
     const i = had.findIndex((x) => x.dataset.url === url)
@@ -420,7 +422,32 @@ export function render(el: HTMLElement, value: string, machine?: string) {
   // has the line (a gap): a <br> after it made one more empty line under the block.
   const last = nodes.at(-1)
   if (value.endsWith('\n') && !(last instanceof HTMLElement && last.classList.contains('md-fence'))) nodes.push(document.createElement('br'))
-  el.replaceChildren(...nodes)
+  return patch(el, nodes)
+}
+
+// The classes that the caret and the selection set (activate), which a new node does not have.
+const STATE = ['md-active', 'md-at-mark', 'ri-selected']
+function same(a: Node, b: Node): boolean {
+  if (a === b) return true
+  if (a.nodeType === Node.TEXT_NODE && b.nodeType === Node.TEXT_NODE) return a.textContent === b.textContent && gaps.has(a) === gaps.has(b)
+  // An image is the same only as the same element (render keeps those it can).
+  if (!(a instanceof HTMLElement) || !(b instanceof HTMLElement) || a instanceof HTMLImageElement || a.nodeName !== b.nodeName) return false
+  const attrs = (x: HTMLElement) => [...x.attributes].filter((t) => t.name !== 'class').map((t) => `${t.name}=${t.value}`).sort().join('\n')
+  const classes = (x: HTMLElement) => [...x.classList].filter((c) => !STATE.includes(c)).sort().join(' ')
+  return classes(a) === classes(b) && attrs(a) === attrs(b) && pasteText.get(a) === pasteText.get(b)
+    && a.childNodes.length === b.childNodes.length && [...a.childNodes].every((k, i) => same(k, b.childNodes[i]))
+}
+// Put nodes in el, and keep those at its start and end that are the same. Returns true when el changed.
+function patch(el: HTMLElement, nodes: Node[]): boolean {
+  const old = [...el.childNodes]
+  let a = 0, z = 0
+  while (a < old.length && a < nodes.length && same(old[a], nodes[a])) a++
+  while (z < old.length - a && z < nodes.length - a && same(old[old.length - 1 - z], nodes[nodes.length - 1 - z])) z++
+  if (a + z === old.length && a + z === nodes.length) return false
+  const after = old[old.length - z] ?? null
+  for (const n of old.slice(a, old.length - z)) n.remove()
+  for (const n of nodes.slice(a, nodes.length - z)) el.insertBefore(n, after)
+  return true
 }
 
 // ---- caret ↔ offsets ------------------------------------------------------------
@@ -678,6 +705,14 @@ const mentionRanges = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(
   const start = nodeOffset(el, m)
   return [start, start + textOf(m, false).length] as const
 })
+// Backspace on a phone that the browser can do itself: in plain text, with a character left before the
+// one it takes, so no hidden marker is next to it. The keyboard then knows of the change.
+export function plainBackspace(el: HTMLElement): boolean {
+  const s = getSelection(), n = s?.anchorNode
+  if (!s?.isCollapsed || !n || n.nodeType !== Node.TEXT_NODE || !el.contains(n) || gaps.has(n) || n.parentElement?.closest('.md-mark, .md-cols, .md-mention')) return false
+  const t = n.textContent!.slice(0, s.anchorOffset)
+  return charAt(t, t.length, true) < t.length && !t.endsWith('\n')
+}
 export function deleteKey(el: HTMLElement, value: string, s: number, t: number, back: boolean): { value: string; start: number; end: number } | null {
   if (s !== t || el.querySelector('img.loading')) return null
   const m = mentionRanges(el).find(([a, b]) => back ? b === s : a === s)

@@ -300,6 +300,8 @@ document.addEventListener('touchstart', (e) => {
   // A reaction button keeps its press and drag: no pull, and no back swipe from Safari (which opens
   // the sessions, below), however near the edge it is. It works by pointer events, which still come.
   if (phone.matches && el.closest?.('.ack-btn, .react-mark')) { edge = null; e.preventDefault(); return }
+  // So does a press where one will be (FileNotes.tsx), which stopped the scroll already.
+  if (e.defaultPrevented) { edge = null; return }
   // A dialog that the sidebar opened (Settings) is inside it, but a drag there scrolls the dialog.
   const shut = state.sideOpen && !!el.closest?.('.sidebar') && !el.closest?.('.modal-back')
   edge = phone.matches && e.touches.length === 1 && (shut || (!state.sideOpen && t.clientX < 20 && !el.closest?.('button, a, input, textarea, select, .ack-pop, .emoji-picker')))
