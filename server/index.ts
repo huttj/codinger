@@ -58,7 +58,8 @@ import { cancelFresh, freshDone, seedOf, startFresh } from './fresh.ts'
 import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimatesPrompt, estimatesReply } from './estimates.ts'
 import { forgetIcon, setIcon } from './icons.ts'
 import { previewOf, searchTranscripts } from './search.ts'
-import { MAIL_TOOLS, decideStart, flushMail, mailTools, noteFrom, noteTo, readsFreely, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey, userEdit, userNow } from './mail.ts'
+import { picturesPrompt, readPictures } from './featurepictures.ts'
+import { MAIL_TOOLS, isCold, decideStart, flushMail, mailTools, noteFrom, noteTo, readsFreely, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey, userEdit, userNow } from './mail.ts'
 import { decideRemote, inboxList, mayWrite, startRemoteMail } from './remotemail.ts'
 import { fromBody } from './mailfiles.ts'
 import { AUTOPILOT_MODES, amount, nudge, startAutopilot, usedOf, verdict } from './autopilot.ts'
@@ -86,7 +87,7 @@ import { editorsOf } from './editors.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, touchedBy, uncommitted } from './files.ts'
 import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
-import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, isProtected, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, needsNote, protectArtifact, reportOf, setVisibility, showArtifact, starArtifact, sealArtifact, startPublish, startHost, tooBigForProlifica, typeOf, watchArtifacts, DOOR_HEADER } from './artifacts.ts'
+import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, isProtected, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, needsNote, lastSessionOf, sendPictures, type PicturesWanted, protectArtifact, reportOf, setVisibility, showArtifact, starArtifact, sealArtifact, startPublish, startHost, tooBigForProlifica, typeOf, watchArtifacts, DOOR_HEADER } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import { linkPreview } from './linkpreview.ts'
@@ -456,7 +457,7 @@ function launchFor(meta: SessionMeta): () => Launch {
         '--mcp-config', JSON.stringify({ mcpServers: { codinger: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp/${MCP_TOKEN}/look/${meta.id}` } } }),
         // Started with your MCP servers off: only Codinger's, until one is turned on (server/mcpservers.ts).
         ...(meta.mcp ? ['--strict-mcp-config'] : []),
-        '--allowedTools', `mcp__codinger__set_look,mcp__codinger__hub_encryption,mcp__codinger__use_chrome,mcp__codinger__open_app,mcp__codinger__set_title,mcp__codinger__claim_changes,mcp__codinger__start_task,mcp__codinger__stop_task,mcp__codinger__list_tasks,mcp__codinger__show_artifact,mcp__codinger__show_file,${MAIL_TOOLS.map((t) => `mcp__codinger__${t}`).join(',')},mcp__codinger__list_workspaces,mcp__codinger__create_workspace,mcp__codinger__update_workspace,mcp__codinger__move_sessions_to_workspace${settings.estimates !== false ? ESTIMATE_TOOLS.map((t) => `,mcp__codinger__${t}`).join('') : ''}${meta.mcp && settings.mcpClaude !== false ? ',mcp__codinger__use_mcp_server' : ''}`,
+        '--allowedTools', `mcp__codinger__set_look,mcp__codinger__send_feature_pictures,mcp__codinger__hub_encryption,mcp__codinger__use_chrome,mcp__codinger__open_app,mcp__codinger__set_title,mcp__codinger__claim_changes,mcp__codinger__start_task,mcp__codinger__stop_task,mcp__codinger__list_tasks,mcp__codinger__show_artifact,mcp__codinger__show_file,${MAIL_TOOLS.map((t) => `mcp__codinger__${t}`).join(',')},mcp__codinger__list_workspaces,mcp__codinger__create_workspace,mcp__codinger__update_workspace,mcp__codinger__move_sessions_to_workspace${settings.estimates !== false ? ESTIMATE_TOOLS.map((t) => `,mcp__codinger__${t}`).join('') : ''}${meta.mcp && settings.mcpClaude !== false ? ',mcp__codinger__use_mcp_server' : ''}`,
         // Agents ask with <ask> cards. The permission card cannot send answers to this tool, so an Allow would give the agent no answer.
         '--disallowedTools', 'AskUserQuestion',
         // Artifacts live in one folder for every session (server/artifacts.ts).
@@ -1204,6 +1205,45 @@ function artifactTool(id: string): Tool {
   }
 }
 
+// ---- pictures of what a published version changed (server/featurepictures.ts) ----
+
+// Ask an agent for them: the session that made the version, when it is free and a message costs
+// little. Else a new one: the work needs only the page, and an open question there stays open.
+function askPictures(w: PicturesWanted): string {
+  const last = sessions.get(lastSessionOf(w.name) ?? '')
+  const m = last?.meta
+  const free = last && m && !m.archived && !busy(last) && !m.compacting && !m.pendingAsks && !m.pendingCritical && !m.pendingReviews && !isCold(m)
+  const s = free ? last : createSession({ cwd: path.join(ARTIFACTS, w.name), title: `Pictures of ${w.title}`.slice(0, 80), workspace: m?.workspace ?? listArtifacts().find((a) => a.name === w.name)?.workspaces?.[0] })
+  s.send([{ kind: 'text', text: picturesPrompt(w, `http://127.0.0.1:${artifactsPort}`) }], { from: 'codinger', ...hiddenFor(s, []) })
+  return s.meta.id
+}
+
+function picturesTool(id: string): Tool {
+  return {
+    name: 'send_feature_pictures',
+    description: 'Send pictures of the parts that a published artifact version changed to Prolifica, for its family graph. Only after Codinger asked you for them: the user chooses it when they publish. Look at each picture first.',
+    inputSchema: {
+      type: 'object', required: ['name', 'v', 'pictures'],
+      properties: {
+        name: { type: 'string', description: 'The artifact\'s folder name' },
+        v: { type: 'number', description: 'The artifact\'s version here that went up' },
+        pictures: { type: 'array', items: { type: 'object', required: ['part'], properties: {
+          part: { type: 'string', description: 'The data-pid of the part' },
+          light: { type: 'string', description: 'Path of the picture in light mode: PNG, JPEG or WebP, at most 1 MB' },
+          dark: { type: 'string', description: 'The same in dark mode' },
+          what: { type: 'string', description: 'What changed in it, in a few words. Needed only when the version does not name the part yet' },
+        } } },
+      },
+    },
+    run: async (args) => {
+      try {
+        const sent = await sendPictures(String(args?.name ?? '').trim(), Number(args?.v), readPictures(args?.pictures, get(id).meta.cwd))
+        return `Prolifica has the pictures now: ${sent.join(', ')}.`
+      } catch (e) { return `Not all pictures were sent: ${(e as Error).message}` }
+    },
+  }
+}
+
 // ---- what a session spent, for its own estimates (server/spend.ts) ----
 
 function spendTool(id: string): Tool {
@@ -1512,7 +1552,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       const body = await json(req)
       const vis = ['public', 'unlisted', 'private'].includes(body.visibility) ? body.visibility : undefined
       // It runs on; the page follows it in the artifact's publishing.
-      try { startPublish(id, { visibility: vis, note: typeof body.note === 'string' ? body.note : undefined, v: Number(body.v) || undefined, replace: body.replace === true }) }
+      try { startPublish(id, { visibility: vis, note: typeof body.note === 'string' ? body.note : undefined, v: Number(body.v) || undefined, replace: body.replace === true, pictures: body.pictures === true }, askPictures) }
       catch (e) { throw new HttpError(400, (e as Error).message) }
       return send(res, 200, { ok: true })
     }
@@ -2346,7 +2386,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, why ? deny(why) : {})
     }
     const look = url.pathname.startsWith(`/mcp/${MCP_TOKEN}/look/`) && url.pathname.split('/').pop()
-    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), chromeTool(look), artifactTool(look), fileTool(look), boardTool(look), e2eTool(look), appTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
+    if (look && sessions.has(look)) return await handleMcp(req, res, [lookTool(look), titleTool(look), claimTool(look), ...(providerOf(get(look).meta) === 'claude' ? [mcpTool(look)] : []), chromeTool(look), artifactTool(look), picturesTool(look), fileTool(look), boardTool(look), e2eTool(look), appTool(look), ...(settings.estimates !== false ? [spendTool(look), ...estimateTools(look, () => get(look).meta, () => get(look).getEvents())] : []), ...taskTools(look), ...mailTools(look), ...workspaceTools(look)])
     // The web UI asks this first; here it is a machine's own page.
     if (url.pathname === '/_remote/whoami') return send(res, 200, { web: false })
     // A page of another machine's app or artifact shows only at an address of its own (server/apps.ts, doorTo):

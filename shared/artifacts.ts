@@ -44,19 +44,23 @@ export const makerOf = (a: Pick<Artifact, 'created' | 'edits'>): ArtifactTouch |
 // as n of the steps it has. done: what it made; error: why it stopped.
 export type ArtifactPublishing = {
   at: number; step: string; n: number; of: number
-  done?: { version: number; url: string; madePublic: string[] }
+  done?: { version: number; url: string; madePublic: string[]; pictures?: string }   // pictures: the session that takes them
   error?: string
 }
 
 // data: what each data file was when it went up (sha256), its dataset id and path there.
 // local: the artifact's own version that went up; history: every publish, oldest first
 // (version: the page's version on Prolifica; local: the artifact's version it was; data: the dataset ids it shows;
-// note: what its version history says there, '' for nothing; absent when Codinger does not know).
+// note: what its version history says there, '' for nothing; absent when Codinger does not know;
+// parts: the changed parts it names there, absent when Codinger does not know; pictures: the user asked
+// for pictures of them).
 export type ArtifactPublished = {
   id: string; url: string; version: number; at: number; mtime: number
   visibility: Visibility; data: Record<string, { sha: string; id: string; path?: string; source?: true; said?: string; from?: string[] }>
-  local?: number; history?: { version: number; local: number; at: number; data?: string[]; note?: string }[]
+  local?: number; history?: { version: number; local: number; at: number; data?: string[]; note?: string; parts?: PartChange[]; pictures?: true }[]
 }
+// What a version changed in one part of the page. part: its data-pid.
+export type PartChange = { part: string; what: string }
 export type Visibility = 'public' | 'unlisted' | 'private'
 
 // What the preview pane of a session shows: an artifact, or a page a dev server serves.

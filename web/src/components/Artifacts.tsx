@@ -330,6 +330,7 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   // null: you did not edit it, so what the versions changed goes up.
   const [note, setNote] = useState<string | null>(null)
   const [replace, setReplace] = useState(false)
+  const [pictures, setPictures] = useState(true)
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<string[] | null>(null)
   // A question in the menu before it locks (purge: delete it from Prolifica too?), unlocks, or
@@ -372,7 +373,7 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
     setBusy(true)
     try {
       if (onlyVis) setMade((await api<{ madePublic: string[] }>(`/api/artifacts/${encodeURIComponent(a.name)}/visibility`, 'POST', { visibility: vis })).madePublic)
-      else { setMade(null); await api(`/api/artifacts/${encodeURIComponent(a.name)}/publish`, 'POST', { visibility: vis, note: note ?? undefined, v, replace: replace && (!!p || !!a.isle) }) }
+      else { setMade(null); await api(`/api/artifacts/${encodeURIComponent(a.name)}/publish`, 'POST', { visibility: vis, note: note ?? undefined, v, replace: replace && (!!p || !!a.isle), pictures }) }
       setNote(null); setOpen(false)
     } finally { setBusy(false) }
   }
@@ -471,6 +472,8 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
             <textarea rows={3} maxLength={2000} value={note ?? auto.text} placeholder="For the version history" onChange={(e) => setNote(e.target.value)} />
             {auto.onto && <span className="muted small">This goes after the note that the replaced version has on Prolifica.</span>}
           </label>}
+          {!onlyVis && <label className="check"><input type="checkbox" checked={pictures} onChange={(e) => setPictures(e.target.checked)} /> Include screenshots of {p || a.isle || a.remix ? 'the changes' : 'its features'}</label>}
+          {!onlyVis && pictures && <div className="muted small">An agent takes and checks them after the page is up. They show in the family graph.</div>}
           {saidLine}
           <div className="publish-foot">
             <button className="link publish-protect" disabled={busy} onClick={() => p ? setAsk('purge') : void protect(true)} data-tip="Lock it, so that it cannot be published"><ShieldIcon size={12} />Protect</button>
@@ -523,7 +526,8 @@ export function PublishToasts() {
               <div className="publish-toast-foot"><button className="primary" onClick={() => void askAbout(a, p.error!)}>Ask</button></div>
             </>
           : p.done ? <div className="small">It is v{p.done.version} on Prolifica. <a href={p.done.url} target="_blank" rel="noreferrer">Open it <OpenIcon size={10} /></a>
-              {p.done.madePublic.length > 0 && <div className="muted">{p.done.madePublic.length} data {p.done.madePublic.length === 1 ? 'file is' : 'files are'} public now.</div>}</div>
+              {p.done.madePublic.length > 0 && <div className="muted">{p.done.madePublic.length} data {p.done.madePublic.length === 1 ? 'file is' : 'files are'} public now.</div>}
+              {p.done.pictures && <div><button className="link" onClick={() => select(globalId(machineOf(a.name), p.done!.pictures!))}>An agent takes the screenshots</button></div>}</div>
           : <>
               <div className="small muted">{p.step}…</div>
               <div className="publish-bar"><span style={{ width: `${Math.max(4, (p.n / p.of) * 100)}%` }} /></div>

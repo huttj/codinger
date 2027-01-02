@@ -73,7 +73,7 @@ const isNote = (m: Pick<Mail, 'idle' | 'decided' | 'waits'>) => !!(m.idle || m.d
 // In other workspaces, and not parent and child: a message between them needs your OK.
 const apart = (a: SessionMeta, b: SessionMeta) => ctx.workspace(a).id !== ctx.workspace(b).id && !relation(a, b)
 // A message now would write more to the cache again than the size in Settings allows without asking.
-function isCold(m: SessionMeta): boolean {
+export function isCold(m: SessionMeta): boolean {
   const guard = ctx.cacheGuard(), left = cacheLeft(m, Date.now(), knownTtl(workers()))
   return !!guard && m.context.used >= guard && left != null && left <= 0
 }

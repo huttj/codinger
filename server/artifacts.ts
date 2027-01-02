@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto'
 import { stripTypeScriptTypes } from 'node:module'
 import { DATA } from './store.ts'
 import { ORIGIN, bytes as bytesThere, call, prolificaState } from './prolifica.ts'
-import { makerOf, publishNote, unpublished, type Artifact, type ArtifactPublished, type ArtifactPublishing, type ArtifactTouch, type Visibility } from '../shared/artifacts.ts'
+import { makerOf, publishNote, unpublished, type Artifact, type ArtifactPublished, type ArtifactPublishing, type ArtifactTouch, type PartChange, type Visibility } from '../shared/artifacts.ts'
 import { onCircle } from '../shared/circle.ts'
 import { chatBridge } from '../shared/chat.ts'
 import { runBridge } from '../shared/run.ts'
@@ -41,7 +41,6 @@ fs.mkdirSync(BLOBS, { recursive: true })
 // note: what changed since the version before, in a few words (the agent's show_artifact change).
 // parts: the same for each part of the page (show_artifact parts); part: its data-pid.
 type Version = { n: number; at: number; files: Record<string, string>; turn?: string; note?: string; parts?: PartChange[] }
-export type PartChange = { part: string; what: string }
 // starred: when the user starred it (the star shows on every device that connects here).
 // protected: when the user locked it, so that it cannot go to Prolifica (protectArtifact). It is
 // here and not in artifact.json: agents write artifact.json, and a version of it can go up.
@@ -642,7 +641,8 @@ const AT_ONCE = 6
 const publishing: Record<string, ArtifactPublishing> = {}
 
 // Start a publish and return at once: the page follows it in the artifact's publishing.
-export function startPublish(name: string, opts: Parameters<typeof publish>[1]) {
+// pictures: called after it when the user asked for pictures of the changes; the session that takes them.
+export function startPublish(name: string, opts: Parameters<typeof publish>[1], pictures?: (w: PicturesWanted) => string) {
   if (publishing[name] && !publishing[name].done && !publishing[name].error) throw new Error(`${name} is publishing already.`)
   refuseProtected(name)
   const p: ArtifactPublishing = publishing[name] = { at: Date.now(), step: 'Starting', n: 0, of: 1 }
@@ -650,6 +650,8 @@ export function startPublish(name: string, opts: Parameters<typeof publish>[1]) 
   publish(name, opts, step)
     .then(({ published, madePublic }) => {
       p.done = { version: published.version, url: published.url, madePublic }
+      try { const w = pictures && picturesWanted(name); if (w) p.done.pictures = pictures(w) }
+      catch (e) { console.error(`[artifacts] no session for the pictures of ${name}: ${(e as Error).message}`) }
       step(`Published as v${published.version}`, p.of)
       // A success hides by itself; an error stays until the user closes it.
       setTimeout(() => { if (publishing[name] === p) forgetPublish(name) }, 15_000)
@@ -668,7 +670,7 @@ export function forgetPublish(name: string) {
 // replace: the new version takes the place of the last one there (a squash of the two).
 // note: for the version history there; without one, what the versions here changed (publishNote).
 // step: what it does now, as n of the steps it has.
-export async function publish(name: string, opts: { visibility?: Visibility; note?: string; v?: number; replace?: boolean }, step: (text: string, n?: number, of?: number) => void = () => {}): Promise<{ published: ArtifactPublished; madePublic: string[] }> {
+export async function publish(name: string, opts: { visibility?: Visibility; note?: string; v?: number; replace?: boolean; pictures?: boolean }, step: (text: string, n?: number, of?: number) => void = () => {}): Promise<{ published: ArtifactPublished; madePublic: string[] }> {
   if (checkArtifact(name)) throw new Error(checkArtifact(name)!)
   refuseProtected(name)
   step('Saving a version here')
@@ -840,9 +842,66 @@ export async function publish(name: string, opts: { visibility?: Visibility; not
     }
   }
   if (noted !== undefined) history.at(-1)!.note = noted
+  // The parts that version names there now. A replace keeps those of the replaced version, which
+  // Codinger knows from a record with parts; one with no note is from before it sent any.
+  const prior = before?.history?.at(-1), priorParts = prior?.parts ?? (prior && prior.note === undefined ? [] : undefined)
+  const named = inPlace ? changes.length ? changes : priorParts : opts.replace && before && out.isle.id === before.id ? priorParts && [...priorParts, ...changes] : changes
+  if (named) history.at(-1)!.parts = named
+  // The page did not change there: nothing new to take pictures of.
+  if (opts.pictures && !inPlace) history.at(-1)!.pictures = true
   r.published = { id: out.isle.id, url: `${ORIGIN}/i/${out.isle.id}`, version: out.isle.version, at: Date.now(), mtime: mtimeOf(dirOf(name)), visibility, data, local, history }
   saveRecord()
   return { published: r.published, madePublic: [...new Set([...madePublic, ...(out.madePublic ?? [])].map((d: { path?: string; id: string }) => d.path ?? d.id))] }
+}
+
+// ---- pictures of the changed parts (server/featurepictures.ts) ----
+
+// The name of a part as Prolifica keeps it.
+export const partKey = (s: string) => s.trim().toLowerCase().replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60)
+
+// canName: a part that the version does not name yet can be added to it.
+export type PicturesWanted = { name: string; title: string; url: string; version: number; local: number; note?: string; parts: PartChange[]; canName: boolean }
+export type PictureIn = { part: string; what?: string; light?: Buffer; dark?: Buffer }
+
+// What to take pictures of after the publish that just ended, when the user asked for them.
+function picturesWanted(name: string): PicturesWanted | null {
+  const p = record[name]?.published, h = p?.history?.at(-1)
+  if (!p || !h?.pictures) return null
+  const own = record[name]?.versions?.find((x) => x.n === h.local)?.parts
+  const parts = [...new Map((h.parts ?? own ?? []).map((x) => [partKey(x.part), x])).values()]
+  return { name, title: sourceOf(name, h.local)?.manifest().title ?? name, url: p.url, version: p.version, local: h.local, note: h.note, parts, canName: !!h.parts }
+}
+
+// Send pictures of parts of one version that went up (local: its version here). Only when the user
+// asked for them at its publish. A part it does not name there yet is added to what it changed.
+export async function sendPictures(name: string, local: number, pics: PictureIn[]): Promise<string[]> {
+  refuseProtected(name)
+  const p = record[name]?.published, h = p?.history?.findLast((x) => x.local === local)
+  if (!p || !h?.pictures) throw new Error(`The user did not ask for pictures of version ${local} of ${name}. They choose that in the Publish menu.`)
+  const isle = `/api/isles/${encodeURIComponent(p.id)}`
+  const has = new Set(h.parts?.map((x) => partKey(x.part)))
+  const add = pics.filter((x) => !has.has(partKey(x.part)))
+  if (add.length && h.parts) {
+    const no = add.find((x) => !x.what)
+    if (no) throw new Error(`The published version does not name the part "${no.part}". It names ${[...has].join(', ') || 'none'}. Use one of these, or give what: what changed in it.`)
+    // Only the latest version there can change in place.
+    if (h.version !== p.version) throw new Error(`A newer version went up since, so the part "${add[0].part}" cannot be added to this one.`)
+    const there = await call(isle).then((j) => j?.isle ?? j)
+    if (there?.version !== h.version) throw new Error('The page changed on Prolifica since this publish, so no part can be added.')
+    const parts = [...h.parts, ...add.map((x) => ({ part: x.part, what: x.what! }))]
+    if (parts.length > 40) throw new Error('A version names at most 40 parts.')
+    // With no page and no data, this changes only the list.
+    await call('/api/isles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: p.id, changes: parts }) })
+    h.parts = parts
+    saveRecord()
+  }
+  const sent: string[] = []
+  for (const x of pics) for (const [mode, b] of [['light', x.light], ['dark', x.dark]] as const) {
+    if (!b) continue
+    await call(`${isle}/versions/${h.version}/features/${encodeURIComponent(partKey(x.part))}${mode === 'dark' ? '?dark' : ''}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: new Uint8Array(b) })
+    sent.push(`${partKey(x.part)} (${mode})`)
+  }
+  return sent
 }
 
 // What the version history on Prolifica says for one version of a page.
