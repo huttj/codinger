@@ -63,6 +63,23 @@ function draw(el: HTMLElement, v: string, machine?: string): boolean {
   return redrawn
 }
 
+// A phone's keyboard puts a space before a swiped word, sometimes also when one is there already: in
+// one insert (" word"), or a space and then at once the word. Take the extra one out. Only the
+// character goes: the text node and the caret stay, so the keyboard keeps its place (mdlive.ts, render).
+// spaceAt: when the last space on its own went in. A space that you type comes well before the word.
+function dropSwipeSpace(el: HTMLElement, e: InputEvent, spaceAt: number) {
+  const word = e.data ?? ''
+  if (e.inputType !== 'insertText' || e.isComposing || !/^ ?[\p{L}\p{N}][^\s]+ ?$/u.test(word) || !matchMedia('(pointer: coarse)').matches) return
+  if (word[0] !== ' ' && e.timeStamp - spaceAt > 50) return
+  const s = getSelection(), n = s?.anchorNode
+  if (!s?.isCollapsed || !(n instanceof Text) || !el.contains(n)) return
+  const before = n.data.slice(0, s.anchorOffset)
+  if (!before.endsWith(word)) return
+  // The space that the keyboard added, and the one before it.
+  const at = before.length - word.length - (word[0] === ' ' ? 0 : 1)
+  if (at > 0 && before[at] === ' ' && /[ \u00a0]/.test(before[at - 1])) n.deleteData(at, 1)
+}
+
 // Cmd+Left and Cmd+Right go to the start and the end of the line as drawn. With a pill in the
 // field, Chrome goes to the start or the end of the whole field. Returns true when it moved.
 function lineKey(el: HTMLElement, e: React.KeyboardEvent): boolean {
@@ -220,6 +237,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
   const last = useRef<string | null>(null)        // what this field last reported
   const caret = useRef<[number, number] | null>(null) // where the caret last was, as text offsets
   const composing = useRef(false)                  // an IME is mid-word: leave the DOM alone
+  const spaceAt = useRef(-Infinity)                // when a space on its own last went in (dropSwipeSpace)
   const past = useRef<Snap[]>([])                  // undo history, latest last
   const future = useRef<Snap[]>([])
   const change = useRef(onChange)
@@ -554,7 +572,12 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
           aria-multiline
           data-placeholder={placeholder}
           style={{ minHeight: `${minRows * 20 + 12}px` }}
-          onInput={sync}
+          onInput={(e) => {
+            const n = e.nativeEvent as InputEvent
+            dropSwipeSpace(ed.current!, n, spaceAt.current)
+            if (n.data === ' ') spaceAt.current = n.timeStamp
+            sync()
+          }}
           onCompositionStart={() => { composing.current = true }}
           onCompositionEnd={() => { composing.current = false; sync() }}
           onBeforeInput={(e) => {
