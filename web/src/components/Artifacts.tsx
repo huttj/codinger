@@ -19,7 +19,7 @@ import { usePageRun } from './PageRun.ts'
 import { useEscape } from '../escape.ts'
 import { critterUrl } from '../critterIcon.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
-import { cacheOf, money, moneyLong, usd } from '../cache.ts'
+import { cacheOf, money, moneyLong, pct, shareOf, usd } from '../cache.ts'
 import { Select } from './Select.tsx'
 import { FarMark } from './FarMark.tsx'
 import { Loading, PageFrame } from './PageFrame.tsx'
@@ -363,6 +363,7 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   // question when you publish: a new session needs only the page.
   const taker = picturesBy(a, (sid) => st.sessions.find((s) => s.id === sid))
   const cache = taker && cacheOf(taker, Date.now())
+  const weekly = cache ? shareOf(cache.dollars.cold, 'week') : null
   const askWho = !!taker && (taker.archived || (taker.status !== 'working' && cache!.blocked))
   const shots = pictures ?? !!taker
   const auto = publishNote(a, local, replace)
@@ -453,7 +454,7 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
       {open && !locked && ask === 'taker' && taker && cache && (
         <div className="publish-pop">
           <div>Take the screenshots in a new session?</div>
-          <div className="muted small">“{taker.title}” made this artifact, but {taker.archived ? 'it is archived' : 'its cache expired'}.{cache.cold && taker.context.used > 0 && ` To reopen it costs about ${moneyLong(cache.dollars.cold)}.`}</div>
+          <div className="muted small">“{taker.title}” made this artifact, but {taker.archived ? 'it is archived' : 'its cache expired'}.{cache.cold && taker.context.used > 0 && ` To reopen it costs ${[state.money !== 'week' || weekly == null ? moneyLong(cache.dollars.cold) : '', weekly == null ? '' : `${weekly < 0.1 ? 'less than 0.1%' : pct(weekly)} of your weekly limit`].filter(Boolean).join(', or ')}.`}</div>
           <div className="publish-foot">
             <button className="link" disabled={busy} onClick={() => setAsk(null)}>Back</button>
             <button disabled={busy} onClick={() => void go('old')}>Reopen it</button>
