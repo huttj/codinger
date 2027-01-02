@@ -410,8 +410,9 @@ web app there.
 
 **Sounds** are off until you turn them on in Settings → General, for each browser. A session
 then plays a sound when it finishes, asks something, needs a permission or stops with an error.
-You can pick one of four sets of sounds and a volume, and add a quiet sound for buttons and
-switches. [ruido](https://github.com/AnaArsonist/ruido) makes the sounds in the browser.
+You can pick one of four sets of sounds and a volume, and add quiet sounds for what you do: a
+dialog that opens sounds like moving air, a button like a small knock, each a little different
+every time. [ruido](https://github.com/AnaArsonist/ruido) makes the sounds in the browser.
 
 ## Cost, limits and estimates
 

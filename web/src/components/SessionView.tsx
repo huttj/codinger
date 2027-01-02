@@ -1,4 +1,5 @@
 import { LockedNote, OnlyMark } from './Encryption.tsx'
+import { playGesture } from '../sounds.ts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AgentLogo } from './AgentLogos.tsx'
 import { chromeName, effortLabel, effortsFor, LIVE_EFFORT, PROVIDER_NAMES, providerOf } from '../../../shared/providers.ts'
@@ -637,6 +638,7 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
         await api(`/api/sessions/${m.id}/send`, 'POST', { parts: [{ kind: 'text', text: c.text.trim() }] })
         setComposer(m.id, { text: '' })
       } else await sendQueued(m.id, n ? open.map((i) => ({ key: i.key, label: i.label })) : [], mail > 0)
+      playGesture('send')
     } finally { setSending(false) }
   }
   // Cmd+Enter or a click on Send: the third press within 2.5 seconds is "Send anyway".

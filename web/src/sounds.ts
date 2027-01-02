@@ -1,16 +1,19 @@
 // Sounds in this browser (Settings → General): when a session finishes, asks something, needs a
-// permission or stops with an error, and, if you want, when you press a button or a switch.
-// ruido makes each sound with Web Audio, so there are no audio files. It loads only when sounds are on.
+// permission or stops with an error, and, if you want, for what you do on the page: felt.ts decides which
+// sound an action makes, and gestures.ts makes it. ruido plays each sound with Web Audio, so there
+// are no audio files. It loads only when sounds are on.
 
 import { useSyncExternalStore } from 'react'
 import type { Emphasis } from '@anaarsonist/ruido'
 import { onChanged, state } from './store.ts'
+import { look, soundOf } from './felt.ts'
+import type { Gesture } from './gestures.ts'
 import type { SessionMeta, Status } from '../../shared/types.ts'
 
 export const SOUND_SETS = [['glass', 'Glass'], ['wood', 'Wood'], ['synth', 'Synth'], ['plastic', 'Plastic']] as const
 export const VOLUMES = [[0.3, 'Low'], [0.6, 'Medium'], [1, 'High']] as const
 export type Sounds = { on: boolean; set: typeof SOUND_SETS[number][0]; volume: number; buttons: boolean }
-type Cue = 'success' | 'notify' | 'error' | 'tap' | 'toggle'
+type Cue = 'success' | 'notify' | 'error'
 
 // Each change is written at once, and the other tabs of this browser take it over: with sounds
 // turned off in one tab, no other tab plays them.
@@ -33,11 +36,11 @@ export function setSounds(p: Partial<Sounds>) {
   use(s)
 }
 
-type Lib = typeof import('@anaarsonist/ruido') & { themes: typeof import('@anaarsonist/ruido/themes') }
+type Lib = typeof import('@anaarsonist/ruido') & { themes: typeof import('@anaarsonist/ruido/themes'); gestureCue: typeof import('./gestures.ts').gestureCue }
 let lib: Lib | undefined
 let loading: Promise<Lib> | undefined
-export const loadSounds = () => loading ??= Promise.all([import('@anaarsonist/ruido'), import('@anaarsonist/ruido/themes')])
-  .then(([core, themes]) => lib = { ...core, themes })
+export const loadSounds = () => loading ??= Promise.all([import('@anaarsonist/ruido'), import('@anaarsonist/ruido/themes'), import('./gestures.ts')])
+  .then(([core, themes, { gestureCue }]) => lib = { ...core, themes, gestureCue })
   .catch((e) => { loading = undefined; throw e })
 
 async function apply() {
@@ -51,7 +54,47 @@ async function apply() {
 export async function playSound(cue: Cue, emphasis: Emphasis = 'normal') {
   if (!sounds.on) return
   if (!lib) await apply()
-  lib?.play(cue, { emphasis })
+  // A little higher or lower, faster or slower each time.
+  lib?.play(cue, { emphasis, pitch: Math.random() * 0.8 - 0.4, stretch: 0.95 + Math.random() * 0.1 })
+}
+
+// The sound of something you did. It comes from the side of the page where you did it.
+let lastAt = 0
+export function playGesture(g: Gesture, o: { size?: number; x?: number } = {}) {
+  if (!sounds.on || !sounds.buttons || !lib) return
+  lastAt = performance.now()
+  lib.play(lib.gestureCue(g, sounds.set, o.size), { pan: o.x ? (o.x / innerWidth - 0.5) * 0.5 : 0 })
+}
+
+function watchActions() {
+  let later = 0         // the second look at the last action
+  let handled = false   // this press made its sound when the pointer went down (a menu that opens then)
+  const act = (e: Event) => {
+    if (!sounds.on || !sounds.buttons || !lib) return
+    const type = e.type, t = e.target as Element, x = (e as MouseEvent).clientX
+    if (type === 'pointerdown') handled = false
+    // Plain keys are typing: a list that opens while you type is silent.
+    if (e instanceof KeyboardEvent && !(e.metaKey || e.ctrlKey || e.altKey || e.key === 'Escape' || e.key === 'Enter')) return
+    // A checkbox has a sound of its own, below.
+    const box = t.closest?.('label')?.querySelector('input[type=checkbox], input[type=radio]') || t.matches?.('input[type=checkbox], input[type=radio]')
+    clearTimeout(later)
+    const before = look(t)
+    const judge = (press: boolean) => {
+      const s = soundOf(before, press)
+      // One action can send several events (Enter on a button: a key, then a click).
+      if (!s || performance.now() - lastAt < 50) return !!s
+      if (type !== 'click') handled = true
+      playGesture(s.g, { size: s.size, x })
+      return true
+    }
+    // What opens a moment later (its data had to come first) still gets its sound.
+    setTimeout(() => { if (!judge(type === 'click' && !handled && !box)) later = window.setTimeout(() => judge(false), 60) })
+  }
+  for (const t of ['pointerdown', 'pointerup', 'click', 'keydown', 'contextmenu']) addEventListener(t, act, { capture: true, passive: true })
+  document.addEventListener('change', (e) => {
+    const t = e.target as HTMLInputElement
+    if (t.matches?.('input[type=checkbox], input[type=radio]')) playGesture(t.checked ? 'switchOn' : 'switchOff', { x: t.getBoundingClientRect().x })
+  })
 }
 
 // The status a turn ended with, as a sound.
@@ -105,10 +148,5 @@ export function startSounds() {
   for (const t of ['pointerdown', 'touchend', 'keydown']) addEventListener(t, ready, { capture: true, passive: true })
   onChanged(watch)
   watch()
-  document.addEventListener('change', (e) => {
-    if (sounds.buttons && (e.target as Element).matches?.('input[type=checkbox], input[type=radio]')) void playSound('toggle', 'subtle')
-  })
-  document.addEventListener('click', (e) => {
-    if (sounds.buttons && (e.target as Element).closest?.('button, [role=button], [role=option], [role=menuitem]')) void playSound('tap', 'subtle')
-  }, true)
+  watchActions()
 }

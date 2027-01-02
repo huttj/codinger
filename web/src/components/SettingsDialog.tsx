@@ -302,7 +302,7 @@ function SoundSetting() {
       </div>
       <label className="settings-check">
         <input type="checkbox" checked={s.buttons} onChange={(e) => setSounds({ buttons: e.target.checked })} />
-        Also play a quiet sound when I press a button or a switch
+        Also play quiet sounds for what I press, open and close
       </label>
     </div>}
   </>
