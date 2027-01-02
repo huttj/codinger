@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { AgentActivity, Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
-import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here, idFrom, machineOf } from '../store.ts'
+import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here, idFrom, machineOf, phone, loadingEarlier, transcripts } from '../store.ts'
 import { HoldCard, HoldDone, ReadDone, RemoteHold, StartCard, AppAsk, ChromeCard, EncryptionAsk, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, keepPicked, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
@@ -98,6 +98,12 @@ function topOf(el: HTMLElement, mark: HTMLElement): number {
   return el.scrollTop + first - el.getBoundingClientRect().top - 12
 }
 
+// How many groups a phone renders at first, and adds at a time.
+const PAGE = 20
+const itemsIn = (g: Group) => g.kind === 'one' ? [g.item] : g.items
+const seqOf = (g?: Group) => g ? itemsIn(g)[0].e.seq : 0
+const lastSeqOf = (g: Group) => itemsIn(g).at(-1)!.e.seq
+
 // Room for a column of text plus the comment gutter beside it.
 const GUTTER_MIN = 560 + GUTTER_GAP + CARD_W + 60
 
@@ -130,7 +136,7 @@ export function Transcript({ sid }: { sid: string }) {
   // Follow new output while you're at the end of the messages; stay put if you scrolled away,
   // up or into the empty space after them, and while you write a comment.
   // Only a scroll by hand decides it: the page's own scrolls and a change of height are not you.
-  const hand = useRef(0)
+  const hand = useRef(-Infinity)
   const byHand = () => { hand.current = performance.now() }
   // A response that ended while you were not engaged in the chat shows from its top, not its end.
   // seq: the result of the first such response (none: the last result, once the events are here).
@@ -144,6 +150,20 @@ export function Transcript({ sid }: { sid: string }) {
   const from = useMemo(() => fresh.on && events ? startOf(events, fresh.seq) : null, [fresh, events])
   const mark = from === null ? -1 : groups.findIndex((g) => (g.kind === 'one' ? [g.item] : g.items).some(({ e }) => e.seq > from && e.t !== 'user'))
   const markEl = useRef<HTMLDivElement>(null)
+  // On a phone only the newest groups render, and more of them as you scroll up: all the messages of a
+  // long session take a phone seconds. seq: the first event that renders. It starts with PAGE groups,
+  // and more when your last message or a new response is before them.
+  const [backOf, setBack] = useState({ sid: '', seq: 0 })
+  let back = backOf
+  const paged = phone && !state.share
+  if (paged && events && back.sid !== sid) {
+    const own = groups.findLastIndex((g) => g.kind === 'one' && isOwn(g.item.e))
+    setBack(back = { sid, seq: seqOf(groups[Math.max(0, Math.min(groups.length - PAGE, own < 0 ? Infinity : own, mark < 0 ? Infinity : mark - 1))]) })
+  }
+  // After a rewind to before that event: the newest groups again.
+  const at = paged ? groups.findIndex((g) => lastSeqOf(g) >= back.seq) : 0
+  const start = at < 0 ? Math.max(0, groups.length - PAGE) : at
+  const earlier = loadingEarlier(sid)
   // While pinned, the top of the new response stays in place as images load. Any input, or a
   // scroll that is not from here, ends it. at: the last scroll position set here.
   const pin = useRef<{ at: number } | null>(null)
@@ -160,6 +180,66 @@ export function Transcript({ sid }: { sid: string }) {
       letGo.current = !stick.current
     } else if (stick.current) el.scrollTop = end(el)
   }
+  // Messages that come in above keep the ones on view where they are (Safari does not do it on its
+  // own). The places are read in the render, before the page changes.
+  const first = groups[start] && itemsIn(groups[start])[0].key
+  const held = useRef<{ first?: string; sid: string; at: [Element, number][] }>({ sid: '', at: [] })
+  if (held.current.first !== first || held.current.sid !== sid) {
+    const top = scroller.current?.getBoundingClientRect().top ?? 0
+    const at: [Element, number][] = []
+    if (held.current.sid === sid && !stick.current && !pin.current) for (const c of column.current?.children ?? []) {
+      const b = c.getBoundingClientRect()
+      if (b.bottom > top && !c.matches('.earlier')) at.push([c, b.top])
+      if (at.length === 8) break
+    }
+    held.current = { first, sid, at }
+  }
+  useLayoutEffect(() => {
+    const el = scroller.current, was = held.current.at.find(([c]) => c.isConnected)
+    held.current.at = []
+    if (!el || !was || !inner.current) return
+    // For a moment more, images and the like that load in the messages above do not move it either.
+    // Meanwhile the browser's own scroll anchoring is off: both together would move it twice.
+    el.style.setProperty('overflow-anchor', 'none')
+    el.scrollTop += was[0].getBoundingClientRect().top - was[1]
+    const offset = () => was[0].getBoundingClientRect().top - inner.current!.getBoundingClientRect().top
+    let at = offset()
+    const ro = new ResizeObserver(() => {
+      if (!inner.current || !was[0].isConnected) return
+      const now = offset()
+      // Only for a real move: any set of scrollTop ends a smooth scroll that goes on.
+      if (!stick.current && !pin.current && Math.abs(now - at) >= 1) el.scrollTop += now - at
+      at = now
+    })
+    ro.observe(inner.current)
+    const stop = () => { ro.disconnect(); el.style.removeProperty('overflow-anchor') }
+    const t = setTimeout(stop, 3000)
+    return () => { clearTimeout(t); stop() }
+  }, [first])
+  // Near the top of what renders: another page of groups. It looks again after each one.
+  const topEl = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!start || !topEl.current) return
+    const io = new IntersectionObserver((es) => {
+      if (es.some((x) => x.isIntersecting)) setBack({ sid, seq: seqOf(groups[Math.max(0, start - PAGE)]) })
+    }, { root: scroller.current, rootMargin: '1200px 0px 0px 0px' })
+    io.observe(topEl.current)
+    return () => io.disconnect()
+  }, [sid, start, groups])
+  // Something goes to an earlier message (store.ts showFrom): it renders now, and the end is not followed.
+  useEffect(() => {
+    if (!paged || !events) return
+    const show = (seq: number) => {
+      // With groups to spare above it: a page that comes in during the scroll to it would end that scroll.
+      const i = groups.findIndex((g) => lastSeqOf(g) >= seq)
+      if (!start || i < 0 || i - start >= PAGE / 2) return
+      stick.current = false
+      pin.current = null
+      flushSync(() => setBack({ sid, seq: seqOf(groups[Math.max(0, i - 2 * PAGE)]) }))
+    }
+    transcripts.add(show)
+    return () => { transcripts.delete(show) }
+  }, [sid, start, groups])
   useLayoutEffect(() => { stick.current = !state.share; letGo.current = false; pin.current = null }, [sid])
   const last = useRef<{ sid: string; seq: number } | null>(null)
   useLayoutEffect(() => {
@@ -430,7 +510,8 @@ export function Transcript({ sid }: { sid: string }) {
     >
       <div className={`transcript-inner${gutter ? ' gutter' : ''}`} ref={inner}>
         <div className="column" ref={column}>
-          {groups.flatMap((g, i) => [
+          {(start > 0 || earlier) && <div key="earlier" className="earlier" ref={topEl}>Loading earlier messages…</div>}
+          {groups.flatMap((g, i) => i < start ? [] : [
             ...(i === mark ? [<div key="fresh" className="fresh-mark" role="separator" ref={markEl}><span>New</span></div>] : []),
             g.kind === 'one'
               ? <ItemView key={g.item.key} sid={sid} item={g.item} f={folded} />

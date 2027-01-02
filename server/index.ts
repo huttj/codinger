@@ -1323,6 +1323,14 @@ function startContext(cwd: string, fresh: boolean): Promise<string> {
   })
 }
 
+// Where the newest n events start: earlier when the user's last message, or the one before the first
+// result they have not seen (unreadAt), is earlier, but at most 4n events from the end.
+function tailStart(ev: Event[], n: number, unreadAt?: number): number {
+  const own = ev.findLastIndex((e) => e.t === 'user' && !e.from && (unreadAt == null || e.seq < unreadAt))
+  const at = Math.min(ev.length - n, own < 0 ? Infinity : own)
+  return Math.max(0, at, ev.length - 4 * n)
+}
+
 // From a query (strings) or a body: messages and one line for each tool call, unless asked for more.
 const shareOpts = (o: Record<string, unknown>): ShareOpts => ({
   tools: o.tools === 'full' ? 'full' : 'line',
@@ -1975,7 +1983,15 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     metaChanged()
     return send(res, 200, { ok: true })
   }
-  if (b === 'events' && method === 'GET') return send(res, 200, s.getEvents())
+  // tail=n: the newest events, at least n when there are more, and whether earlier ones exist. before=seq: those
+  // earlier ones. The page shows the tail first, as a long session takes long to load on a phone.
+  if (b === 'events' && method === 'GET') {
+    const ev = s.getEvents(), tail = Number(url.searchParams.get('tail')), before = url.searchParams.get('before')
+    if (before != null) return send(res, 200, ev.filter((e) => e.seq < Number(before)))
+    if (!(tail > 0)) return send(res, 200, ev)
+    const at = tailStart(ev, tail, s.meta.unread ? s.meta.unreadAt : undefined)
+    return send(res, 200, { events: ev.slice(at), more: at > 0 })
+  }
   // Some of its messages, for the preview in the palette (server/search.ts).
   if (b === 'preview' && method === 'GET') {
     const seq = url.searchParams.get('seq')

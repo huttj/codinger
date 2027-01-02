@@ -616,7 +616,8 @@ const COPY = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke
 const COPIED = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7"/></svg>'
 
 function useBlockCopy(root: React.RefObject<HTMLDivElement | null>, pieces: Piece[], live: boolean) {
-  useEffect(() => {
+  // Before the transcript places its scroll: the wrap changes the height of the message.
+  useLayoutEffect(() => {
     const el = root.current
     if (!el || live) return
     // Not the command of a <run> card: it has its own Copy button.

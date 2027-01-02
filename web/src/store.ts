@@ -175,7 +175,7 @@ export function savedRun(sid: string, key: string, command: string): { code: num
 const neverSelected = localStorage.getItem('codinger.selected') == null
 
 // On a phone the panel covers the conversation, so they all start closed there.
-const phone = matchMedia('(max-width: 720px)').matches
+export const phone = matchMedia('(max-width: 720px)').matches
 // The panel of a session you have not changed it in.
 const panelNew: Panel = { tab: phone ? null : 'items', wide: false }
 let panels: Record<string, Panel> = saved('codinger.panels', {})
@@ -968,19 +968,51 @@ async function fullMeta(id: string) {
   changed()
 }
 
+// A session opens with its newest events (TAIL), so that it shows at once; the earlier ones follow in
+// the background, as the open items, the files and the reviews need all of them.
+// early: by session, the first event of the tail, while the earlier events are not here.
+const TAIL = 80
+const early = new Map<string, Event>()
+export const loadingEarlier = (id: string) => early.has(id)
+
 export async function loadEvents(id: string, force = false) {
   void fullMeta(id)
   if ((!force && state.events[id]) || loading.has(id)) return
   loading.add(id)
   try {
-    const ev = await api<Event[]>(`/api/sessions/${id}/events`, 'GET', undefined, undefined,
+    // A reload of an open session gets all of it. A server from before the tail sends the whole list.
+    const r = await api<Event[] | { events: Event[]; more: boolean }>(`/api/sessions/${id}/events${state.events[id] ? '' : `?tail=${TAIL}`}`, 'GET', undefined, undefined,
       { what: 'The messages of this session', then: 'It shows none until you open it again.' })
+    const ev = Array.isArray(r) ? r : r.events
     // Merge with anything the socket delivered while we were fetching.
     const live = (state.events[id] ?? []).filter((e) => e.seq > (ev.at(-1)?.seq ?? 0))
     state.events[id] = [...ev, ...live]
+    early.delete(id)
+    if (!Array.isArray(r) && r.more) { early.set(id, ev[0]); void loadEarlier(id, ev[0]) }
     changed()
   } finally { loading.delete(id) }
 }
+
+// The events before the tail. first: the tail's first event. A full reload meanwhile makes this moot.
+async function loadEarlier(id: string, first: Event) {
+  while (early.get(id) === first) {
+    const ev = await api<Event[]>(`/api/sessions/${id}/events?before=${first.seq}`, 'GET').catch(() => null)
+    if (early.get(id) !== first) return
+    // A rewind took the start of the tail away: the whole list again.
+    if (state.events[id]?.[0] !== first) return void loadEvents(id, true)
+    if (ev) {
+      early.delete(id)
+      state.events[id] = [...ev, ...state.events[id]]
+      return changed()
+    }
+    await new Promise((r) => setTimeout(r, 3000))
+  }
+}
+
+// On a phone a transcript renders only its newest messages (Transcript.tsx). Each transcript on the
+// page has a function here that renders it from an event on, for what goes to an earlier message.
+export const transcripts = new Set<(seq: number) => void>()
+export const showFrom = (seq: number) => { if (seq >= 0) for (const f of transcripts) f(seq) }
 
 // hideSide: on a phone, a session you pick covers the sidebar; a close or a fallback leaves it as it is.
 export function select(id: string, hideSide = true) {
@@ -1009,6 +1041,7 @@ window.addEventListener('focus', () => {
 export function revealEvent(sid: string, seq: number) {
   select(sid)
   const find = (n: number) => {
+    showFrom(seq)
     const el = document.querySelector<HTMLElement>(`[data-sid="${sid}"][data-msg^="${seq}."]`)
       ?? [...document.querySelectorAll<HTMLElement>('.activity[data-seqs]')].find((a) => a.dataset.seqs!.split(',').includes(String(seq)))
     if (!el) { if (n < 30) setTimeout(() => find(n + 1), 150); return }
@@ -1032,6 +1065,7 @@ export function revealTool(sid: string, tool: string) {
   if (!e) return
   select(sid)
   const find = (n: number) => {
+    showFrom(e.seq)
     const el = document.querySelector<HTMLElement>(`[data-tool="${CSS.escape(tool)}"]`)
     if (!el) {
       const a = [...document.querySelectorAll<HTMLElement>('.activity[data-seqs]')].find((x) => x.dataset.seqs!.split(',').includes(String(e.seq)))

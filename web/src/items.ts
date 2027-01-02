@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import type { Event, Part } from '../../shared/types.ts'
 import { closesOf, itemsOf, type Item } from '../../shared/blocks.ts'
 import { fromUser } from '../../shared/inbox.ts'
-import { draftsOf, hasContent, sentEventsOf, useStore } from './store.ts'
+import { draftsOf, hasContent, sentEventsOf, showFrom, useStore } from './store.ts'
 import { noChangesLeft, replacedBy, reviewDone } from './review.ts'
 
 export type ItemStatus =
@@ -162,6 +162,7 @@ export function useItems(sid: string): TrackedItem[] {
 
 // Bring an item into view in the transcript (opening any section around it).
 export function revealItem(key: string) {
+  showFrom(parseInt(key))
   const el = document.querySelector<HTMLElement>(`[data-item="${CSS.escape(key)}"]`)
   if (!el) return
   for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') ?? null) d.open = true

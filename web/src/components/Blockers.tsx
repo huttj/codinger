@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Mail, OutMail, SessionMeta } from '../../../shared/types.ts'
-import { api, globalId, labelOf, machineOf, select, useStore, workspaces, wsOf } from '../store.ts'
+import { api, globalId, labelOf, machineOf, select, showFrom, useStore, workspaces, wsOf } from '../store.ts'
 import { ToSession } from './ToSession.tsx'
 import { timeAgo } from '../util.ts'
 import { useNow } from '../cache.ts'
@@ -244,6 +244,7 @@ function BlockerCard({ r, open }: { r: Row; open: (id: string, item?: string) =>
 function revealWhenShown(key: string) {
   const until = Date.now() + 5000
   const look = () => {
+    showFrom(parseInt(key))
     if (document.querySelector(`[data-item="${CSS.escape(key)}"]`)) setTimeout(() => revealItem(key), 50)
     else if (Date.now() < until) requestAnimationFrame(look)
   }
