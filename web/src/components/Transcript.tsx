@@ -71,14 +71,18 @@ function fold(events: Event[]): Folded {
 }
 
 type Fresh = { sid: string; on?: boolean; seq?: number }
+// The mark of each session, kept when you go to another session and come back.
+// touched: you clicked, scrolled or typed in the chat since the mark came, so you saw what is there.
+const marks = new Map<string, { seq: number; touched: boolean }>()
 const ENGAGED_MS = 60_000  // no input in the chat for this long: you are not engaged in it
 const isOwn = (e: Event) => e.t === 'user' && !e.from
 
 // Where the response that ended with result seq (none: the last result) starts: the seq of the
 // event before it, which is the end of the turn before or your last message, whichever is later.
+// Null when you sent a message after that response.
 function startOf(events: Event[], seq?: number): number | null {
   const end = events.findLastIndex((e) => e.t === 'result' && (seq === undefined || e.seq === seq))
-  if (end < 0) return null
+  if (end < 0 || events.slice(end).some(isOwn)) return null
   return events.slice(0, end).findLast((e) => e.t === 'result' || isOwn(e))?.seq ?? 0
 }
 
@@ -132,7 +136,10 @@ export function Transcript({ sid }: { sid: string }) {
   // It starts again with each session, before the page tells the server that the session is seen.
   const [freshOf, setFresh] = useState<Fresh>({ sid: '' })
   let fresh = freshOf
-  if (freshOf.sid !== sid) setFresh(fresh = { sid, on: !state.share && !!meta?.unread, seq: meta?.unreadAt })
+  if (freshOf.sid !== sid) {
+    const kept = marks.get(sid)
+    setFresh(fresh = kept && !kept.touched ? { sid, on: !state.share, seq: kept.seq } : { sid, on: !state.share && !!meta?.unread, seq: meta?.unreadAt })
+  }
   const from = useMemo(() => fresh.on && events ? startOf(events, fresh.seq) : null, [fresh, events])
   const mark = from === null ? -1 : groups.findIndex((g) => (g.kind === 'one' ? [g.item] : g.items).some(({ e }) => e.seq > from && e.t !== 'user'))
   const markEl = useRef<HTMLDivElement>(null)
@@ -159,18 +166,32 @@ export function Transcript({ sid }: { sid: string }) {
     const was = last.current?.sid === sid ? last.current.seq : null
     last.current = { sid, seq: events.at(-1)?.seq ?? 0 }
     // The session opened now.
-    if (was === null) { acted.current = performance.now(); if (fresh.on) pin.current = { at: -1 }; return }
+    if (was === null) {
+      acted.current = performance.now()
+      if (!fresh.on) return
+      pin.current = { at: -1 }
+      // With no seq, hold on to the result that is the last one now: later ones do not move the mark.
+      const seq = fresh.seq ?? events.findLast((e) => e.t === 'result')?.seq
+      if (seq === undefined) return
+      if (marks.get(sid)?.seq !== seq) marks.set(sid, { seq, touched: false })
+      if (fresh.seq === undefined) setFresh({ sid, on: true, seq })
+      return
+    }
     const news = events.slice(events.findLastIndex((e) => e.seq <= was) + 1)
     // Your own message: the mark goes, and the chat follows its end again if the jump stopped that.
     if (news.some(isOwn)) {
       pin.current = null
       if (letGo.current) { stick.current = true; letGo.current = false }
+      marks.delete(sid)
       if (fresh.on) setFresh({ sid })
     }
     const ended = news.find((e) => e.t === 'result')
-    // Scrolled away by hand, or an earlier new response still waits for you: stay there.
-    if (!ended || !stick.current || (pin.current && fresh.on) || engaged()) return
-    pin.current = { at: -1 }
+    // The mark stays at the first response you did not see, also when more turns end after it
+    // (a message from Codinger or another session starts them).
+    if (!ended || (mark >= 0 && !marks.get(sid)?.touched) || engaged()) return
+    // Scrolled away by hand: the mark comes, but the chat stays where it is.
+    if (stick.current) pin.current = { at: -1 }
+    marks.set(sid, { seq: ended.seq, touched: false })
     setFresh({ sid, on: true, seq: ended.seq })
   }, [events, sid])
   useLayoutEffect(follow, [events?.length, sid, mark])
@@ -187,6 +208,10 @@ export function Transcript({ sid }: { sid: string }) {
         x = p.screenX; y = p.screenY
       }
       acted.current = performance.now()
+      // A pointer move, or a modifier key alone (Cmd+Tab to another app), does not show that you saw it.
+      if (e.type === 'pointermove' || (e instanceof KeyboardEvent && ['Meta', 'Control', 'Alt', 'Shift'].includes(e.key))) return
+      const m = marks.get(sid)
+      if (m) m.touched = true
     }
     const unpin = () => { pin.current = null }
     const ends = ['pointerdown', 'wheel', 'touchmove', 'keydown'], acts = ['pointermove', ...ends]
@@ -394,7 +419,7 @@ export function Transcript({ sid }: { sid: string }) {
       <div className={`transcript-inner${gutter ? ' gutter' : ''}`} ref={inner}>
         <div className="column" ref={column}>
           {groups.flatMap((g, i) => [
-            ...(i === mark ? [<div key="fresh" className="fresh-mark" ref={markEl}><span>New</span></div>] : []),
+            ...(i === mark ? [<div key="fresh" className="fresh-mark" role="separator" ref={markEl}><span>New</span></div>] : []),
             g.kind === 'one'
               ? <ItemView key={g.item.key} sid={sid} item={g.item} f={folded} />
               : <Activity key={g.items[0].key} sid={sid} items={g.items} f={folded} live={i === groups.length - 1 && meta?.status === 'working'} />,
