@@ -67,9 +67,10 @@ function draw(el: HTMLElement, v: string, machine?: string): boolean {
 // one insert (" word"), or a space and then at once the word. Take the extra one out. Only the
 // character goes: the text node and the caret stay, so the keyboard keeps its place (mdlive.ts, render).
 // spaceAt: when the last space on its own went in. A space that you type comes well before the word.
-function dropSwipeSpace(el: HTMLElement, e: InputEvent, spaceAt: number) {
+// deleted: the change before this one (and before that space) took text out.
+function dropSwipeSpace(el: HTMLElement, e: InputEvent, spaceAt: number, deleted: boolean) {
   const word = e.data ?? ''
-  if (e.inputType !== 'insertText' || e.isComposing || !/^ ?[\p{L}\p{N}][^\s]+ ?$/u.test(word) || !matchMedia('(pointer: coarse)').matches) return
+  if (e.inputType !== 'insertText' || e.isComposing || !/^ ?[\p{L}\p{N}][^\s]* ?$/u.test(word) || !matchMedia('(pointer: coarse)').matches) return
   if (word[0] !== ' ' && e.timeStamp - spaceAt > 50) return
   const s = getSelection(), n = s?.anchorNode
   if (!s?.isCollapsed || !(n instanceof Text) || !el.contains(n)) return
@@ -77,7 +78,10 @@ function dropSwipeSpace(el: HTMLElement, e: InputEvent, spaceAt: number) {
   if (!before.endsWith(word)) return
   // The space that the keyboard added, and the one before it.
   const at = before.length - word.length - (word[0] === ' ' ? 0 : 1)
-  if (at > 0 && before[at] === ' ' && /[ \u00a0]/.test(before[at - 1])) n.deleteData(at, 1)
+  if (at < 1 || before[at] !== ' ') return
+  // One letter just after a delete goes on with the word there: the keyboard still adds the space that
+  // comes after a swiped word.
+  if (word.trim().length === 1 ? deleted && !/\s/.test(before[at - 1]) : /[ \u00a0]/.test(before[at - 1])) n.deleteData(at, 1)
 }
 
 // Cmd+Left and Cmd+Right go to the start and the end of the line as drawn. With a pill in the
@@ -238,6 +242,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
   const caret = useRef<[number, number] | null>(null) // where the caret last was, as text offsets
   const composing = useRef(false)                  // an IME is mid-word: leave the DOM alone
   const spaceAt = useRef(-Infinity)                // when a space on its own last went in (dropSwipeSpace)
+  const deleted = useRef(false)                    // the last change took text out (dropSwipeSpace)
   const past = useRef<Snap[]>([])                  // undo history, latest last
   const future = useRef<Snap[]>([])
   const change = useRef(onChange)
@@ -479,6 +484,7 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
       if (e.key === 'Backspace' && matchMedia('(pointer: coarse)').matches && plainBackspace(el)) return false
       const d = deleteKey(el, fromDom(el), sel[0], sel[1], e.key === 'Backspace')
       if (!d) return false
+      deleted.current = true
       // Like typing: deletes within a moment of each other are one step to undo.
       draw(el, d.value, machine)
       select(el, d.start)
@@ -574,8 +580,11 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
           style={{ minHeight: `${minRows * 20 + 12}px` }}
           onInput={(e) => {
             const n = e.nativeEvent as InputEvent
-            dropSwipeSpace(ed.current!, n, spaceAt.current)
-            if (n.data === ' ') spaceAt.current = n.timeStamp
+            dropSwipeSpace(ed.current!, n, spaceAt.current, deleted.current)
+            if (n.data === ' ') {
+              // Only a space that comes at once with a letter leaves this set for the letter.
+              spaceAt.current = n.timeStamp
+            } else deleted.current = n.inputType.startsWith('delete')
             sync()
           }}
           onCompositionStart={() => { composing.current = true }}
