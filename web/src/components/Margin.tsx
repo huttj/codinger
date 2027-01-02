@@ -331,6 +331,8 @@ export function Margin({ sid, inner, column, gutter, events }: Props) {
       raf = requestAnimationFrame(() => {
         const t = e.target as Element | null
         const card = t?.closest?.<HTMLElement>('.note-card')
+        // While a button is held (you select text), highlights and cards do not react to the pointer.
+        if (e.buttons) { if (!card) { show(null); set(null) } return }
         if (card) return show(card.dataset.id ?? null) // the card handles its own hover
         const gap = bridge(e.clientX, e.clientY)
         if (gap) { show(gap); return set(gap) }

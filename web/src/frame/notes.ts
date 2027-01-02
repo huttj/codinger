@@ -431,8 +431,9 @@ export function startNotes() {
     cancelAnimationFrame(moveRaf)
     moveRaf = requestAnimationFrame(() => {
       let id: string | null = null
-      // The gap under a highlight, down to its card, counts as on it.
-      for (const f of found) if (rectsOf(f).some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom + 8)) { id = f.m.id; if (f.m.kind === 'draft') break }
+      // The gap under a highlight, down to its card, counts as on it. While a button is held (you
+      // select text), no mark is under the pointer.
+      if (!e.buttons) for (const f of found) if (rectsOf(f).some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom + 8)) { id = f.m.id; if (f.m.kind === 'draft') break }
       if (id !== hovered) { hovered = id; send({ t: 'hover', id }) }
     })
   }, { passive: true })
