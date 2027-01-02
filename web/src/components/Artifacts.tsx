@@ -335,6 +335,17 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   const [ask, setAsk] = useState<'purge' | 'unlock' | 'remove' | null>(null)
   const [said, setSaid] = useState<{ text: string; err?: boolean } | null>(null)
   const locked = !!a.protected
+  // A click outside closes it, but not while it works. What you typed stays for the next time.
+  const box = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open || busy) return
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    // A click in the artifact (a frame) sends no event here: the frame takes the focus. Another window does not close it.
+    const away = () => { if (document.activeElement instanceof HTMLIFrameElement) setOpen(false) }
+    document.addEventListener('mousedown', down)
+    window.addEventListener('blur', away)
+    return () => { document.removeEventListener('mousedown', down); window.removeEventListener('blur', away) }
+  }, [open, busy])
   // Back from approving: go on to publishing.
   useEffect(() => { if (waiting && prolifica) { setWaiting(false); setOpen(true) } }, [waiting, !!prolifica])
   const p = a.published
@@ -381,7 +392,7 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   </div>
   const saidLine = said && <div className={`small${said.err ? ' publish-err' : ''}`}>{said.text}</div>
   return (
-    <span className="publish">
+    <span className="publish" ref={box}>
       {/* Its icon: who can see the copy on Prolifica, a dashed circle when there is none, or a shield when it is protected. The link to it is in the menu. */}
       <button className={`publish-btn${locked ? ' locked' : p ? ` ${p.visibility}` : ' none'}`} aria-disabled={locked || undefined} disabled={running} onClick={press}
         data-tip={locked ? undefined : p ? `On Prolifica as v${p.version} (${p.visibility}). Publish or open it` : 'Not published. Publish to Prolifica'}>
