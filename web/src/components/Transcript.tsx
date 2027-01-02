@@ -195,6 +195,17 @@ export function Transcript({ sid }: { sid: string }) {
     setFresh({ sid, on: true, seq: ended.seq })
   }, [events, sid])
   useLayoutEffect(follow, [events?.length, sid, mark])
+  // A click on the button at the bottom (EndToast): to the mark, or to the end, which the chat then follows.
+  const goDown = (to: 'mark' | 'end') => {
+    const el = scroller.current
+    if (!el) return
+    const top = to === 'mark' && markEl.current ? Math.min(end(el), topOf(el, markEl.current)) : end(el)
+    pin.current = null
+    letGo.current = false
+    hand.current = 0   // a scroll by hand just before does not make this one yours
+    stick.current = top >= end(el)
+    el.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }
   // You are engaged while you move the pointer, scroll or type in the chat.
   useEffect(() => {
     const chat = scroller.current?.closest('.session-main, .artifact-chat-session')
@@ -432,7 +443,10 @@ export function Transcript({ sid }: { sid: string }) {
       </div>
       {!st.share && <div className="transcript-over" ref={over} aria-hidden="true" />}
     </div>
-    {!st.share && <OpenToast scroller={scroller} keys={[...folded.items.values()].filter((t) => t.status === 'open').map((t) => t.key)} />}
+    {!st.share && <div className="chat-toasts">
+      <OpenToast scroller={scroller} keys={[...folded.items.values()].filter((t) => t.status === 'open').map((t) => t.key)} />
+      <EndToast key={sid} scroller={scroller} inner={inner} markEl={markEl} mark={mark} end={end} go={goDown} />
+    </div>}
     </div>
   )
 }
@@ -495,9 +509,39 @@ function OpenToast({ scroller, keys }: { scroller: React.RefObject<HTMLDivElemen
   }, [sig])
   if (!target) return null
   return (
-    <button key={sig} className={`open-toast ${target.dir}`} onClick={() => revealItem(target.key)}>
+    <button key={sig} className={`open-toast items ${target.dir}`} onClick={() => revealItem(target.key)}>
       <ChevronIcon size={12} className="toast-arrow" />
       {keys.length} open
+    </button>
+  )
+}
+
+// Scrolled up, a button at the bottom goes down: "New" to the mark of the first response you did not
+// see, while it is below the view; else "Latest" to the end, when that is more than half a view away.
+function EndToast({ scroller, inner, markEl, mark, end, go }: {
+  scroller: React.RefObject<HTMLDivElement | null>; inner: React.RefObject<HTMLDivElement | null>; markEl: React.RefObject<HTMLDivElement | null>
+  mark: number; end: (el: HTMLElement) => number; go: (to: 'mark' | 'end') => void
+}) {
+  const [to, setTo] = useState<'mark' | 'end' | null>(null)
+  useEffect(() => {
+    const el = scroller.current
+    if (!el || !inner.current) return
+    const check = () => {
+      const at = markEl.current?.getBoundingClientRect().top
+      setTo(at !== undefined && at > el.getBoundingClientRect().bottom - 20 ? 'mark' : end(el) - el.scrollTop > el.clientHeight / 2 ? 'end' : null)
+    }
+    check()
+    el.addEventListener('scroll', check, { passive: true })
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    ro.observe(inner.current)
+    return () => { el.removeEventListener('scroll', check); ro.disconnect() }
+  }, [mark])
+  if (!to) return null
+  return (
+    <button key={to} className={`open-toast down ${to === 'mark' ? 'new' : 'latest'}`} onClick={() => go(to)}>
+      <ChevronIcon size={12} className="toast-arrow" />
+      {to === 'mark' ? 'New' : 'Latest'}
     </button>
   )
 }

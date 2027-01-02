@@ -909,12 +909,18 @@ textarea.agents-md { font-size: calc(12.5px * var(--fs, 1)); line-height: 1.5; r
 
 .transcript-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .transcript { flex: 1; overflow-y: auto; min-height: 0; position: relative; }
-.open-toast { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 6; display: inline-flex; align-items: center; gap: 6px; background: var(--blue); border-color: var(--blue); color: #fff; border-radius: 16px; padding: 5px 14px 5px 11px; font-size: calc(13px * var(--fs, 1)); font-weight: 600; box-shadow: 0 4px 16px rgba(0, 0, 0, .2); animation: toast-in .25s ease-out, toast-nudge 2.4s ease-in-out .6s 3; }
+/* The button over the chat (Transcript.tsx: OpenToast, EndToast), at the bottom; one that points up is at the top.
+   Only one shows at a time: New, else the open items, else Latest. */
+.chat-toasts:has(> .new) > .items, .chat-toasts:has(> .items) > .latest { display: none; }
+.chat-toasts { position: absolute; inset: 0; z-index: 6; display: flex; align-items: flex-end; justify-content: center; padding: 14px 0; pointer-events: none; }
+.open-toast { pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; background: var(--blue); border-color: var(--blue); color: #fff; border-radius: 16px; padding: 5px 14px 5px 11px; font-size: calc(13px * var(--fs, 1)); font-weight: 600; box-shadow: 0 4px 16px rgba(0, 0, 0, .2); animation: toast-in .25s ease-out, toast-nudge 2.4s ease-in-out .6s 3; }
 .open-toast:hover:not(:disabled) { border-color: var(--blue); filter: brightness(1.08); }
-.open-toast.up { top: 14px; bottom: auto; }
+.open-toast.up { position: absolute; top: 14px; }
+.open-toast.new { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.open-toast.latest, .open-toast.latest:hover:not(:disabled) { background: var(--card); border-color: var(--line); color: var(--text); font-weight: 500; animation: toast-in .25s ease-out; }
 .open-toast.up .toast-arrow { transform: rotate(-90deg); } .open-toast.down .toast-arrow { transform: rotate(90deg); }
-@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
-@keyframes toast-nudge { 0%, 70%, 100% { transform: translateX(-50%); } 80% { transform: translate(-50%, 3px); } 90% { transform: translate(-50%, -1px); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes toast-nudge { 0%, 70%, 100% { transform: none; } 80% { transform: translateY(3px); } 90% { transform: translateY(-1px); } }
 /* 44px on the left holds reactions (a row with more emoji piles them up: AssistantMessage.tsx); the text column itself is 752px at most. */
 .transcript-inner { position: relative; max-width: 820px; margin: 0 auto; padding: 20px 24px 96px 44px; }
 /* Empty space after the messages: you can scroll the last lines up by a fifth of the screen, or above a phone's keyboard (--kb, util.ts). */
