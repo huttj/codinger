@@ -79,12 +79,14 @@ function watchActions() {
     if (e instanceof KeyboardEvent && !(e.metaKey || e.ctrlKey || e.altKey || e.key === 'Escape' || e.key === 'Enter')) return
     // A checkbox has a sound of its own, below.
     const box = t.closest?.('label')?.querySelector('input[type=checkbox], input[type=radio]') || t.matches?.('input[type=checkbox], input[type=radio]')
-    const n = ++latest
+    const n = ++latest, at = performance.now()
     const before = look(t)
     const judge = (press: boolean, first = false) => {
       const s = soundOf(before, press, e instanceof KeyboardEvent && e.key === 'Enter')
       // A release over an item of a menu clicks it: that click, which comes next, has the sound.
       if (first && type === 'pointerup' && (s === 'pick' || s === 'none')) return false
+      // The action made its own sound (a message that you send).
+      if (lastAt >= at) return true
       // One action can send several events (Enter on a button: a key, then a click).
       if (!s || performance.now() - lastAt < 50) return !!s
       if (s === 'none') return true

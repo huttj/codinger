@@ -631,6 +631,8 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
     if (!isCommand && n && open.length && !warned && !all) { setWarned(true); revealItem(open[0].key); return }
     presses.current = []
     setSending(true)
+    // At the press, not when the server answers: it takes the place of the button's own sound.
+    if (!isCommand || c.text.trim() !== '/freshen') playGesture('send')
     try {
       if (isCommand && c.text.trim() === '/freshen') { openFresh(m.id); setComposer(m.id, { text: '' }) }
       else if (isCommand) {
@@ -638,7 +640,6 @@ export function Composer({ m, attachRef }: { m: SessionMeta; attachRef?: React.R
         await api(`/api/sessions/${m.id}/send`, 'POST', { parts: [{ kind: 'text', text: c.text.trim() }] })
         setComposer(m.id, { text: '' })
       } else await sendQueued(m.id, n ? open.map((i) => ({ key: i.key, label: i.label })) : [], mail > 0)
-      playGesture('send')
     } finally { setSending(false) }
   }
   // Cmd+Enter or a click on Send: the third press within 2.5 seconds is "Send anyway".
