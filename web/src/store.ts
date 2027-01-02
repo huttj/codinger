@@ -299,6 +299,8 @@ const cur = () => state.machines[currentMachine()] ?? blank(LOCAL)
 
 // Where a machine's server is, from this page.
 export const baseOf = (machine: string) => !machine ? '' : state.web ? `/m/${machine}` : `/api/remote/m/${machine}`
+// A session's directory, where the files attached in its fields go.
+export const cwdOf = (sid: string) => state.sessions.find((x) => x.id === sid)?.cwd
 export const urlOf = (path: string, machine = currentMachine()) => baseOf(machine) + path
 // An image or file the server keeps (/api/images/…), from the current session's machine.
 // A plan with no 5-hour limit: costs show as a share of the weekly limit in place of the 5-hour one
@@ -690,11 +692,28 @@ export function showError(msg: string): never {
 
 // A file you attach to a message goes into dir, the session's directory, under its own
 // name (or "name (2)"); returns the name it got.
-export async function uploadFile(file: File, dir: string, machine?: string): Promise<string> {
-  const r = await mfetch(urlOf(`/api/fs/upload?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}`, machine ?? currentMachine()), { method: 'POST', body: file })
-  const j = await r.json().catch(() => ({}))
-  if (!r.ok) showError(j.error ?? `${file.name} did not upload: ${r.status} ${r.statusText}`)
-  return j.name
+// It goes in parts, read into memory first: with a File as the body, Safari's service worker can send an
+// empty one. progress gets the share that is there, and returns false to stop.
+const UPLOAD_PART = 2 * 1024 * 1024
+export async function uploadFile(file: File, dir: string, machine?: string, progress?: (share: number) => boolean): Promise<string> {
+  const m = machine ?? currentMachine()
+  const fail = (why: string): never => showError(`${file.name} did not upload: ${why}`)
+  if (!file.size) return fail('the file is empty')
+  let id = ''
+  for (let at = 0; ;) {
+    const part = await file.slice(at, at + UPLOAD_PART).arrayBuffer().catch(() => null)
+    if (!part?.byteLength) return fail('the browser could not read it')
+    const q = new URLSearchParams({ dir, name: file.name, size: String(file.size), at: String(at), ...(id ? { id } : {}) })
+    const r = await mfetch(urlOf(`/api/fs/upload?${q}`, m), { method: 'POST', body: part })
+    const j = await r.json().catch(() => ({})) as { error?: string; id?: string; name?: string; got?: number; size?: number }
+    if (!r.ok) return fail(j.error ?? `${r.status} ${r.statusText}`)
+    at += part.byteLength
+    // An older Codinger there takes only the whole file, and says how much came.
+    if ((j.got ?? j.size) !== at || (at < file.size && !j.id)) return fail('not all of it arrived. Is Codinger there up to date?')
+    if (at >= file.size) return j.name ?? ''
+    id = j.id!
+    if (progress?.(at / file.size) === false) return ''
+  }
 }
 
 // The sign-in page on web.codinger.app. On a machine's page (the app on a home screen opens one),

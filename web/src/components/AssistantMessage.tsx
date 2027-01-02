@@ -17,7 +17,7 @@ import { IconText } from './IconText.tsx'
 import { holdKeyboard, linkText, linkedNames, marked, renderInline, renderText, served } from '../util.ts'
 import { anchorFromRange, mediaIn, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
 import { render as renderLive } from '../mdlive.ts'
-import { addDraft, api, changed, LOCAL, localId, machineOf, dismissItem, draftsOf, hasContent, keepRuns, markDone, removeDraft, reviveItem, savedRun, setDoneText, state, uid, undismissItem, updateDraft, draftKey, useKey, useStore, type AnswerDraft, type DoneDraft, type NoteDraft } from '../store.ts'
+import { addDraft, api, changed, LOCAL, localId, cwdOf, machineOf, dismissItem, draftsOf, hasContent, keepRuns, markDone, removeDraft, reviveItem, savedRun, setDoneText, state, uid, undismissItem, updateDraft, draftKey, useKey, useStore, type AnswerDraft, type DoneDraft, type NoteDraft } from '../store.ts'
 import { revealItem, type TrackedItem } from '../items.ts'
 import { focusField, RichInput, sendFromComment, Thumbs } from './Inputs.tsx'
 import { CheckIcon, ChevronIcon, CommentIcon, PlusIcon, TerminalIcon, UndoIcon, XIcon } from './Icons.tsx'
@@ -797,7 +797,7 @@ function DoneProblem({ sid, itemKey }: { sid: string; itemKey: string }) {
   return (
     <div className="done-problem">
       <button className="done-mark pop-in" title="Undo" onClick={() => undismissItem(sid, itemKey)}><CheckIcon size={12} /> Done</button>
-      <RichInput machine={machineOf(sid)} value={d.text} onChange={(t) => setDoneText(sid, itemKey, t)} images={[]} onImages={() => {}} placeholder="Any problem?" minRows={1} onSubmit={sendFromComment(sid)} />
+      <RichInput machine={machineOf(sid)} value={d.text} onChange={(t) => setDoneText(sid, itemKey, t)} images={[]} onImages={() => {}} placeholder="Any problem?" minRows={1} uploadDir={cwdOf(sid)} onSubmit={sendFromComment(sid)} />
     </div>
   )
 }
@@ -1038,6 +1038,7 @@ function QuestionCard({ c, ask, compact, block }: { c: Ctx; ask: Ask; compact?: 
         placeholder="Answer"
         minRows={1}
         machine={machineOf(c.sid)}
+        uploadDir={cwdOf(c.sid)}
         onSubmit={sendFromComment(c.sid)}
       />
     </div>

@@ -178,6 +178,8 @@ AS
 ;;
 esac
 `
+// Files on their way (/api/fs/upload): tmp holds the parts that came.
+const uploads = new Map<string, { dir: string; want: string; tmp: string; size: number; got: number; timer?: NodeJS.Timeout }>()
 // Commands opened in Terminal from a <run> block, by token, until they report back.
 const runs = new Map<string, { sid: string; log: string }>()
 
@@ -1334,6 +1336,12 @@ const localOrigin = (req: http.IncomingMessage) => {
   try { return LOCAL_HOSTS.has(new URL(o).host) } catch { return false }
 }
 
+async function bytes(req: http.IncomingMessage): Promise<Buffer> {
+  const all: Buffer[] = []
+  let n = 0
+  for await (const c of req) { n += c.length; if (n > 200_000_000) throw new HttpError(413, 'Too large'); all.push(c) }
+  return Buffer.concat(all)
+}
 async function json(req: http.IncomingMessage): Promise<any> {
   let s = ''
   for await (const c of req) { s += c; if (s.length > 40_000_000) throw new HttpError(413, 'Too large') }
@@ -1891,29 +1899,46 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     return send(res, 200, out)
   }
   if (a === 'fs' && id === 'upload' && method === 'POST') {
-    // A file you attached to a message, put in the session's directory as it is (the raw
-    // body); a name already there gets " (2)". The message then names the file (shared/files.ts).
-    const dir = path.resolve(expandHome(url.searchParams.get('dir') ?? ''))
-    const want = path.basename(url.searchParams.get('name') ?? '').replace(/[\x00-\x1f/\\:`]/g, '_').trim() || 'file'
-    fs.mkdirSync(dir, { recursive: true })
-    // A folder that Codinger keeps in .codinger (long pastes, web/src/components/Inputs.tsx) stays out of git, as the notes do.
-    const ignore = path.join(dir, '.gitignore')
-    if (path.basename(path.dirname(dir)) === '.codinger' && !fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n')
-    const ext = path.extname(want), stem = want.slice(0, want.length - ext.length) || want
-    let name = want
-    for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `${stem} (${n})${ext}`
-    const file = path.join(dir, name)
-    const out = fs.createWriteStream(file, { flags: 'wx' })
-    let size = 0
-    try {
-      for await (const c of req) {
-        size += c.length
-        if (size > 2_000_000_000) throw new HttpError(413, 'Files over 2 GB do not upload')
-        if (!out.write(c)) await new Promise((r) => out.once('drain', r))
-      }
-      await new Promise<void>((r, j) => out.end((e?: Error | null) => e ? j(e) : r()))
-    } catch (e) { out.destroy(); fs.rmSync(file, { force: true }); throw e }
-    return send(res, 200, { name, size })
+    // A file you attached to a message, put in the session's directory as it is; a name already there
+    // gets " (2)". The message then names the file (shared/files.ts). It comes in parts (size: of the
+    // whole file; id and at: which upload the part goes on, and where), so the page can show how far it
+    // is. It gets its name when all of it is here; until then it is a hidden file. An older page sends
+    // the whole file as one body, with no size.
+    const q = url.searchParams, part = await bytes(req)
+    const size = q.has('size') ? Number(q.get('size')) : part.length, at = Number(q.get('at') ?? 0)
+    if (!size) throw new HttpError(400, 'The file is empty, so it was not saved')
+    if (!(size <= 2_000_000_000)) throw new HttpError(413, 'Files over 2 GB do not upload')
+    const uid = q.get('id') ?? randomUUID()
+    let u = uploads.get(uid)
+    if (!u) {
+      if (at || q.has('id')) throw new HttpError(404, 'The upload stopped. Attach the file again.')
+      const dir = path.resolve(expandHome(q.get('dir') ?? ''))
+      const want = path.basename(q.get('name') ?? '').replace(/[\x00-\x1f/\\:`]/g, '_').trim() || 'file'
+      fs.mkdirSync(dir, { recursive: true })
+      // A folder that Codinger keeps in .codinger (long pastes, web/src/components/Inputs.tsx) stays out of git, as the notes do.
+      const ignore = path.join(dir, '.gitignore')
+      if (path.basename(path.dirname(dir)) === '.codinger' && !fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n')
+      u = { dir, want, tmp: path.join(dir, `.upload-${uid}`), size, got: 0 }
+      fs.writeFileSync(u.tmp, '', { flag: 'wx' })
+      uploads.set(uid, u)
+    }
+    const drop = () => { clearTimeout(u.timer); uploads.delete(uid); fs.rmSync(u.tmp, { force: true }) }
+    if (!part.length || at !== u.got || size !== u.size || at + part.length > size) { drop(); throw new HttpError(400, `${u.want} did not arrive complete. Attach it again.`) }
+    try { fs.appendFileSync(u.tmp, part) } catch (e) { drop(); throw e }
+    u.got += part.length
+    clearTimeout(u.timer)
+    if (u.got < size) {
+      // A page that closed sends no more.
+      u.timer = setTimeout(drop, 10 * 60_000)
+      u.timer.unref()
+      return send(res, 200, { id: uid, got: u.got })
+    }
+    const ext = path.extname(u.want), stem = u.want.slice(0, u.want.length - ext.length) || u.want
+    let name = u.want
+    for (let n = 2; fs.existsSync(path.join(u.dir, name)); n++) name = `${stem} (${n})${ext}`
+    try { fs.renameSync(u.tmp, path.join(u.dir, name)) } catch (e) { drop(); throw e }
+    uploads.delete(uid)
+    return send(res, 200, { name, size, got: size })
   }
   if (a === 'fs' && id === 'reveal' && method === 'POST') {
     // A folder opens in Finder; a file is shown selected in its folder.

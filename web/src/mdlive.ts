@@ -69,6 +69,11 @@ export function uploadNode(name: string): HTMLElement {
   s.classList.add('loading')
   s.dataset.uploading = name
   s.firstElementChild!.outerHTML = '<span class="ri-spin" aria-hidden="true"></span>'
+  // How much of it is there (Inputs.tsx).
+  const pct = document.createElement('span')
+  pct.className = 'ri-file-pct'
+  pct.textContent = '0%'
+  s.querySelector('.ri-file-x')!.before(pct)
   s.querySelector('.ri-file-x')!.setAttribute('aria-label', `Stop the upload of ${name}`)
   return s
 }

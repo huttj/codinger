@@ -429,7 +429,11 @@ export function RichInput({ value, onChange, images, onImages, placeholder, auto
       for (const [i, f] of rest.entries()) {
         const pill = pills[i]
         try {
-          const name = await uploadFile(f, sub ? `${uploadDir.replace(/[\\/]+$/, '')}/${sub}` : uploadDir, machine)
+          const name = await uploadFile(f, sub ? `${uploadDir.replace(/[\\/]+$/, '')}/${sub}` : uploadDir, machine, (share) => {
+            const s = pill.querySelector<HTMLElement>('.ri-file-pct')
+            if (s) s.textContent = `${Math.floor(share * 100)}%`
+            return el.contains(pill)
+          })
           if (!name) throw new Error('no upload')
           // Its × stops it: the file is in the directory, but the text does not name it.
           if (!el.contains(pill)) continue

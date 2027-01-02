@@ -9,7 +9,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, boardDraft, changed, composerKey, composerOf, media, draftsOf, dropBoardDraft, hasContent, isCommand, loadBoard, localId, machineOf, removeDraft, requestSend, sendCount, setBoardDraft, setPanel, tickStep, useKey, useStore, type BoardDraft, type LineDraft } from '../store.ts'
+import { api, boardDraft, changed, composerKey, composerOf, media, draftsOf, dropBoardDraft, hasContent, isCommand, loadBoard, localId, cwdOf, machineOf, removeDraft, requestSend, sendCount, setBoardDraft, setPanel, tickStep, useKey, useStore, type BoardDraft, type LineDraft } from '../store.ts'
 import { answered, BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, sectionOfFiled, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, type BoardColor, type BoardFile, type BoardItem, type BoardSection, type CardLook, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
 import { ICON_CODE, stripIcons } from '../../../shared/lucidetext.ts'
 import { renderInline, renderText, timeAgo } from '../util.ts'
@@ -514,7 +514,7 @@ function ItemCard({ sid, item }: { sid: string; item: BoardItem }) {
       {/* An item that asks for a value has its own box for it, from the start: it does not move the card. */}
       {item.input && (
         <div className="bi-box">
-          <RichInput value={value?.text ?? ''} onChange={(t) => set('reply', { text: t })} images={value?.images ?? []} onImages={(images) => set('reply', { images })} placeholder="Type or paste here" minRows={1} />
+          <RichInput value={value?.text ?? ''} onChange={(t) => set('reply', { text: t })} images={value?.images ?? []} onImages={(images) => set('reply', { images })} placeholder="Type or paste here" minRows={1} machine={machineOf(sid)} uploadDir={cwdOf(sid)} />
         </div>
       )}
       <Foot>

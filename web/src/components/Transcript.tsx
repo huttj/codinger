@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { AgentActivity, Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
-import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here, idFrom, machineOf, phone, loadingEarlier, transcripts } from '../store.ts'
+import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here, idFrom, cwdOf, machineOf, phone, loadingEarlier, transcripts } from '../store.ts'
 import { HoldCard, HoldDone, ReadDone, RemoteHold, StartCard, AppAsk, ChromeCard, EncryptionAsk, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, keepPicked, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
@@ -1231,7 +1231,7 @@ function UserEdit({ sid, e, onDone }: { sid: string; e: Extract<Event, { t: 'use
           {p.kind !== 'dismiss' && p.kind !== 'pending' && p.kind !== 'done' && p.kind !== 'review' && (
             <RichInput value={p.text} onChange={(text) => set(i, { text })} images={p.images ?? []} onImages={(images) => set(i, { images })}
               placeholder={p.kind === 'note' ? 'Comment' : p.kind === 'answer' ? 'Answer' : 'Message Claude'}
-              autoFocus={i === parts.length - 1} minRows={1} machine={machineOf(sid)} onSubmit={submit} onEscape={onDone} />
+              autoFocus={i === parts.length - 1} minRows={1} machine={machineOf(sid)} uploadDir={cwdOf(sid)} onSubmit={submit} onEscape={onDone} />
           )}
         </div>
       ))}
