@@ -5,7 +5,7 @@
 
 import { LockedNote } from './Encryption.tsx'
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifacts.ts'
+import { publishNote, type Artifact, type PreviewTarget, type Visibility } from '../../../shared/artifacts.ts'
 import { canReopen, sameApp, type AppStatus, type LocalApp } from '../../../shared/apps.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { LOCAL, newThingWs, wsShown, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, editedAppsOf, globalId, loadEditedApps, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
@@ -327,7 +327,8 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   const [open, setOpen] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [vis, setVis] = useState<Visibility>(a.published?.visibility ?? 'public')
-  const [note, setNote] = useState('')
+  // null: you did not edit it, so what the versions changed goes up.
+  const [note, setNote] = useState<string | null>(null)
   const [replace, setReplace] = useState(false)
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<string[] | null>(null)
@@ -355,6 +356,7 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   const upAs = p && (v != null ? p.history?.find((h) => h.local === v)?.version : p.mtime >= a.mtime ? p.version : undefined)
   // Only who can see it changes: the version on view is there already.
   const onlyVis = upAs != null
+  const auto = publishNote(a, local, replace)
   const press = () => {
     if (!open) { setVis(p?.visibility ?? 'public'); setAsk(null); setSaid(null) }
     setOpen(!open)
@@ -370,8 +372,8 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
     setBusy(true)
     try {
       if (onlyVis) setMade((await api<{ madePublic: string[] }>(`/api/artifacts/${encodeURIComponent(a.name)}/visibility`, 'POST', { visibility: vis })).madePublic)
-      else { setMade(null); await api(`/api/artifacts/${encodeURIComponent(a.name)}/publish`, 'POST', { visibility: vis, note, v, replace: replace && (!!p || !!a.isle) }) }
-      setNote(''); setOpen(false)
+      else { setMade(null); await api(`/api/artifacts/${encodeURIComponent(a.name)}/publish`, 'POST', { visibility: vis, note: note ?? undefined, v, replace: replace && (!!p || !!a.isle) }) }
+      setNote(null); setOpen(false)
     } finally { setBusy(false) }
   }
   // Lock or unlock it. purge: delete what went up before from Prolifica first.
@@ -465,7 +467,10 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
           </label>
           {vis !== 'private' && <div className="muted small">Its data goes up with it and is {vis === 'public' ? 'public' : 'visible to anyone with the link'} too.</div>}
           {(p || a.isle) && upAs == null && <label className="check"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> {p ? `Replace v${p.version}` : 'Replace its latest version'}</label>}
-          {(p || a.isle) && !onlyVis && <label>What changed<input value={note} placeholder="For the version history" onChange={(e) => setNote(e.target.value)} /></label>}
+          {(p || a.isle || a.remix) && !onlyVis && <label>What changed
+            <textarea rows={3} maxLength={2000} value={note ?? auto.text} placeholder="For the version history" onChange={(e) => setNote(e.target.value)} />
+            {auto.onto && <span className="muted small">This goes after the note that the replaced version has on Prolifica.</span>}
+          </label>}
           {saidLine}
           <div className="publish-foot">
             <button className="link publish-protect" disabled={busy} onClick={() => p ? setAsk('purge') : void protect(true)} data-tip="Lock it, so that it cannot be published"><ShieldIcon size={12} />Protect</button>

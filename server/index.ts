@@ -86,7 +86,7 @@ import { editorsOf } from './editors.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, touchedBy, uncommitted } from './files.ts'
 import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
-import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, isProtected, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, protectArtifact, reportOf, setVisibility, showArtifact, starArtifact, sealArtifact, startPublish, startHost, tooBigForProlifica, typeOf, watchArtifacts, DOOR_HEADER } from './artifacts.ts'
+import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, isProtected, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, needsNote, protectArtifact, reportOf, setVisibility, showArtifact, starArtifact, sealArtifact, startPublish, startHost, tooBigForProlifica, typeOf, watchArtifacts, DOOR_HEADER } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import { linkPreview } from './linkpreview.ts'
@@ -1175,7 +1175,8 @@ function artifactTool(id: string): Tool {
   return {
     name: 'show_artifact',
     description: 'Show an artifact (a page in the artifacts folder) in the preview pane next to this session, and get the script errors of its load. Call it after you make or change one. Or give url to show a page that a dev server on this machine serves.',
-    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'The artifact\'s folder name' }, url: { type: 'string', description: 'Instead: http://localhost:<port>/...' }, change: { type: 'string', description: 'What this version changed since the version before, in 3 to 8 words ("Adds a filter by country"). The version menu shows it.' } } },
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'The artifact\'s folder name' }, url: { type: 'string', description: 'Instead: http://localhost:<port>/...' }, change: { type: 'string', description: 'What this version changed since the version before, in 3 to 8 words ("Adds a filter by country"). Give it each time you changed something. The version menu shows it, and it goes to Prolifica as the note of the published version.' },
+      parts: { type: 'array', description: 'The parts of the page that this version changed, by their data-pid: [{"part": "legend", "what": "Lists the colors by count"}]. They go to Prolifica with a publish.', items: { type: 'object', properties: { part: { type: 'string', description: 'The data-pid of the part' }, what: { type: 'string', description: 'What changed in it, in a few words' } }, required: ['part', 'what'] } } } },
     run: async (args) => {
       const s = get(id)
       if (args?.url) {
@@ -1191,11 +1192,14 @@ function artifactTool(id: string): Tool {
       // This call's place in the conversation, for its line there and the artifact's history.
       const ev = s.getEvents().findLast((e) => e.t === 'assistant' && e.blocks.some((b) => b.type === 'tool_use' && b.name.endsWith('show_artifact')))
       const call = ev?.t === 'assistant' ? ev.blocks.findLast((b) => b.type === 'tool_use' && b.name.endsWith('show_artifact')) : undefined
-      const v = showArtifact(name, { sid: id, seq: ev?.seq ?? 0, ts: Date.now(), show: true, ws: wsOf(sessions.get(id)?.meta), tool: call?.type === 'tool_use' ? call.id : undefined, turn: ev ? turnOf(s.getEvents(), ev.seq) : undefined }, typeof args?.change === 'string' ? args.change : undefined)
+      const clean = (x: unknown, max: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+      const parts = Array.isArray(args?.parts) ? args.parts.map((p: any) => ({ part: clean(p?.part, 60), what: clean(p?.what, 600) })).filter((p: { part: string; what: string }) => p.part && p.what).slice(0, 40) : undefined
+      const turn = ev ? turnOf(s.getEvents(), ev.seq) : undefined
+      const v = showArtifact(name, { sid: id, seq: ev?.seq ?? 0, ts: Date.now(), show: true, ws: wsOf(sessions.get(id)?.meta), tool: call?.type === 'tool_use' ? call.id : undefined, turn }, typeof args?.change === 'string' ? args.change : undefined, parts)
       artifactsChanged()
       broadcast({ type: 'preview', sessionId: id, target: { artifact: name }, at: Date.now() })
       const big = tooBigForProlifica(name)
-      return `Shown in the preview pane (http://127.0.0.1:${artifactsPort}/${name}/), version ${v}. To show this version in a message, write ![caption](artifact:${name}@${v}) on a line of its own. ${await reportOf(name)}${isProtected(name) ? '\n\nIt is protected: the user locked it because it holds private data, and it cannot be published to Prolifica.' : big ? `\n\nIt cannot be published to Prolifica yet: ${big}` : ''}`
+      return `Shown in the preview pane (http://127.0.0.1:${artifactsPort}/${name}/), version ${v}. To show this version in a message, write ![caption](artifact:${name}@${v}) on a line of its own. ${await reportOf(name)}${needsNote(name, v, id, turn) ? `\n\nVersion ${v} does not say what it changed. Call show_artifact again with change (and parts, when the page has data-pid names).` : ''}${isProtected(name) ? '\n\nIt is protected: the user locked it because it holds private data, and it cannot be published to Prolifica.' : big ? `\n\nIt cannot be published to Prolifica yet: ${big}` : ''}`
     },
   }
 }

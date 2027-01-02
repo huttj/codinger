@@ -31,6 +31,7 @@ export type Artifact = {
   versions?: { n: number; at: number; note?: string }[]   // every version kept, oldest first; note: what it changed
   cost?: ArtifactCost      // what the work on it cost, once Codinger has read its sessions' transcripts
   error?: string          // its artifact.json could not be read
+  remix?: boolean         // it was made from an isle ("parent" in artifact.json), and is not published from here yet
   isle?: string           // the isle it is ("isle" in artifact.json), while it is not published from here yet
   publishing?: ArtifactPublishing
 }
@@ -49,11 +50,12 @@ export type ArtifactPublishing = {
 
 // data: what each data file was when it went up (sha256), its dataset id and path there.
 // local: the artifact's own version that went up; history: every publish, oldest first
-// (version: the page's version on Prolifica; local: the artifact's version it was; data: the dataset ids it shows).
+// (version: the page's version on Prolifica; local: the artifact's version it was; data: the dataset ids it shows;
+// note: what its version history says there, '' for nothing; absent when Codinger does not know).
 export type ArtifactPublished = {
   id: string; url: string; version: number; at: number; mtime: number
   visibility: Visibility; data: Record<string, { sha: string; id: string; path?: string; source?: true; said?: string; from?: string[] }>
-  local?: number; history?: { version: number; local: number; at: number; data?: string[] }[]
+  local?: number; history?: { version: number; local: number; at: number; data?: string[]; note?: string }[]
 }
 export type Visibility = 'public' | 'unlisted' | 'private'
 
@@ -63,3 +65,20 @@ export type PreviewTarget = { artifact: string; v?: number } | { url: string } |
 
 // The Prolifica account Codinger publishes with, once connected.
 export type ProlificaState = { handle: string | null; origin: string } | null
+
+// The artifact's versions after the one that went up last, up to local: what a publish of local adds.
+export function unpublished<V extends { n: number }>(versions: V[] | undefined, p: ArtifactPublished | undefined, local?: number): V[] {
+  const base = p ? p.local ?? p.history?.at(-1)?.local : 0
+  return base == null ? [] : (versions ?? []).filter((x) => x.n > base && x.n <= (local ?? Infinity))
+}
+
+// The note a publish sends when the user gives none: what the versions it adds changed. replace: the
+// note of the version it replaces comes first. onto: Codinger does not know that note, so Prolifica
+// puts this one after it. The first publish of a page made from nothing has no note: it changes nothing.
+export function publishNote(a: Pick<Artifact, 'versions' | 'published' | 'isle' | 'remix'>, local?: number, replace = false): { text: string; onto: boolean } {
+  const p = a.published
+  if (!p && !a.isle && !a.remix) return { text: '', onto: false }
+  const last = replace ? p?.history?.at(-1)?.note : undefined
+  const notes = [last, ...unpublished(a.versions, p, local).map((x) => x.note)].filter((x): x is string => !!x)
+  return { text: [...new Set(notes)].join(' · ').slice(0, 2000), onto: replace && last === undefined }
+}

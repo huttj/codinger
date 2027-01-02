@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto'
 import { stripTypeScriptTypes } from 'node:module'
 import { DATA } from './store.ts'
 import { ORIGIN, bytes as bytesThere, call, prolificaState } from './prolifica.ts'
-import { makerOf, type Artifact, type ArtifactPublished, type ArtifactPublishing, type ArtifactTouch, type Visibility } from '../shared/artifacts.ts'
+import { makerOf, publishNote, unpublished, type Artifact, type ArtifactPublished, type ArtifactPublishing, type ArtifactTouch, type Visibility } from '../shared/artifacts.ts'
 import { onCircle } from '../shared/circle.ts'
 import { chatBridge } from '../shared/chat.ts'
 import { runBridge } from '../shared/run.ts'
@@ -39,7 +39,9 @@ fs.mkdirSync(BLOBS, { recursive: true })
 // versions: what its files were (path -> sha256 of a blob in artifact-versions/) at each change.
 // turn: "<session>:<seq>" of the turn that made it; later changes in that turn update it.
 // note: what changed since the version before, in a few words (the agent's show_artifact change).
-type Version = { n: number; at: number; files: Record<string, string>; turn?: string; note?: string }
+// parts: the same for each part of the page (show_artifact parts); part: its data-pid.
+type Version = { n: number; at: number; files: Record<string, string>; turn?: string; note?: string; parts?: PartChange[] }
+export type PartChange = { part: string; what: string }
 // starred: when the user starred it (the star shows on every device that connects here).
 // protected: when the user locked it, so that it cannot go to Prolifica (protectArtifact). It is
 // here and not in artifact.json: agents write artifact.json, and a version of it can go up.
@@ -128,6 +130,9 @@ function pageFiles(name: string, files: Record<string, string>): string {
   return JSON.stringify(Object.entries(files).filter(([rel]) => !rel.startsWith('data/') && !bound.includes(rel)))
 }
 
+// What a version says it changed when only its data did, until the agent says it better.
+const DATA_NOTE = 'Updates the data'
+
 // Keep what the artifact's files are now as a version, unless the last one is the same. Its number.
 // The files update the last version, not make a new one (unless that version went to Prolifica):
 // - turn: the session's turn that changed them, when the last version is from the same turn
@@ -146,13 +151,15 @@ function snapshot(name: string, turn?: string): number {
   const last = r.versions?.at(-1)
   if (last && JSON.stringify(last.files) === JSON.stringify(files)) return last.n
   const sent = r.published?.local === last?.n || r.published?.history?.some((h) => h.local === last?.n)
-  if (last && !sent && ((turn && last.turn === turn) || pageFiles(name, last.files) === pageFiles(name, files))) {
+  const dataOnly = !!last && pageFiles(name, last.files) === pageFiles(name, files)
+  if (last && !sent && ((turn && last.turn === turn) || dataOnly)) {
+    if (!dataOnly && last.note === DATA_NOTE) delete last.note
     last.files = files
     last.at = Date.now()
     return last.n
   }
   const n = (last?.n ?? 0) + 1
-  r.versions = [...(r.versions ?? []), { n, at: Date.now(), files, ...(turn ? { turn } : {}) }]
+  r.versions = [...(r.versions ?? []), { n, at: Date.now(), files, ...(turn ? { turn } : {}), ...(dataOnly ? { note: DATA_NOTE } : {}) }]
   return n
 }
 
@@ -187,7 +194,7 @@ export function listArtifacts(): Artifact[] {
     if (!e.isDirectory() || !NAME_RE.test(e.name) || !fs.existsSync(path.join(dirOf(e.name), 'index.html'))) continue
     const r = record[e.name] ?? { edits: [] }
     const a: Artifact = { name: e.name, title: e.name, mtime: mtimeOf(dirOf(e.name)), created: r.created, edits: r.edits, published: r.published, starred: r.starred, protected: r.protected, encryptedOnly: r.encryptedOnly, archived: r.archived, latest: r.versions?.at(-1)?.n, versions: r.versions?.map(({ n, at, note }) => ({ n, at, ...(note ? { note } : {}) })), workspaces: workspacesOf(r) }
-    try { const m = manifest(e.name); a.title = m.title || e.name; a.description = m.description; if (!r.published && m.isle) a.isle = m.isle } catch (err) { a.error = `artifact.json: ${(err as Error).message}` }
+    try { const m = manifest(e.name); a.title = m.title || e.name; a.description = m.description; if (!r.published && m.isle) a.isle = m.isle; if (!r.published && m.parent) a.remix = true } catch (err) { a.error = `artifact.json: ${(err as Error).message}` }
     if (publishing[e.name]) a.publishing = publishing[e.name]
     out.push(a)
   }
@@ -308,7 +315,8 @@ The page reads its data by slot name: \`const rows = await prolifica.data('rows'
 - Make the page work at any width and in light and dark (prefers-color-scheme). Size charts from their container, and draw them again on resize.
 - Put \`data-pid="a-stable-name"\` on each chart, card and control.
 - After you make or change an artifact, call show_artifact with its name. It shows the page to the user and returns the script errors of the load. Fix them until it loads clean.
-- Give show_artifact \`change\` too: what this version changed since the version before, in 3 to 8 words, like "Adds a filter by country" or "Fixes the dark-mode colors". The version menu shows it. When you show the same version again in the same turn, give the change for the whole version, not only the last edit. Leave it out when nothing changed.
+- Give show_artifact \`change\` too: what this version changed since the version before, in 3 to 8 words, like "Adds a filter by country" or "Fixes the dark-mode colors". Give it each time you changed something. The version menu shows it, and a publish to Prolifica sends the changes of all versions since the last publish as the note of the new version there. So it can become public: put nothing private in it. When you show the same version again in the same turn, give the change for the whole version, not only the last edit. Leave it out when nothing changed.
+- When the page has \`data-pid\` names, give show_artifact \`parts\` too: each part that this version changed, \`[{"part": "legend", "what": "Lists the colors by count"}]\`, with the part's data-pid. Prolifica uses it to follow one part from page to page, so keep the data-pid of a part the same. The same rules apply: the parts of the whole version, and nothing private.
 - Codinger keeps one version of an artifact for each of your turns: all your changes in one turn update that version. A change to the data alone (the files in \`data/\` and the files artifact.json binds) does not make a new version: it updates the last one. So the versions are the steps of the page. Keep the data in \`data/\`, not in the page, and do not keep a log or a cache that changes at each run elsewhere in the artifact folder.
 - To show an artifact in a message too, write \`![caption](artifact:<name>@<n>)\` on a line of its own, with the version n that show_artifact returned. The message shows a card with the caption: a click opens that version in the preview pane, and a button opens it in a new window. Put the card where the artifact comes up in your message. Do not put its index.html in a message as a markdown image: that copy has no data and no \`prolifica\`.
 - To change an artifact, edit it in place, even one another session made: Codinger records which session changed what.
@@ -348,11 +356,20 @@ export function tooBigForProlifica(name: string, v?: number): string | null {
 
 // The version shown. change: what that version changed, from the agent; a later show in the same
 // turn says it again for the whole version, so it takes the place of the one before.
-export function showArtifact(name: string, t: ArtifactTouch, change?: string): number {
+export function showArtifact(name: string, t: ArtifactTouch, change?: string, parts?: PartChange[]): number {
   reports.delete(name)
   const v = touch(name, t)
+  const ver = record[name]?.versions?.find((x) => x.n === v)
+  if (ver && parts?.length) ver.parts = parts
   if (change) noteVersions(name, { [v]: change })
+  else if (parts?.length) saveRecord()
   return v
+}
+
+// Whether this turn made the version and it does not say what it changed (the first need not).
+export function needsNote(name: string, v: number, sid: string, turn?: number): boolean {
+  const ver = record[name]?.versions?.find((x) => x.n === v)
+  return !!ver && v > 1 && !ver.note && turn != null && ver.turn === `${sid}:${turn}`
 }
 
 // Set what versions changed (version number -> a few words). An empty note removes it.
@@ -649,6 +666,7 @@ export function forgetPublish(name: string) {
 // there; each later one a new version of it. A data file that changed goes up under a
 // new name, so the page's earlier versions there keep showing the data they had.
 // replace: the new version takes the place of the last one there (a squash of the two).
+// note: for the version history there; without one, what the versions here changed (publishNote).
 // step: what it does now, as n of the steps it has.
 export async function publish(name: string, opts: { visibility?: Visibility; note?: string; v?: number; replace?: boolean }, step: (text: string, n?: number, of?: number) => void = () => {}): Promise<{ published: ArtifactPublished; madePublic: string[] }> {
   if (checkArtifact(name)) throw new Error(checkArtifact(name)!)
@@ -746,6 +764,8 @@ export async function publish(name: string, opts: { visibility?: Visibility; not
     await call(`/api/data/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: said })
     data[file].said = said
   }
+  const auto = publishNote({ versions: r.versions, published: before, isle: m.isle, remix: !!m.parent }, local, opts.replace)
+  const note = opts.note?.trim() ?? auto.text
   const bindings: Record<string, string> = {}
   for (const [slot, file] of Object.entries(m.bindings ?? {})) bindings[slot] = file.startsWith('prolifica:') ? file.slice(10) : sentOf[file].id
   // Data Prolifica made public along the way: a page that is public already shows the bound data,
@@ -765,10 +785,19 @@ export async function publish(name: string, opts: { visibility?: Visibility; not
     if (Array.isArray(ds?.derivedFrom) && from.every((id) => ds.derivedFrom.some((d: { id: string }) => d.id === id))) data[file].from = from
   })
   const visibility = opts.visibility ?? before?.visibility ?? 'public'
+  // The same page over the same data makes no new version there, and changes sent with it would take
+  // the place of the ones that version has: then none go.
+  const was = before?.local != null ? sourceOf(name, before.local) : null
+  const wasM = was?.manifest()
+  const same = !!was && !!before && was.read('index.html')?.equals(src.read('index.html') ?? Buffer.alloc(0)) &&
+    JSON.stringify([wasM?.slots ?? {}, wasM?.bindings ?? {}]) === JSON.stringify([m.slots ?? {}, m.bindings ?? {}]) &&
+    Object.values(m.bindings ?? {}).every((f) => f.startsWith('prolifica:') || data[f].id === before.data[f]?.id)
+  // Prolifica takes 40. A replace sends only the new ones: the squash keeps those of the replaced version.
+  const changes = same ? [] : unpublished(r.versions, before, local).flatMap((x) => x.parts ?? []).slice(-40)
   const body = (id?: string) => JSON.stringify({
     id, html: src.read('index.html')?.toString('utf8') ?? '', title: m.title ?? name, description: m.description,
     shortTitle: m.short_title, viewName: m.view_name, view: m.view === 'same' || m.view === 'new' ? m.view : undefined,
-    slots: m.slots ?? {}, bindings, visibility, note: opts.note || undefined,
+    slots: m.slots ?? {}, bindings, visibility, note: note || undefined, changes: changes.length ? changes : undefined,
     // an isle is never its own parent: when this updates the isle it came from, there is none to send
     parent: [m.parent, m.isle].find((x) => x && x !== id), instructions: src.read('instructions.md')?.toString('utf8'),
   })
@@ -783,14 +812,19 @@ export async function publish(name: string, opts: { visibility?: Visibility; not
   // The same page and data as the last version: Prolifica changes that version in place (its
   // title, description, instructions) and makes no new one, so there is nothing to squash.
   const inPlace = !!before && out.isle.id === before.id && out.isle.version === before.version
-  let history = [...earlier.map((h) => ({ ...h, data: h.data ?? (h.version === before?.version ? Object.values(before.data).map((d) => d.id) : undefined) })).filter((h) => !inPlace || h.version !== before.version), { version: out.isle.version, local, at: Date.now(), data: ids }]
-  if (inPlace && opts.replace && opts.note) {
-    out.isle = (await call(`/api/isles/${encodeURIComponent(before.id)}/versions/${before.version}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: opts.note }) })).isle ?? out.isle
+  // What the version history there says for this version, kept for a later replace.
+  let noted: string | undefined = inPlace ? before?.history?.at(-1)?.note : note
+  let history: NonNullable<ArtifactPublished['history']> = [...earlier.map((h) => ({ ...h, data: h.data ?? (h.version === before?.version ? Object.values(before.data).map((d) => d.id) : undefined) })).filter((h) => !inPlace || h.version !== before.version), { version: out.isle.version, local, at: Date.now(), data: ids }]
+  if (inPlace && opts.replace && note) {
+    noted = auto.onto ? [...new Set([await noteThere(before.id, before.version), note])].filter(Boolean).join(' · ') : note
+    out.isle = (await call(`/api/isles/${encodeURIComponent(before.id)}/versions/${before.version}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: noted }) })).isle ?? out.isle
   }
   if (opts.replace && before && out.isle.id === before.id && !inPlace) {
     step(`Replacing v${before.version}`, n, of); n += TRIP
-    const sq = await call(`/api/isles/${encodeURIComponent(before.id)}/squash`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: before.version, to: out.isle.version, note: opts.note || null }) })
+    // With no note given, Prolifica joins those of the two versions.
+    const sq = await call(`/api/isles/${encodeURIComponent(before.id)}/squash`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: before.version, to: out.isle.version, note: auto.onto ? undefined : note || null }) })
     out.isle = sq.isle
+    if (auto.onto) noted = await noteThere(before.id, sq.isle.version).catch(() => undefined)
     history = [...history.slice(0, -2), { version: sq.isle.version, local, at: Date.now(), data: ids }]
     // The replaced version's data that changed: deleted when no version left uses it (Prolifica
     // refuses when another page shows it, and then it stays), and the new file takes its name.
@@ -805,9 +839,16 @@ export async function publish(name: string, opts: { visibility?: Visibility; not
       } catch { /* still shown somewhere: it stays */ }
     }
   }
+  if (noted !== undefined) history.at(-1)!.note = noted
   r.published = { id: out.isle.id, url: `${ORIGIN}/i/${out.isle.id}`, version: out.isle.version, at: Date.now(), mtime: mtimeOf(dirOf(name)), visibility, data, local, history }
   saveRecord()
   return { published: r.published, madePublic: [...new Set([...madePublic, ...(out.madePublic ?? [])].map((d: { path?: string; id: string }) => d.path ?? d.id))] }
+}
+
+// What the version history on Prolifica says for one version of a page.
+async function noteThere(id: string, version: number): Promise<string> {
+  const all = await call(`/api/isles/${encodeURIComponent(id)}/versions`)
+  return all.find((x: { version: number; note: string | null }) => x.version === version)?.note ?? ''
 }
 
 // The record of an isle pulled down from Prolifica, as if it had gone up from here: the next
