@@ -11,6 +11,7 @@ const POPUPS = '.menu, .dir-menu, .ack-pop, .emoji-picker, .emoji-tone-pop, .blo
 const CONTROL = 'button, summary, a[href], [role=button], [role=tab], [role=option], [role=menuitem], .row, .file-row, .group-head, .tool-line'
 
 type Before = {
+  session: string
   dialogs: Element[]; popups: Element[]; panel: boolean; side: boolean; reactions: number
   el: HTMLElement | null; box: HTMLElement | null; height: number; on: boolean | null
 }
@@ -33,7 +34,7 @@ export function look(target: EventTarget | null): Before {
   // What a control opens is next to it, in the same box.
   const box = el && (el.closest<HTMLElement>('details') ?? el.parentElement)
   return {
-    dialogs: all(DIALOGS), popups: all(POPUPS), panel: !!document.querySelector('.side-panel'), side: sideShown(), reactions: reactions(),
+    session: state.selected, dialogs: all(DIALOGS), popups: all(POPUPS), panel: !!document.querySelector('.side-panel'), side: sideShown(), reactions: reactions(),
     el, box, height: box?.offsetHeight ?? 0, on: el && isOn(el),
   }
 }
@@ -45,6 +46,8 @@ export function soundOf(b: Before, press: boolean, enter = false): Gesture | 'no
   const closed = (was: Element[]) => was.some((e) => !e.isConnected)
   if (reactions() > b.reactions) return 'react'
   if (opened(b.dialogs, DIALOGS)) return 'dialogIn'
+  // Another session: one page turns, also when its side panel or the dialog you chose it in opens or closes.
+  if (state.selected !== b.session && state.selected) return 'turn'
   if (closed(b.dialogs)) return 'dialogOut'
   if (opened(b.popups, POPUPS)) return 'menu'
   const panel = !!document.querySelector('.side-panel'), side = sideShown()

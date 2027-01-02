@@ -84,7 +84,7 @@ function watchActions() {
     const judge = (press: boolean, first = false) => {
       const s = soundOf(before, press, e instanceof KeyboardEvent && e.key === 'Enter')
       // A release over an item of a menu clicks it: that click, which comes next, has the sound.
-      if (first && type === 'pointerup' && s && s !== 'react') return false
+      if (first && type === 'pointerup' && (s === 'pick' || s === 'none')) return false
       // One action can send several events (Enter on a button: a key, then a click).
       if (!s || performance.now() - lastAt < 50) return !!s
       if (s === 'none') return true
