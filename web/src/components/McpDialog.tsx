@@ -86,7 +86,7 @@ export function McpDialog({ m, onClose }: { m: SessionMeta; onClose: () => void 
         {startOff && !!servers?.length && <p className="muted mcp-hint">"Start new sessions with my MCP servers off" is on in Settings, so new sessions start with none of these. Every session takes effect when you turn that setting off.</p>}
         <div className="modal-actions mcp-actions">
           <button onClick={() => setAdding(true)}>Add a server</button>
-          <button onClick={() => window.open(CONNECTORS, '_blank', 'noreferrer')}>Add a claude.ai connector</button>
+          <a className="button" href={CONNECTORS} target="_blank" rel="noreferrer">Add a claude.ai connector</a>
           <span className="grow" />
           <button className={m.mcp?.missing || servers?.length === 0 ? 'primary' : undefined} disabled={busy} onClick={() => void look()} data-tip="Runs Claude Code for a few seconds to list your MCP servers. No API call.">{busy ? 'Looking…' : 'Refresh'}</button>
         </div>

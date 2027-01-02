@@ -17,7 +17,7 @@ export function pressMenu(e: React.PointerEvent, o: { box: HTMLElement | null; b
   let hot: Element | null = null
   const under = (p: PointerEvent) => document.elementFromPoint(p.clientX, p.clientY)
   const itemAt = (p: PointerEvent) => {
-    const item = under(p)?.closest('.menu button') ?? null
+    const item = under(p)?.closest('.menu :is(button, a)') ?? null
     return item && o.box?.contains(item) ? item : null
   }
   const move = (p: PointerEvent) => {
@@ -41,8 +41,8 @@ export function pressMenu(e: React.PointerEvent, o: { box: HTMLElement | null; b
       // On the button, its own click follows and clears pressed.
       if (t.closest(o.button)) return
       o.pressed.current = false
-      const item = t.closest('.menu button')
-      if (item instanceof HTMLButtonElement) {
+      const item = t.closest('.menu :is(button, a)')
+      if (item instanceof HTMLElement) {
         item.click()
         // The browser can send a click of its own after the release: drop it.
         const eat = (c: MouseEvent) => { c.stopPropagation(); c.preventDefault() }

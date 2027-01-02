@@ -9,6 +9,7 @@ import type { Artifact, PreviewTarget, Visibility } from '../../../shared/artifa
 import { canReopen, sameApp, type AppStatus, type LocalApp } from '../../../shared/apps.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { LOCAL, newThingWs, wsShown, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, editedAppsOf, globalId, loadEditedApps, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
+import { browsersClick, ToSession } from './ToSession.tsx'
 import { workspaceIn } from '../../../shared/workspaces.ts'
 import { kTokens, timeAgo } from '../util.ts'
 import { AppIcon, ArtifactIcon, LockedIcon, UnlockedIcon, AloneIcon, ArchiveBoxIcon, ArchiveRestoreIcon, BackIcon, PencilIcon, ChevronIcon, CommentIcon, GlobeIcon, HideLeftIcon, MoreIcon, MoreVIcon, OpenIcon, StarIcon, XIcon } from './Icons.tsx'
@@ -808,7 +809,7 @@ function AppMenu({ s, a }: { s: SessionMeta; a: LocalApp }) {
       <button className={`icon-btn app-menu-btn${open ? ' on' : ''}`} data-pid="app-menu" aria-label="More" aria-expanded={open} onPointerDown={press} onClick={() => { if (!pressedClick(pressed)) setOpen(!open) }}><MoreVIcon size={14} /></button>
       {open && <div className="menu"><OnEscape close={() => setOpen(false)} />
         <div className="menu-label">Opened by</div>
-        <button className="menu-icon-item" data-pid="app-session" onClick={() => { setOpen(false); select(s.id) }}><img src={critterUrl(s.look)} width={16} height={16} alt="" /><span className="app-menu-session">{s.title}</span></button>
+        <ToSession className="menu-icon-item" data-pid="app-session" id={s.id} go={() => { setOpen(false); select(s.id) }}><img src={critterUrl(s.look)} width={16} height={16} alt="" /><span className="app-menu-session">{s.title}</span></ToSession>
         {runs && <hr />}
         {runs && a.start && <button data-pid="app-restart" onClick={() => void send('restart')}>Restart</button>}
         {runs && <button className={sure ? 'danger' : ''} data-pid="app-stop" onClick={() => { if (a.start || sure) void send('stop'); else setSure(true) }}>{sure ? 'Stop it? It has no start command' : 'Stop'}</button>}
@@ -915,10 +916,10 @@ export function ArtifactsView() {
           <SectionHead label="Apps" icon={<AppIcon size={13} />} n={appRows.length} open={appsOpen} toggle={toggleApps} />
           {appsOpen && appRows.map(({ s, a: x }) => (
             <div key={x.id} className={`artifact-row${x === app?.a ? ' active' : ''}${x.state === 'open' && !x.off ? '' : ' app-off'}${x.starred ? ' starred' : ''}`} data-pid="app-row">
-              <button className="artifact-row-main" onClick={() => choose(`app:${x.id}`)}>
+              <a className="artifact-row-main" href={appUrl(x.id)} draggable={false} onClick={(e) => { if (browsersClick(e)) return; e.preventDefault(); choose(`app:${x.id}`) }}>
                 <span className="artifact-title">{x.name}<FarMark id={s.id} /></span>
                 <span className="muted small artifact-row-sub">{[...appLine(s, x).slice(st.web ? 0 : 1), s.title].filter(Boolean).join(' · ')}</span>
-              </button>
+              </a>
               {!s.readOnly && <span className="artifact-row-tools"><AppStar s={s} a={x} /><AppArchive s={s} a={x} /></span>}
             </div>
           ))}
@@ -936,7 +937,7 @@ export function ArtifactsView() {
           const Vis = x.published && VIS_ICON[x.published.visibility]
           return (
             <div key={x.name} className={`artifact-row${x === a ? ' active' : ''}${x.starred ? ' starred' : ''}`} {...mover.rowProps(x)}>
-              <button className="artifact-row-main" onClick={() => choose(x.name)}>
+              <a className="artifact-row-main" href={windowUrl(x.name)} draggable={false} onClick={(e) => { if (browsersClick(e)) return; e.preventDefault(); choose(x.name) }}>
                 <span className="artifact-title">{x.title}{x.latest != null && <span className="artifact-vpill">v{x.latest}</span>}<FarMark id={x.name} />{x.protected && <span className="artifact-protected" aria-label="Protected"><ShieldIcon size={12} /></span>}</span>
                 {/* Not published is the usual case, so it says nothing; published: who can see it, and its version on Prolifica. */}
                 <span className="muted small artifact-row-sub">
@@ -945,7 +946,7 @@ export function ArtifactsView() {
                   {x.cost && ` · ${costLabel(x.cost)}`}
                 </span>
                 {x.error && <span className="small err">{x.error}</span>}
-              </button>
+              </a>
               <span className="artifact-row-tools">
                 <ArtifactStar a={x} tip={false} />
                 <ArtifactArchive a={x} />

@@ -9,7 +9,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, boardDraft, changed, composerKey, composerOf, media, draftsOf, dropBoardDraft, hasContent, isCommand, loadBoard, localId, machineOf, removeDraft, requestSend, select, sendCount, setBoardDraft, setPanel, tickStep, useKey, useStore, type BoardDraft, type LineDraft } from '../store.ts'
+import { api, boardDraft, changed, composerKey, composerOf, media, draftsOf, dropBoardDraft, hasContent, isCommand, loadBoard, localId, machineOf, removeDraft, requestSend, sendCount, setBoardDraft, setPanel, tickStep, useKey, useStore, type BoardDraft, type LineDraft } from '../store.ts'
 import { answered, BOARD_PATH, BOARD_TAGS, blocking, boardUsed, lineText, sectionOfFiled, sectionOfItem, sectionOfLive, sectionsOf, stepsOf, type BoardColor, type BoardFile, type BoardItem, type BoardSection, type CardLook, type FiledItem, type LiveEntry } from '../../../shared/board.ts'
 import { ICON_CODE, stripIcons } from '../../../shared/lucidetext.ts'
 import { renderInline, renderText, timeAgo } from '../util.ts'
@@ -23,6 +23,7 @@ import { Lucide } from './BoardIcons.tsx'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { critterUrl } from '../critterIcon.tsx'
 import { sessionUrl } from '../url.ts'
+import { ToSession } from './ToSession.tsx'
 import { ChromeLink } from './ChromeLink.tsx'
 import { IconText } from './IconText.tsx'
 import { ChevronIcon, CommentIcon, PlusIcon, UndoIcon, XIcon } from './Icons.tsx'
@@ -523,7 +524,7 @@ function ItemCard({ sid, item }: { sid: string; item: BoardItem }) {
         <Files sid={sid} files={item.files} />
         {(item.ack || answered(item)) && <button className="reply-btn" onClick={() => setOpen(false)}>Fold</button>}
         {value && hasContent(value) && <button className="reply-btn bi-clear" aria-label="Clear" data-short="Clear" data-step="1" onClick={undo}><UndoIcon size={13} /> <span>Clear</span></button>}
-        {item.auto && item.sessions?.[0] && <button className="reply-btn bi-primary" onClick={() => select(item.sessions![0])}><Lucide name="go" size={13} /> Go to the session</button>}
+        {item.auto && item.sessions?.[0] && <ToSession className="reply-btn bi-primary" id={item.sessions[0]}><Lucide name="go" size={13} /> Go to the session</ToSession>}
         {primary && !item.ack && !item.auto && !(item.kind === 'decide' && item.later) && <button className="reply-btn bi-primary" data-pid={`board-${primary.act}-${item.id}`}
           // An item that asks for a value is done only with one, which goes with it.
           disabled={!!item.input && !(value && hasContent(value))}

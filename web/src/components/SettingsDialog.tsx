@@ -9,6 +9,7 @@ import { useEscape } from '../escape.ts'
 import type { Token, Tokens } from 'marked'
 import DOMPurify from 'dompurify'
 import { api, changed, hubLabel, revealEvent, select, state, useStore } from '../store.ts'
+import { ToSession } from './ToSession.tsx'
 import { marked, timeAgo } from '../util.ts'
 import { shortPath } from './DirPicker.tsx'
 import { KeySettings } from './KeySettings.tsx'
@@ -310,7 +311,8 @@ function SoundSetting() {
 }
 
 function Who({ by, open }: { by: By; open(by: By): void }) {
-  const link = by.kind === 'session' || by.kind === 'claude'
+  const link = by.kind === 'claude'
+  if (by.kind === 'session') return <ToSession className="link who-link" id={by.sid} go={() => open(by)}>{who(by)}</ToSession>
   return link ? <button className="link who-link" onClick={() => open(by)}>{who(by)}</button> : <span>{who(by)}</span>
 }
 

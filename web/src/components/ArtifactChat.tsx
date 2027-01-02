@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../../shared/artifacts.ts'
 import type { Part, SessionMeta, Task } from '../../../shared/types.ts'
 import { sameApp, type LocalApp } from '../../../shared/apps.ts'
-import { anchorOn, newThingWs, api, readAppEditors, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, labelOf, loadEvents, machineOf, select, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
+import { anchorOn, newThingWs, api, readAppEditors, changed, composerKey, composerOf, currentWorkspace, draftsOf, globalId, hasContent, labelOf, loadEvents, machineOf, setComposer, state, useKey, useStore, workspaces, wsOf, type ArtDraft } from '../store.ts'
 import { WsIcon } from './WorkspaceIcons.tsx'
 import { iconOf } from './Workspaces.tsx'
 import { fatigue, kTokens, timeAgo } from '../util.ts'
@@ -25,7 +25,7 @@ import { Picker } from './Artifacts.tsx'
 import { Splitter, useWidth } from './Splitter.tsx'
 import { portOf } from './Board.tsx'
 import { appChatName, chatLeft, folderOf, newChatKey, setChatLeft } from './ChatButton.tsx'
-import { appWindow, artifactWindow, newTab, sessionUrl } from '../url.ts'
+import { ToSession } from './ToSession.tsx'
 import { isReaction } from '../emoji.ts'
 import { dragToSide } from '../sideDrag.ts'
 
@@ -242,12 +242,7 @@ function ChatPanel({ head, onClose, children }: { head: React.ReactNode; onClose
 // tab: here without a load, in the tab with only the artifact or the app as a new page. Cmd+click, Ctrl+click
 // and a middle click open a new tab, as on any link.
 function SessionLink({ m }: { m: SessionMeta }) {
-  const go = (e: React.MouseEvent) => {
-    if (artifactWindow || appWindow || newTab(e) || e.shiftKey || e.altKey) return
-    e.preventDefault()
-    select(m.id)
-  }
-  return <a className="icon-btn" href={sessionUrl(m.id, m)} data-pid="chat-open-session" data-tip="Show the session in this tab" aria-label="Show the session in this tab" onClick={go}><img className="chat-go-critter" src={critterUrl(m.look)} width={18} height={18} alt="" /></a>
+  return <ToSession className="icon-btn" id={m.id} data-pid="chat-open-session" data-tip="Show the session in this tab" aria-label="Show the session in this tab"><img className="chat-go-critter" src={critterUrl(m.look)} width={18} height={18} alt="" /></ToSession>
 }
 
 // Archives the session or restores it, and says by its colour if it is archived: as in the session's own head (SessionView.tsx).

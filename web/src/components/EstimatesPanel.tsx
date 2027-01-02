@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import { api, currentMachine, globalId, select } from '../store.ts'
+import { ToSession } from './ToSession.tsx'
 import { money } from '../../../shared/costs.ts'
 import type { EstimatesReply } from '../../../shared/estimates.ts'
 
@@ -35,7 +36,7 @@ export function EstimatesPanel({ onClose }: { onClose(): void }) {
       return <article key={e.id} className="est-card" data-pid={`estimate-${e.id}`}>
         <h4>{e.task}</h4>
         <div className="est-meta muted">
-          {e.title ? <button className="link" onClick={() => { onClose(); select(globalId(m, e.sid)) }}>{e.title}</button> : e.sid}
+          {e.title ? <ToSession className="link" id={globalId(m, e.sid)} go={() => { onClose(); select(globalId(m, e.sid)) }}>{e.title}</ToSession> : e.sid}
           <span> · {day(e.t)}</span>
         </div>
         <div className="est-grid">

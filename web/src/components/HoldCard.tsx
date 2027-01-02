@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import type { LocalApp } from '../../../shared/apps.ts'
 import type { ChromeAsk, E2eAsk, Mail, OutMail, SessionMeta, StartAsk } from '../../../shared/types.ts'
-import { api, globalId, select, workspaces, wsOf, here, useStore, idFrom, machineOf, labelOf } from '../store.ts'
+import { api, globalId, workspaces, wsOf, here, useStore, idFrom, machineOf, labelOf } from '../store.ts'
 import { CHROME_SETTING, chromeName, providerOf } from '../../../shared/providers.ts'
 import { ChromeLink } from './ChromeLink.tsx'
 import { shortPath } from './DirPicker.tsx'
 import { renderMd } from '../util.ts'
 import { cacheOf, minutes, money, toggleMoney, useNow } from '../cache.ts'
 import { showApp } from './Artifacts.tsx'
+import { ToSession } from './ToSession.tsx'
 import { AppIcon, CacheIcon, CacheOffIcon, CheckIcon, ChromeIcon, LockedIcon, MailIcon, XIcon } from './Icons.tsx'
 
 // A message this session wants to send that waits for your yes or no (server/mail.ts, post()):
@@ -49,7 +50,7 @@ function MessageHold({ to, x }: { to: SessionMeta; x: Mail }) {
     <div className="ask-card hold-card" data-hold={x.id} data-pid="hold-card">
       <div className="ask-head">
         <span className="ask-tag"><MailIcon size={11} /> {x.idle ? 'Idle note' : 'Message'}</span>
-        <span className="hold-to">to <button className="link" onClick={() => select(to.id)}>{to.title}</button> <span className="muted">· {reasonOf(to, x)}</span></span>
+        <span className="hold-to">to <ToSession className="link" id={to.id}>{to.title}</ToSession> <span className="muted">· {reasonOf(to, x)}</span></span>
         <SendCost to={to} />
       </div>
       {x.text && <div className="mail-text">{x.text}</div>}
@@ -80,7 +81,7 @@ export function RemoteHold({ sid, x }: { sid: string; x: OutMail }) {
     <div className="ask-card hold-card" data-hold={x.id} data-pid="remote-hold">
       <div className="ask-head">
         <span className="ask-tag"><MailIcon size={11} /> Message</span>
-        <span className="hold-to">to {target ? <button className="link" onClick={() => select(target.id)}>{target.title}</button> : <b>{x.toTitle ?? x.to}</b>} <span className="muted">· on {labelOf(machine)}, {x.reopens ? 'archived' : 'which does not let this machine write there'}</span></span>
+        <span className="hold-to">to {target ? <ToSession className="link" id={target.id}>{target.title}</ToSession> : <b>{x.toTitle ?? x.to}</b>} <span className="muted">· on {labelOf(machine)}, {x.reopens ? 'archived' : 'which does not let this machine write there'}</span></span>
         {target && <SendCost to={target} />}
       </div>
       {x.text && <div className="mail-text">{x.text}</div>}
@@ -104,7 +105,7 @@ export function HoldDone({ to, text, sent }: { to: string; text: string; sent: b
     <div className={`ask-card hold-card answered${sent ? ' sent' : ' dropped'}`} data-pid="hold-card">
       <div className="ask-head">
         <span className="ask-tag"><MailIcon size={11} /> Message</span>
-        <span className="hold-to">to {target ? <button className="link" onClick={() => select(target.id)}>{target.title}</button> : to}</span>
+        <span className="hold-to">to {target ? <ToSession className="link" id={target.id}>{target.title}</ToSession> : to}</span>
         <span className={`hold-state ${sent ? 'ok' : 'muted'}`}>{sent ? <><CheckIcon size={12} /> Sent</> : <><XIcon size={12} /> Not sent</>}</span>
       </div>
       {text && <div className={`mail-text${open ? '' : ' clamp'}`} onClick={() => setOpen(!open)}>{text}</div>}
@@ -149,7 +150,7 @@ function ReadBlock({ target, title, turns = 1, maxChars = 3000, done, children }
   const ws = target ? workspaces().find((w) => w.id === wsOf(target))?.name : undefined
   const what = turns === 1 ? 'the last turn' : `the last ${turns} turns`
   // A link, not a button: a button cannot break across lines, and a long title must wrap with the text.
-  const name = <b>“{target ? <a href={`?s=${target.id}`} onClick={(e) => { e.preventDefault(); select(target.id) }}>{target.title}</a> : title}”</b>
+  const name = <b>“{target ? <ToSession id={target.id}>{target.title}</ToSession> : title}”</b>
   return (
     <div className={`perm read-ask${done ? ` answered ${done}` : ''}`} data-pid="read-ask">
       <div className="perm-head">This session {done ? 'asked' : 'wants'} to read {what} of the session {name}{ws ? <> in the workspace <b>{ws}</b></> : null}.</div>
@@ -179,7 +180,7 @@ export function StartCard({ sid, a }: { sid: string; a: StartAsk }) {
     <div className={`ask-card hold-card${done ? ` answered ${done}` : ''}`} data-pid="start-card">
       <div className="ask-head">
         <span className="ask-tag"><MailIcon size={11} /> New session</span>
-        <span className="hold-to">{made ? <button className="link" onClick={() => select(made.id)}>{made.title}</button> : <b>{a.title}</b>} <span className="muted">· not a child{a.machine ? ` · on ${labelOf(a.machine)}` : ''} · {shortPath(a.cwd, at)}{a.provider !== 'claude' ? ` · ${a.provider}` : ''}{a.model ? ` · ${a.model}` : ''}{a.browser ? ' · Claude in Chrome' : ''}</span></span>
+        <span className="hold-to">{made ? <ToSession className="link" id={made.id}>{made.title}</ToSession> : <b>{a.title}</b>} <span className="muted">· not a child{a.machine ? ` · on ${labelOf(a.machine)}` : ''} · {shortPath(a.cwd, at)}{a.provider !== 'claude' ? ` · ${a.provider}` : ''}{a.model ? ` · ${a.model}` : ''}{a.browser ? ' · Claude in Chrome' : ''}</span></span>
         {done && <span className={`hold-state ${a.started ? 'ok' : 'muted'}`}>{a.started ? <><CheckIcon size={12} /> Started</> : <><XIcon size={12} /> Not started</>}</span>}
       </div>
       <div className={`mail-text md${open ? '' : ' clamp'}`} onClick={() => done && setOpen(!open)} dangerouslySetInnerHTML={{ __html: renderMd(a.prompt) }} />

@@ -7,6 +7,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Mail, OutMail, SessionMeta } from '../../../shared/types.ts'
 import { api, globalId, labelOf, machineOf, select, useStore, workspaces, wsOf } from '../store.ts'
+import { ToSession } from './ToSession.tsx'
 import { timeAgo } from '../util.ts'
 import { useNow } from '../cache.ts'
 import { Code } from './Transcript.tsx'
@@ -178,9 +179,9 @@ function BlockerCard({ r, open }: { r: Row; open: (id: string, item?: string) =>
     <div className="blocker" style={{ '--tone': g.color } as React.CSSProperties} data-pid={`blocker-${r.kind}`}>
       <div className="blocker-top">
         <span className="blocker-k">{g.icon(13)}</span>
-        {s ? <a className="blocker-name" href={`?s=${s.id}`} onClick={(e) => { e.preventDefault(); open(s.id, r.kind === 'critical' ? r.item.key : undefined) }}>{name}</a> : <b className="blocker-name">{name}</b>}
+        {s ? <ToSession className="blocker-name" id={s.id} go={() => open(s.id, r.kind === 'critical' ? r.item.key : undefined)}>{name}</ToSession> : <b className="blocker-name">{name}</b>}
         {where && <span className="muted blocker-where">{where}</span>}
-        {s ? <a className="muted blocker-age" href={`?s=${s.id}`} onClick={(e) => { e.preventDefault(); open(s.id, r.kind === 'critical' ? r.item.key : undefined) }}>{timeAgo(r.ts)}</a> : <span className="muted blocker-age">{timeAgo(r.ts)}</span>}
+        {s ? <ToSession className="muted blocker-age" id={s.id} go={() => open(s.id, r.kind === 'critical' ? r.item.key : undefined)}>{timeAgo(r.ts)}</ToSession> : <span className="muted blocker-age">{timeAgo(r.ts)}</span>}
       </div>
       {(parent || held > 0) && (
         <div className="blocker-wait">

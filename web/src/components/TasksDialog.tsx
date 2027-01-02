@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useEscape } from '../escape.ts'
 import type { Task } from '../../../shared/types.ts'
 import { api, labelOf, localId, machineOf, machineList, select, tasksShown, useStore } from '../store.ts'
+import { ToSession } from './ToSession.tsx'
 import { fatigue } from '../util.ts'
 import { Mascot } from './Mascot.tsx'
 import { FarMark } from './FarMark.tsx'
@@ -152,7 +153,7 @@ function TaskView({ t, onClose }: { t: Task; onClose(): void }) {
       <div className="task-info">
         <div className="task-top">
           <span className="task-meta muted">
-            <StateMark t={t} /> {stateLabel(t)} · {s ? <button className="link" onClick={() => { select(s.id); onClose() }}>{s.title}</button> : 'closed session'} · <span title="Task id, in its log file name and in ps as codinger-task">task <span className="mono">{localId(t.id)}</span></span>
+            <StateMark t={t} /> {stateLabel(t)} · {s ? <ToSession className="link" id={s.id} go={() => { select(s.id); onClose() }}>{s.title}</ToSession> : 'closed session'} · <span title="Task id, in its log file name and in ps as codinger-task">task <span className="mono">{localId(t.id)}</span></span>
             {!t.ended && <> · pid {t.pid}</>}
             {/* With one machine there is nothing to tell apart. */}
             {machineList().length > 1 && <> · on {machineOf(t.id) ? labelOf(machineOf(t.id)) : 'this machine'}</>}

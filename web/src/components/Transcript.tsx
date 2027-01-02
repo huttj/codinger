@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { AgentActivity, Anchor, Block, Event, ImageRef, Part, Task } from '../../../shared/types.ts'
-import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, select, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here, idFrom, machineOf } from '../store.ts'
+import { addDraft, api, changed, draftsOf, media, removeDraft, rewind, sendAsksOf, sentEventsOf, setPanel, state, streamKey, uid, useKey, useStore, here, idFrom, machineOf } from '../store.ts'
 import { HoldCard, HoldDone, ReadDone, RemoteHold, StartCard, AppAsk, ChromeCard, EncryptionAsk, heldIdOf } from './HoldCard.tsx'
 import { mediaKind } from '../../../shared/media.ts'
 import { anchorFromRange, keepPicked, passageQuote, rangesFor, setHighlights } from '../anchoring.ts'
@@ -23,6 +23,7 @@ import { BOARD_PATH } from '../../../shared/board.ts'
 import { AgentsIcon, MailIcon, BlockIcon, CheckIcon, ChevronIcon, DashIcon, XIcon, FileIcon, GlobeIcon, ListIcon, PencilIcon, SearchIcon, OpenIcon, TerminalIcon, TimerIcon, ToolIcon, TrashIcon } from './Icons.tsx'
 import { shortPath } from './DirPicker.tsx'
 import { ArtifactIcon, ArtifactLine, SHOW_ARTIFACT, showArtifactIn } from './Artifacts.tsx'
+import { ToSession } from './ToSession.tsx'
 import { revealArtifactNote } from './ArtifactNotes.tsx'
 import { MediaLine, SHOW_FILE } from './MediaLine.tsx'
 import { FileChip, WithPastes } from './Paste.tsx'
@@ -1034,7 +1035,7 @@ function SentQuote({ quote, words, sid }: { quote: string; words?: number; sid?:
 function MailHead({ p }: { p: Extract<Part, { kind: 'mail' }> }) {
   const { sessions } = useStore()
   const title = sessions.find((s) => s.id === here(p.from))?.title ?? p.title
-  const who = state.share ? <b>{title}</b> : <button className="link mail-who" title="Show that session" onClick={() => select(here(p.from))}>{title}</button>
+  const who = state.share ? <b>{title}</b> : <ToSession className="link mail-who" title="Show that session" id={here(p.from)}>{title}</ToSession>
   return (
     <div className="mail-head">
       <MailIcon size={12} />
@@ -1210,13 +1211,14 @@ function MailTool({ b, result }: { b: Extract<Block, { type: 'tool_use' }>; resu
   const name = target?.title ?? i.title ?? to ?? ''
   const text = String(i.message ?? i.prompt ?? '')
   return (
-    <div className={`tool codinger-line${result?.isError ? ' err' : ''}${result ? '' : ' running'}`}>
+    <div className={`tool codinger-line${target ? ' has-go' : ''}${result?.isError ? ' err' : ''}${result ? '' : ' running'}`}>
       <button className="tool-line" onClick={() => setOpen(!open)}>
         <span className="tool-icon">{target ? <img className="tool-critter" src={critterUrl(target.look)} alt="" /> : <MailIcon size={13} />}</span>
         <span className="tool-name">{i.interrupt === true ? 'Interrupt' : MAIL_TOOL[b.name]}</span>
         <span className="tool-sum">{b.name === 'mcp__codinger__stop_session' ? `Stopped ${name}` : b.name === 'mcp__codinger__edit_queue' ? `${QUEUE_ACTION[String(i.action)] ?? 'Queue of'} ${name}${text ? `: ${text.split('\n')[0]}` : ''}` : `${b.name === 'mcp__codinger__spawn_session' || b.name === START_SESSION || b.name === 'mcp__codinger__archive_session' ? '' : 'To '}${name}${text ? `: ${text.split('\n')[0]}` : ''}`}</span>
-        {target && <span className="tool-perm" role="button" title="Show that session" onClick={(ev) => { ev.stopPropagation(); select(target.id) }}><OpenIcon size={12} /></span>}
       </button>
+      {/* Beside the line, not in it: a link in a button does not work as a link in each browser. */}
+      {target && <ToSession className="tool-go" id={target.id} title="Show that session" aria-label="Show that session"><OpenIcon size={12} /></ToSession>}
       {open && (
         <div className="tool-body">
           {text && <div className="md" dangerouslySetInnerHTML={{ __html: renderText(text) }} />}

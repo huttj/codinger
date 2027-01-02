@@ -9,6 +9,7 @@ import { MAX_RUN } from '../../../shared/mail.ts'
 import { sendItems } from './Workspaces.tsx'
 import { agentCallOf, api, changed, closeSession, composerKey, composerOf, draftsOf, hasContent, isCommand as isSlash, loadEvents, select, sendCount, sendQueued, setComposer, state, undismissItem, useKey, useStore, deselect, idFrom, machineOf, labelOf, localId, panelOf, panelLeft, setPanel, revealTool, type PanelTab } from '../store.ts'
 import { newTab, sessionUrl } from '../url.ts'
+import { ToSession } from './ToSession.tsx'
 import { fatigue, kTokens } from '../util.ts'
 import { Mascot, STATUS_LABEL } from './Mascot.tsx'
 import { dragToGroup, RemoteMark } from './Sidebar.tsx'
@@ -204,7 +205,7 @@ export function SessionHeader({ m, extra, end }: { m: SessionMeta; extra?: React
           {/* The user's Chrome (--chrome, or turned on later): the agent has the browser tools and works in your Chrome. */}
           {(m.chrome || hasChrome(m.flags)) && <span className="muted head-browser" data-pid="head-browser" data-tip={`${chromeName(providerOf(m))} is on: the agent can use your Chrome, with your sign-ins`}><ChromeIcon size={13} />Chrome</span>}
           <IdChip m={m} />
-          {parent && <button className="link head-parent" title="Show the session that started this one" onClick={() => select(parent.id)}>from {parent.title}</button>}
+          {parent && <ToSession className="link head-parent" title="Show the session that started this one" id={parent.id}>from {parent.title}</ToSession>}
           {/* Its transcript is public: say so, one click from its link. */}
           {m.share && <button className="link head-published" onClick={() => setPublishing(true)}>published</button>}
         </div>
