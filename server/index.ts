@@ -1207,19 +1207,20 @@ function artifactTool(id: string): Tool {
 
 // ---- pictures of what a published version changed (server/featurepictures.ts) ----
 
-// Ask the session that made the artifact for them, never a new one. It reads the request at once,
+// Ask the session that made the artifact for them, or a new one (fresh) when the user chose that in
+// the Publish menu: it asks when the old one is archived, or its cache expired. The old one reads the request at once,
 // in its turn too when its agent can. Not with an item marked critical open, or during a fresh
 // start: then the request waits, and goes in when the next turn ends (flushPictures).
-function askPictures(w: PicturesWanted): string | undefined {
+function askPictures(w: PicturesWanted, fresh: boolean): string | undefined {
   const a = listArtifacts().find((x) => x.name === w.name)
   const m = a && picturesBy(a, (sid) => sessions.get(sid)?.meta)
-  const s = m && sessions.get(m.id)
+  const s = fresh ? createSession({ cwd: path.join(ARTIFACTS, w.name), title: `Screenshots of ${w.title}`.slice(0, 80), workspace: m?.workspace ?? a?.workspaces?.[0] }) : m && sessions.get(m.id)
   if (!s) return undefined
-  m.archived = false
-  m.pictures = [...(m.pictures ?? []), picturesPrompt(w, `http://127.0.0.1:${artifactsPort}`)]
+  s.meta.archived = false
+  s.meta.pictures = [...(s.meta.pictures ?? []), picturesPrompt(w, `http://127.0.0.1:${artifactsPort}`)]
   metaChanged()
   flushPictures(s)
-  return m.id
+  return s.meta.id
 }
 
 function flushPictures(s: Session) {
@@ -1564,7 +1565,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       const body = await json(req)
       const vis = ['public', 'unlisted', 'private'].includes(body.visibility) ? body.visibility : undefined
       // It runs on; the page follows it in the artifact's publishing.
-      try { startPublish(id, { visibility: vis, note: typeof body.note === 'string' ? body.note : undefined, v: Number(body.v) || undefined, replace: body.replace === true, pictures: body.pictures === true }, askPictures) }
+      try { startPublish(id, { visibility: vis, note: typeof body.note === 'string' ? body.note : undefined, v: Number(body.v) || undefined, replace: body.replace === true, pictures: body.pictures === true || body.pictures === 'new' }, (w) => askPictures(w, body.pictures === 'new')) }
       catch (e) { throw new HttpError(400, (e as Error).message) }
       return send(res, 200, { ok: true })
     }

@@ -19,7 +19,7 @@ import { usePageRun } from './PageRun.ts'
 import { useEscape } from '../escape.ts'
 import { critterUrl } from '../critterIcon.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
-import { cacheOf, money, usd } from '../cache.ts'
+import { cacheOf, money, moneyLong, usd } from '../cache.ts'
 import { Select } from './Select.tsx'
 import { FarMark } from './FarMark.tsx'
 import { Loading, PageFrame } from './PageFrame.tsx'
@@ -330,12 +330,14 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   // null: you did not edit it, so what the versions changed goes up.
   const [note, setNote] = useState<string | null>(null)
   const [replace, setReplace] = useState(false)
-  const [pictures, setPictures] = useState(true)
+  // Screenshots of the changes. null: you did not choose, so on when a session is there to take them.
+  const [pictures, setPictures] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<string[] | null>(null)
   // A question in the menu before it locks (purge: delete it from Prolifica too?), unlocks, or
-  // deletes the page of a locked artifact from Prolifica (remove). said: what that did, or its error.
-  const [ask, setAsk] = useState<'purge' | 'unlock' | 'remove' | null>(null)
+  // deletes the page of a locked artifact from Prolifica (remove), or before a publish wakes an old session
+  // for the screenshots (taker). said: what that did, or its error.
+  const [ask, setAsk] = useState<'purge' | 'unlock' | 'remove' | 'taker' | null>(null)
   const [said, setSaid] = useState<{ text: string; err?: boolean } | null>(null)
   const locked = !!a.protected
   // A click outside closes it, but not while it works. What you typed stays for the next time.
@@ -357,9 +359,12 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   const upAs = p && (v != null ? p.history?.find((h) => h.local === v)?.version : p.mtime >= a.mtime ? p.version : undefined)
   // Only who can see it changes: the version on view is there already.
   const onlyVis = upAs != null
-  // Who takes the screenshots, and what that costs when its cache expired.
+  // Who takes the screenshots. To wake an archived session, or one whose cache expired, is a
+  // question when you publish: a new session needs only the page.
   const taker = picturesBy(a, (sid) => st.sessions.find((s) => s.id === sid))
-  const again = taker && taker.status !== 'working' && cacheOf(taker, Date.now()).blocked ? taker.context.used : 0
+  const cache = taker && cacheOf(taker, Date.now())
+  const askWho = !!taker && (taker.archived || (taker.status !== 'working' && cache!.blocked))
+  const shots = pictures ?? !!taker
   const auto = publishNote(a, local, replace)
   const press = () => {
     if (!open) { setVis(p?.visibility ?? 'public'); setAsk(null); setSaid(null) }
@@ -372,12 +377,13 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
     window.open(url, '_blank')
   }
   // A publish runs on the server: the dialog closes, and PublishToasts follows it.
-  const go = async () => {
+  const go = async (by?: 'new' | 'old') => {
+    if (!onlyVis && shots && askWho && !by) return setAsk('taker')
     setBusy(true)
     try {
       if (onlyVis) setMade((await api<{ madePublic: string[] }>(`/api/artifacts/${encodeURIComponent(a.name)}/visibility`, 'POST', { visibility: vis })).madePublic)
-      else { setMade(null); await api(`/api/artifacts/${encodeURIComponent(a.name)}/publish`, 'POST', { visibility: vis, note: note ?? undefined, v, replace: replace && (!!p || !!a.isle), pictures: pictures && !!taker }) }
-      setNote(null); setOpen(false)
+      else { setMade(null); await api(`/api/artifacts/${encodeURIComponent(a.name)}/publish`, 'POST', { visibility: vis, note: note ?? undefined, v, replace: replace && (!!p || !!a.isle), pictures: shots && (by === 'new' || !taker ? 'new' : true) }) }
+      setNote(null); setPictures(null); setAsk(null); setOpen(false)
     } finally { setBusy(false) }
   }
   // Lock or unlock it. purge: delete what went up before from Prolifica first.
@@ -444,6 +450,17 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
           </div>
         </div>
       )}
+      {open && !locked && ask === 'taker' && taker && cache && (
+        <div className="publish-pop">
+          <div>Take the screenshots in a new session?</div>
+          <div className="muted small">“{taker.title}” made this artifact, but {taker.archived ? 'it is archived' : 'its cache expired'}.{cache.cold && taker.context.used > 0 && ` To reopen it costs about ${moneyLong(cache.dollars.cold)}.`}</div>
+          <div className="publish-foot">
+            <button className="link" disabled={busy} onClick={() => setAsk(null)}>Back</button>
+            <button disabled={busy} onClick={() => void go('old')}>Reopen it</button>
+            <button className="primary" disabled={busy} onClick={() => void go('new')}>New session</button>
+          </div>
+        </div>
+      )}
       {open && !locked && !ask && !prolifica && (
         <div className="publish-pop">
           <div className="small">{here ? 'Connect Codinger to Prolifica first: one approval in the browser.' : `Connect Codinger on ${labelOf(machine)} to Prolifica first, in a browser on that machine.`}</div>
@@ -475,9 +492,9 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
             <textarea rows={3} maxLength={2000} value={note ?? auto.text} placeholder="For the version history" onChange={(e) => setNote(e.target.value)} />
             {auto.onto && <span className="muted small">This goes after the note that the replaced version has on Prolifica.</span>}
           </label>}
-          {!onlyVis && <label className="check"><input type="checkbox" checked={pictures && !!taker} disabled={!taker} onChange={(e) => setPictures(e.target.checked)} /> Include screenshots of {p || a.isle || a.remix ? 'the changes' : 'its features'}</label>}
-          {!onlyVis && !taker && <div className="muted small">No session that worked on this artifact is left to take them.</div>}
-          {!onlyVis && taker && pictures && <div className="muted small">The session “{taker.title}” takes and checks them after the page is up.{again > 0 && ` Its prompt cache expired, so this writes its ${kTokens(again)} tokens to the cache again.`}</div>}
+          {!onlyVis && <label className="check"><input type="checkbox" checked={shots} onChange={(e) => setPictures(e.target.checked)} /> Include screenshots of {p || a.isle || a.remix ? 'the changes' : 'its features'}</label>}
+          {!onlyVis && !taker && <div className="muted small">No session that worked on this artifact is left, so a new session would take them.</div>}
+          {!onlyVis && taker && shots && <div className="muted small">{askWho ? 'An agent' : `The session “${taker.title}”`} takes and checks them after the page is up.</div>}
           {saidLine}
           <div className="publish-foot">
             <button className="link publish-protect" disabled={busy} onClick={() => p ? setAsk('purge') : void protect(true)} data-tip="Lock it, so that it cannot be published"><ShieldIcon size={12} />Protect</button>
