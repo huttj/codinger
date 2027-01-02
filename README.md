@@ -412,7 +412,7 @@ web app there.
 then plays a sound when it finishes, asks something, needs a permission or stops with an error.
 You can pick one of four sets of sounds and a volume, and add quiet sounds for what you do: a
 dialog that opens sounds like moving air, a button like a small knock, each a little different
-every time. [ruido](https://github.com/AnaArsonist/ruido) makes the sounds in the browser.
+every time. [cuelume](https://github.com/danielwh2/cuelume) makes the sounds in the browser.
 
 ## Cost, limits and estimates
 

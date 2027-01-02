@@ -4,7 +4,7 @@
 
 import { draftsOf, state } from './store.ts'
 import { isReaction } from '../../shared/emoji.ts'
-import type { Gesture } from './gestures.ts'
+import type { Gesture } from './cuelume.ts'
 
 const DIALOGS = '.modal-back, .lightbox'
 const POPUPS = '.menu, .dir-menu, .ack-pop, .emoji-picker, .emoji-tone-pop, .blockers-pop, .bi-files-pop, .publish-pop, .mail-pop'
@@ -40,26 +40,26 @@ export function look(target: EventTarget | null): Before {
 
 // press: the action is a whole press of a control; otherwise only what opened or closed counts.
 // enter: it was the Enter key, which picks the item of a menu that the arrow keys are on.
-export function soundOf(b: Before, press: boolean, enter = false): { g: Gesture; size?: number } | undefined {
+export function soundOf(b: Before, press: boolean, enter = false): Gesture | 'none' | undefined {
   const opened = (was: Element[], sel: string) => all(sel).some((e) => !was.includes(e))
   const closed = (was: Element[]) => was.some((e) => !e.isConnected)
-  if (reactions() > b.reactions) return { g: 'react' }
-  if (opened(b.dialogs, DIALOGS)) return { g: 'dialogIn' }
-  if (closed(b.dialogs)) return { g: 'dialogOut' }
-  if (opened(b.popups, POPUPS)) return { g: 'popIn' }
+  if (reactions() > b.reactions) return 'react'
+  if (opened(b.dialogs, DIALOGS)) return 'dialogIn'
+  if (closed(b.dialogs)) return 'dialogOut'
+  if (opened(b.popups, POPUPS)) return 'menu'
   const panel = !!document.querySelector('.side-panel'), side = sideShown()
-  if ((panel && !b.panel) || (side && !b.side)) return { g: 'slideIn' }
-  if ((!panel && b.panel) || (!side && b.side)) return { g: 'slideOut' }
-  // You picked an item of the menu: you feel the item, not the menu that goes.
-  if (closed(b.popups)) return { g: enter || b.popups.some((e) => !e.isConnected && b.el && e.contains(b.el)) ? 'pick' : 'popOut' }
+  if ((panel && !b.panel) || (side && !b.side)) return 'slideIn'
+  if ((!panel && b.panel) || (!side && b.side)) return 'slideOut'
+  // You picked an item of the menu: you feel the item. A menu that only goes is silent.
+  if (closed(b.popups)) return enter || b.popups.some((e) => !e.isConnected && b.el && e.contains(b.el)) ? 'pick' : 'none'
   if (!press || !b.el) return
   // A control that the press took away, or that now belongs to something else.
-  if (!b.el.isConnected) return { g: 'tap' }
+  if (!b.el.isConnected) return 'tap'
   const grew = b.box?.isConnected ? b.box.offsetHeight - b.height : 0
-  if (Math.abs(grew) > 12) return { g: grew > 0 ? 'expand' : 'collapse', size: Math.min(1, Math.abs(grew) / 600) }
+  if (Math.abs(grew) > 12) return grew > 0 ? 'expand' : 'collapse'
   const on = isOn(b.el)
-  if (on && b.on) return { g: 'dull' }
-  if (on) return { g: 'press' }
-  if (b.on) return { g: 'release' }
-  return { g: 'tap' }
+  if (on && b.on) return 'dull'
+  if (on) return 'press'
+  if (b.on) return 'release'
+  return 'tap'
 }

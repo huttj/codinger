@@ -287,7 +287,7 @@ function SoundSetting() {
   const s = useSounds()
   // Loaded before you turn it on: Safari plays audio only from inside the click.
   useEffect(() => { void loadSounds().catch(() => {}) }, [])
-  const set = (p: Partial<Sounds>) => { setSounds(p); playGesture('pick', { sample: true }) }
+  const set = (p: Partial<Sounds>) => { setSounds(p); playGesture('pick', true) }
   return <>
     <label className="settings-check" data-pid="sounds">
       <input type="checkbox" checked={s.on} onChange={(e) => { setSounds({ on: e.target.checked }); void playSound('success') }} />

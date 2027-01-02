@@ -16,9 +16,9 @@
     "node": ">=23.6"
   },
   "dependencies": {
-    "@anaarsonist/ruido": "0.2.10",
     "@fontsource/atkinson-hyperlegible": "^5.3.0",
     "@fontsource/opendyslexic": "^5.3.0",
+    "cuelume": "0.2.10",
     "dompurify": "^3.4.17",
     "emojilib": "^4.0.3",
     "highlight.js": "^11.12.0",
