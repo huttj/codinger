@@ -141,16 +141,33 @@ function watch() {
   }
 }
 
+// The first sound after a silence would come late: the browser has to open the speakers first. So the audio
+// wakes when you move the pointer, press, or hold a key such as ⌘, and stays awake for a while after that.
+// A browser lets a page open the audio only after you pressed something on it. With only the sounds of
+// sessions on, one time is enough: nobody hears that those are a little late.
+const AWAKE = 30_000
+function keepAwake() {
+  let used = 0, timer = 0, woken = false
+  const wake = () => {
+    timer = 0
+    if (!sounds.on || !lib || document.hidden || navigator.userActivation?.hasBeenActive === false) return
+    if (woken && !sounds.buttons) return
+    woken = true
+    lib.wake()
+    if (performance.now() - used < AWAKE) timer = window.setTimeout(wake, 700)
+  }
+  const use = (e: Event) => {
+    if (e instanceof KeyboardEvent && !(e.metaKey || e.ctrlKey || e.altKey || e.key === 'Escape' || e.key === 'Enter')) return
+    used = performance.now()
+    if (!timer) wake()
+  }
+  for (const t of ['pointermove', 'pointerdown', 'touchend', 'keydown']) addEventListener(t, use, { capture: true, passive: true })
+}
+
 export function startSounds() {
   void apply()
   addEventListener('storage', (e) => { if (e.key === KEY) use(read()) })
-  // A browser lets a page play audio only after you use the page: get it ready at the first press or key.
-  const ready = () => {
-    if (!sounds.on || !lib) return
-    void lib.unlock()
-    for (const t of ['pointerdown', 'touchend', 'keydown']) removeEventListener(t, ready, true)
-  }
-  for (const t of ['pointerdown', 'touchend', 'keydown']) addEventListener(t, ready, { capture: true, passive: true })
+  keepAwake()
   onChanged(watch)
   watch()
   watchActions()

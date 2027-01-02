@@ -1,10 +1,12 @@
 // Which of cuelume's fourteen cues each sound of Codinger is. cuelume plays its frequent cues a little
 // different each time by itself.
 
-import { play, setVolume as cueVolume, type PlayOptions, type SoundName, type ThemeName } from 'cuelume'
-import { playPaper } from './paper.ts'
+import { play, setVolume as cueVolume, unlock, type PlayOptions, type SoundName, type ThemeName } from 'cuelume'
+import { playPaper, wakePaper } from './paper.ts'
 
-export { setEnabled, unlock } from 'cuelume'
+export { setEnabled } from 'cuelume'
+// Open the audio before a sound needs it. Each lets go of it again about a second after the last call.
+export const wake = () => { void unlock(); wakePaper() }
 // cuelume is soft, and its volume stops at 1: so Low and Medium come closer to High.
 let volume = 1
 export const setVolume = (v: number) => { volume = Math.sqrt(v); cueVolume(volume) }

@@ -24,10 +24,22 @@ function samples(rate: number): Float32Array<ArrayBuffer> {
   return out
 }
 
-export function playPaper(volume: number) {
+// Audio that starts first has to open the speakers, which takes time: open them before the sound is
+// needed. An open context holds the audio device, so this lets go of it after a short silence.
+let next: Float32Array<ArrayBuffer> | undefined   // the next page, made ahead
+export function wakePaper(): AudioContext {
   const c = ctx ??= new AudioContext()
-  void c.resume()
-  const data = samples(c.sampleRate)
+  if (c.state !== 'running') void c.resume()
+  next ??= samples(c.sampleRate)
+  clearTimeout(idle)
+  idle = window.setTimeout(() => void c.suspend(), 1500)
+  return c
+}
+
+export function playPaper(volume: number) {
+  const c = wakePaper()
+  const data = next!
+  next = undefined
   const buffer = c.createBuffer(1, data.length, c.sampleRate)
   buffer.copyToChannel(data, 0)
   const src = new AudioBufferSourceNode(c, { buffer })
@@ -36,7 +48,4 @@ export function playPaper(volume: number) {
   const body = new BiquadFilterNode(c, { type: 'peaking', frequency: rand(1500, 2400), Q: 0.9, gain: 5 })
   src.connect(low).connect(body).connect(high).connect(new GainNode(c, { gain: volume })).connect(c.destination)
   src.start()
-  // An open context holds the audio device: let go of it when it is quiet.
-  clearTimeout(idle)
-  idle = window.setTimeout(() => void c.suspend(), 1500)
 }
