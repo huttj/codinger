@@ -132,6 +132,8 @@ export type SessionMeta = {
   mailFilter?: MailFilter
   mail?: Mail[]
   mailRun?: Record<string, number>
+  // Requests for pictures of a published artifact that wait for the end of its turn (askPictures).
+  pictures?: string[]
   // sendAnswers: what became of this session's messages that waited for your OK, by mail id:
   // true when it went (your yes, or the receiver's cache got warm again), false after your no.
   sendAnswers?: Record<string, boolean>

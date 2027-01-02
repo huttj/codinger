@@ -22,7 +22,9 @@ ${w.parts.length ? `The parts this version changed:\n${w.parts.map((p) => `- \`$
 3. Check that no picture shows private data that the page itself does not show to its readers.
 4. Send them in one call: send_feature_pictures with name "${w.name}", v ${w.local}, and the pictures.
 
-Do not change the artifact, and do not publish anything else. Then tell the user in one or two sentences which parts have pictures, and which do not and why.`
+If you are in the middle of other work, go on with it: give this whole message to a subagent in the background, when you have subagents. Do that too when your context is large, so that the pictures do not go into it.
+
+Do not change the artifact, and do not publish anything else. At the end, tell the user in one or two sentences which parts have pictures, and which do not and why.`
 }
 
 const MAX = 1024 * 1024

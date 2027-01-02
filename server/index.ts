@@ -40,7 +40,7 @@ import { flagProblem } from '../shared/flags.ts'
 import { ActionError, actionEnded, lastRun, runAction, runOf } from './actions.ts'
 import { allTasks, endText, logPath, markTold, readLog, removeTask, searchLog, startTask, startTasks, statusLine, stopTask, taskOf } from './tasks.ts'
 import type { Task, TaskNotify } from '../shared/types.ts'
-import type { Artifact } from '../shared/artifacts.ts'
+import { picturesBy, type Artifact } from '../shared/artifacts.ts'
 import { WEEK } from '../shared/prices.ts'
 import { configsFor, probe, serversFor } from './mcpservers.ts'
 import { answerChrome, chromePrompt, chromeServer, chromeTool, setChrome, startChrome } from './chrome.ts'
@@ -59,7 +59,7 @@ import { ESTIMATE_TOOLS, backfillActive, estimateTools, estimatesFound, estimate
 import { forgetIcon, setIcon } from './icons.ts'
 import { previewOf, searchTranscripts } from './search.ts'
 import { picturesPrompt, readPictures } from './featurepictures.ts'
-import { MAIL_TOOLS, isCold, decideStart, flushMail, mailTools, noteFrom, noteTo, readsFreely, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey, userEdit, userNow } from './mail.ts'
+import { MAIL_TOOLS, decideStart, flushMail, mailTools, noteFrom, noteTo, readsFreely, postRemote, release, startMail, stepped, takeMail, turnEnded, userWrote, sessionKey, userEdit, userNow } from './mail.ts'
 import { decideRemote, inboxList, mayWrite, startRemoteMail } from './remotemail.ts'
 import { fromBody } from './mailfiles.ts'
 import { AUTOPILOT_MODES, amount, nudge, startAutopilot, usedOf, verdict } from './autopilot.ts'
@@ -87,7 +87,7 @@ import { editorsOf } from './editors.ts'
 import { allowed, committedAt, diffOf, findFiles, isSecret, isText, listDir, locate, touchedBy, uncommitted } from './files.ts'
 import { LESSONS, MAIN, changesOf, cleanWorkspaces, cleanWsState, latestWs, listOf, mergeWs, workspaceIn, type WsState } from '../shared/workspaces.ts'
 import { WS_ICON_LIST } from '../shared/wsicons.ts'
-import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, isProtected, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, needsNote, lastSessionOf, sendPictures, type PicturesWanted, protectArtifact, reportOf, setVisibility, showArtifact, starArtifact, sealArtifact, startPublish, startHost, tooBigForProlifica, typeOf, watchArtifacts, DOOR_HEADER } from './artifacts.ts'
+import { ARTIFACTS, artifactWorkspaces, moveArtifactWorkspace, artifactsChanged, artifactsPrompt, checkArtifact, forgetPublish, isProtected, archiveArtifact, listArtifacts, renameArtifact, noteTool, noteVersions, needsNote, sendPictures, type PicturesWanted, protectArtifact, reportOf, setVisibility, showArtifact, starArtifact, sealArtifact, startPublish, startHost, tooBigForProlifica, typeOf, watchArtifacts, DOOR_HEADER } from './artifacts.ts'
 import { connectCallback, connectUrl, disconnect as prolificaDisconnect, prolificaState } from './prolifica.ts'
 import { buildShare, publishShare, unpublishShare } from './share.ts'
 import { linkPreview } from './linkpreview.ts'
@@ -380,7 +380,7 @@ const hooks: Hooks = {
     metaChanged()
     if (event.t === 'assistant') stepped(s, event.blocks.flatMap((b) => b.type === 'tool_use' ? [b.name] : []))
     if (event.t === 'assistant') for (const b of event.blocks) if (b.type === 'tool_use') toolStarted(s.meta.cwd, b.id, b.name, event.ts)
-    if (event.t === 'result') setImmediate(() => { flushMail(s); taskTurn(s); autopilotTurn(s, event.isError); raiseTurn(s); turnEnded(s) })
+    if (event.t === 'result') setImmediate(() => { flushMail(s); flushPictures(s); taskTurn(s); autopilotTurn(s, event.isError); raiseTurn(s); turnEnded(s) })
     // A tool call that finished may have changed a tracked file: record it with this message.
     if (event.t === 'tool_result') {
       const ev = s.getEvents()
@@ -1207,15 +1207,27 @@ function artifactTool(id: string): Tool {
 
 // ---- pictures of what a published version changed (server/featurepictures.ts) ----
 
-// Ask an agent for them: the session that made the version, when it is free and a message costs
-// little. Else a new one: the work needs only the page, and an open question there stays open.
-function askPictures(w: PicturesWanted): string {
-  const last = sessions.get(lastSessionOf(w.name) ?? '')
-  const m = last?.meta
-  const free = last && m && !m.archived && !busy(last) && !m.compacting && !m.pendingAsks && !m.pendingCritical && !m.pendingReviews && !isCold(m)
-  const s = free ? last : createSession({ cwd: path.join(ARTIFACTS, w.name), title: `Pictures of ${w.title}`.slice(0, 80), workspace: m?.workspace ?? listArtifacts().find((a) => a.name === w.name)?.workspaces?.[0] })
-  s.send([{ kind: 'text', text: picturesPrompt(w, `http://127.0.0.1:${artifactsPort}`) }], { from: 'codinger', ...hiddenFor(s, []) })
-  return s.meta.id
+// Ask the session that made the artifact for them, never a new one. It reads the request at once,
+// in its turn too when its agent can. Not with an item marked critical open, or during a fresh
+// start: then the request waits, and goes in when the next turn ends (flushPictures).
+function askPictures(w: PicturesWanted): string | undefined {
+  const a = listArtifacts().find((x) => x.name === w.name)
+  const m = a && picturesBy(a, (sid) => sessions.get(sid)?.meta)
+  const s = m && sessions.get(m.id)
+  if (!s) return undefined
+  m.archived = false
+  m.pictures = [...(m.pictures ?? []), picturesPrompt(w, `http://127.0.0.1:${artifactsPort}`)]
+  metaChanged()
+  flushPictures(s)
+  return m.id
+}
+
+function flushPictures(s: Session) {
+  const m = s.meta
+  if (!m.pictures?.length || m.pendingCritical || m.startingFresh || (busy(s) && providerOf(m) !== 'claude')) return
+  const text = m.pictures.join('\n\n')
+  m.pictures = undefined
+  s.send([{ kind: 'text', text }], { from: 'codinger', ...hiddenFor(s, []) })
 }
 
 function picturesTool(id: string): Tool {
@@ -2156,7 +2168,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   const body = await json(req)
   // A message you send to an archived session takes it out of the archive.
   const fresh = (update: boolean) => {
-    const why = startFresh(s, update, () => { flushMail(s); taskTurn(s); autopilotTurn(s, false) })
+    const why = startFresh(s, update, () => { flushMail(s); flushPictures(s); taskTurn(s); autopilotTurn(s, false) })
     if (why) throw new HttpError(409, why)
     reopen(s)
     return send(res, 200, { ok: true })

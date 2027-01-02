@@ -642,7 +642,7 @@ const publishing: Record<string, ArtifactPublishing> = {}
 
 // Start a publish and return at once: the page follows it in the artifact's publishing.
 // pictures: called after it when the user asked for pictures of the changes; the session that takes them.
-export function startPublish(name: string, opts: Parameters<typeof publish>[1], pictures?: (w: PicturesWanted) => string) {
+export function startPublish(name: string, opts: Parameters<typeof publish>[1], pictures?: (w: PicturesWanted) => string | undefined) {
   if (publishing[name] && !publishing[name].done && !publishing[name].error) throw new Error(`${name} is publishing already.`)
   refuseProtected(name)
   const p: ArtifactPublishing = publishing[name] = { at: Date.now(), step: 'Starting', n: 0, of: 1 }

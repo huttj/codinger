@@ -40,6 +40,14 @@ export type Artifact = {
 // or, if none did (a script wrote it), the first that showed it.
 export const makerOf = (a: Pick<Artifact, 'created' | 'edits'>): ArtifactTouch | undefined => a.created ?? a.edits.find((t) => !t.show) ?? a.edits[0]
 
+// The session that takes the pictures of a publish (server/featurepictures.ts): the last one that
+// changed the artifact, else the last that showed it; an archived one only when no other is left.
+export function picturesBy<S extends { archived: boolean }>(a: Pick<Artifact, 'created' | 'edits'>, find: (sid: string) => S | undefined): S | undefined {
+  const late = [...a.edits].reverse()
+  const all = [...late.filter((t) => !t.show), ...(a.created ? [a.created] : []), ...late].map((t) => find(t.sid)).filter((s) => !!s)
+  return all.find((s) => !s.archived) ?? all[0]
+}
+
 // A publish to Prolifica that runs, or ended and was not closed yet: the step it does now,
 // as n of the steps it has. done: what it made; error: why it stopped.
 export type ArtifactPublishing = {

@@ -5,7 +5,7 @@
 
 import { LockedNote } from './Encryption.tsx'
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { publishNote, type Artifact, type PreviewTarget, type Visibility } from '../../../shared/artifacts.ts'
+import { picturesBy, publishNote, type Artifact, type PreviewTarget, type Visibility } from '../../../shared/artifacts.ts'
 import { canReopen, sameApp, type AppStatus, type LocalApp } from '../../../shared/apps.ts'
 import type { Block, Event, SessionMeta } from '../../../shared/types.ts'
 import { LOCAL, newThingWs, wsShown, api, appSession, appSrc, artifactIn, artifactNamed, artifactsHidden, artifactsShown, artifactSrc, changed, currentWorkspace, editedAppsOf, globalId, loadEditedApps, hubLabel, idFrom, labelOf, localId, lockOf, machineList, machineOf, machineShown, readApp, select, setPanelKeep, setRemoteOn, showArchive, state, useStore, workspaces, wsOf } from '../store.ts'
@@ -19,7 +19,7 @@ import { usePageRun } from './PageRun.ts'
 import { useEscape } from '../escape.ts'
 import { critterUrl } from '../critterIcon.tsx'
 import { pressMenu, pressedClick } from '../pressMenu.ts'
-import { money, usd } from '../cache.ts'
+import { cacheOf, money, usd } from '../cache.ts'
 import { Select } from './Select.tsx'
 import { FarMark } from './FarMark.tsx'
 import { Loading, PageFrame } from './PageFrame.tsx'
@@ -357,6 +357,9 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
   const upAs = p && (v != null ? p.history?.find((h) => h.local === v)?.version : p.mtime >= a.mtime ? p.version : undefined)
   // Only who can see it changes: the version on view is there already.
   const onlyVis = upAs != null
+  // Who takes the screenshots, and what that costs when its cache expired.
+  const taker = picturesBy(a, (sid) => st.sessions.find((s) => s.id === sid))
+  const again = taker && taker.status !== 'working' && cacheOf(taker, Date.now()).blocked ? taker.context.used : 0
   const auto = publishNote(a, local, replace)
   const press = () => {
     if (!open) { setVis(p?.visibility ?? 'public'); setAsk(null); setSaid(null) }
@@ -373,7 +376,7 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
     setBusy(true)
     try {
       if (onlyVis) setMade((await api<{ madePublic: string[] }>(`/api/artifacts/${encodeURIComponent(a.name)}/visibility`, 'POST', { visibility: vis })).madePublic)
-      else { setMade(null); await api(`/api/artifacts/${encodeURIComponent(a.name)}/publish`, 'POST', { visibility: vis, note: note ?? undefined, v, replace: replace && (!!p || !!a.isle), pictures }) }
+      else { setMade(null); await api(`/api/artifacts/${encodeURIComponent(a.name)}/publish`, 'POST', { visibility: vis, note: note ?? undefined, v, replace: replace && (!!p || !!a.isle), pictures: pictures && !!taker }) }
       setNote(null); setOpen(false)
     } finally { setBusy(false) }
   }
@@ -472,8 +475,9 @@ export function PublishControl({ a, v }: { a: Artifact; v?: number }) {
             <textarea rows={3} maxLength={2000} value={note ?? auto.text} placeholder="For the version history" onChange={(e) => setNote(e.target.value)} />
             {auto.onto && <span className="muted small">This goes after the note that the replaced version has on Prolifica.</span>}
           </label>}
-          {!onlyVis && <label className="check"><input type="checkbox" checked={pictures} onChange={(e) => setPictures(e.target.checked)} /> Include screenshots of {p || a.isle || a.remix ? 'the changes' : 'its features'}</label>}
-          {!onlyVis && pictures && <div className="muted small">An agent takes and checks them after the page is up. They show in the family graph.</div>}
+          {!onlyVis && <label className="check"><input type="checkbox" checked={pictures && !!taker} disabled={!taker} onChange={(e) => setPictures(e.target.checked)} /> Include screenshots of {p || a.isle || a.remix ? 'the changes' : 'its features'}</label>}
+          {!onlyVis && !taker && <div className="muted small">No session that worked on this artifact is left to take them.</div>}
+          {!onlyVis && taker && pictures && <div className="muted small">The session “{taker.title}” takes and checks them after the page is up.{again > 0 && ` Its prompt cache expired, so this writes its ${kTokens(again)} tokens to the cache again.`}</div>}
           {saidLine}
           <div className="publish-foot">
             <button className="link publish-protect" disabled={busy} onClick={() => p ? setAsk('purge') : void protect(true)} data-tip="Lock it, so that it cannot be published"><ShieldIcon size={12} />Protect</button>
@@ -527,7 +531,7 @@ export function PublishToasts() {
             </>
           : p.done ? <div className="small">It is v{p.done.version} on Prolifica. <a href={p.done.url} target="_blank" rel="noreferrer">Open it <OpenIcon size={10} /></a>
               {p.done.madePublic.length > 0 && <div className="muted">{p.done.madePublic.length} data {p.done.madePublic.length === 1 ? 'file is' : 'files are'} public now.</div>}
-              {p.done.pictures && <div><button className="link" onClick={() => select(globalId(machineOf(a.name), p.done!.pictures!))}>An agent takes the screenshots</button></div>}</div>
+              {p.done.pictures && <div><button className="link" onClick={() => select(globalId(machineOf(a.name), p.done!.pictures!))}>See who takes the screenshots</button></div>}</div>
           : <>
               <div className="small muted">{p.step}…</div>
               <div className="publish-bar"><span style={{ width: `${Math.max(4, (p.n / p.of) * 100)}%` }} /></div>
