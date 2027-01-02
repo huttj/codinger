@@ -39,7 +39,8 @@ export function look(target: EventTarget | null): Before {
 }
 
 // press: the action is a whole press of a control; otherwise only what opened or closed counts.
-export function soundOf(b: Before, press: boolean): { g: Gesture; size?: number } | undefined {
+// enter: it was the Enter key, which picks the item of a menu that the arrow keys are on.
+export function soundOf(b: Before, press: boolean, enter = false): { g: Gesture; size?: number } | undefined {
   const opened = (was: Element[], sel: string) => all(sel).some((e) => !was.includes(e))
   const closed = (was: Element[]) => was.some((e) => !e.isConnected)
   if (reactions() > b.reactions) return { g: 'react' }
@@ -49,7 +50,8 @@ export function soundOf(b: Before, press: boolean): { g: Gesture; size?: number 
   const panel = !!document.querySelector('.side-panel'), side = sideShown()
   if ((panel && !b.panel) || (side && !b.side)) return { g: 'slideIn' }
   if ((!panel && b.panel) || (!side && b.side)) return { g: 'slideOut' }
-  if (closed(b.popups)) return { g: 'popOut' }
+  // You picked an item of the menu: you feel the item, not the menu that goes.
+  if (closed(b.popups)) return { g: enter || b.popups.some((e) => !e.isConnected && b.el && e.contains(b.el)) ? 'pick' : 'popOut' }
   if (!press || !b.el) return
   // A control that the press took away, or that now belongs to something else.
   if (!b.el.isConnected) return { g: 'tap' }

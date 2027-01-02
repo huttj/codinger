@@ -6,7 +6,7 @@ import { defineCue, type Cue, type LayerInput } from '@anaarsonist/ruido'
 import { air, click, knock, struck, thud, tick, tone } from '@anaarsonist/ruido/layers'
 
 export type SoundSet = 'glass' | 'wood' | 'synth' | 'plastic'
-export const GESTURES = ['tap', 'press', 'release', 'dull', 'switchOn', 'switchOff', 'popIn', 'popOut', 'dialogIn', 'dialogOut', 'expand', 'collapse', 'slideIn', 'slideOut', 'send', 'react'] as const
+export const GESTURES = ['tap', 'pick', 'press', 'release', 'dull', 'switchOn', 'switchOff', 'popIn', 'popOut', 'dialogIn', 'dialogOut', 'expand', 'collapse', 'slideIn', 'slideOut', 'send', 'react'] as const
 export type Gesture = typeof GESTURES[number]
 
 // One of five steps from -1 to 1, never the same twice in a row, with a little noise on it.
@@ -63,6 +63,8 @@ function layers(g: Gesture, set: SoundSet, size: number): LayerInput[] {
   const long = 0.75 + size * 0.7, deep = 1.15 - size * 0.35
   switch (g) {
     case 'tap': return body(set, 0.7)
+    // An item of a menu, which closes: softer and lower than a button.
+    case 'pick': return body(set, 0.4, 0.85)
     // A button that stays down: firmer and lower, and it settles just after.
     case 'press': return [...body(set, 1, 0.88), tick(near(1900, 0.15), { peak: 0.05, offset: near(0.055, 0.2) })]
     // It comes up again: nearly as dull as a press that does nothing, with a trace of the button in it.
@@ -93,6 +95,7 @@ const shift = (l: LayerInput, by: number): LayerInput => Array.isArray(l) ? l.ma
 const SETS: SoundSet[] = ['glass', 'wood', 'synth', 'plastic']
 const GAIN: Record<Gesture, [number, number, number, number]> = {
   tap: [1.86, 1.33, 2.5, 2.55],
+  pick: [1.86, 1.33, 2.5, 2.55],
   press: [1.66, 1.25, 2.06, 2.41],
   release: [1.01, 0.95, 1.02, 1.12],
   dull: [1.16, 1.07, 1.11, 1.09],

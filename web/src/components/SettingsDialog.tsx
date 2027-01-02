@@ -23,7 +23,7 @@ import { RemotePanel } from './RemotePanel.tsx'
 import { DEFAULT_CACHE_GUARD } from '../../../shared/cache.ts'
 import { KEEP_WARM } from '../../../shared/notes.ts'
 import { disablePush, enablePush, pushSubscribed, pushSupported } from '../push.ts'
-import { SOUND_SETS, VOLUMES, loadSounds, playSound, setSounds, useSounds, type Sounds } from '../sounds.ts'
+import { SOUND_SETS, VOLUMES, loadSounds, playGesture, playSound, setSounds, useSounds, type Sounds } from '../sounds.ts'
 import { AttentionData } from './AttentionData.tsx'
 import { LinkSettings } from './LinkSettings.tsx'
 
@@ -282,15 +282,15 @@ function PushSetting() {
   </>
 }
 
-// Saved in this browser, as the notifications are. Each choice plays a sound, so you hear what you picked.
+// Saved in this browser, as the notifications are. A choice plays one soft tap of the new set; Play has the sound of a session.
 function SoundSetting() {
   const s = useSounds()
   // Loaded before you turn it on: Safari plays audio only from inside the click.
   useEffect(() => { void loadSounds().catch(() => {}) }, [])
-  const set = (p: Partial<Sounds>) => { setSounds(p); void playSound('success') }
+  const set = (p: Partial<Sounds>) => { setSounds(p); playGesture('pick', { sample: true }) }
   return <>
     <label className="settings-check" data-pid="sounds">
-      <input type="checkbox" checked={s.on} onChange={(e) => set({ on: e.target.checked })} />
+      <input type="checkbox" checked={s.on} onChange={(e) => { setSounds({ on: e.target.checked }); void playSound('success') }} />
       Play a sound in this browser when a session finishes, asks something, or needs a permission
     </label>
     {s.on && <div className="settings-under">
@@ -299,6 +299,7 @@ function SoundSetting() {
         <Select label="Sound" value={s.set} onChange={(v) => set({ set: v })} options={SOUND_SETS.map(([value, label]) => ({ value, label }))} />
         Volume
         <Select label="Volume" value={s.volume} onChange={(v) => set({ volume: v })} options={VOLUMES.map(([value, label]) => ({ value, label }))} />
+        <button className="link" data-pid="sounds-play" onClick={() => void playSound('success')}>Play</button>
       </div>
       <label className="settings-check">
         <input type="checkbox" checked={s.buttons} onChange={(e) => setSounds({ buttons: e.target.checked })} />

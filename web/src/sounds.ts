@@ -59,15 +59,16 @@ export async function playSound(cue: Cue, emphasis: Emphasis = 'normal') {
 }
 
 // The sound of something you did. It comes from the side of the page where you did it.
+// sample: you choose the sounds in Settings, so it plays also when these sounds are off.
 let lastAt = 0
-export function playGesture(g: Gesture, o: { size?: number; x?: number } = {}) {
-  if (!sounds.on || !sounds.buttons || !lib) return
+export function playGesture(g: Gesture, o: { size?: number; x?: number; sample?: boolean } = {}) {
+  if (!sounds.on || !(sounds.buttons || o.sample) || !lib) return
   lastAt = performance.now()
   lib.play(lib.gestureCue(g, sounds.set, o.size), { pan: o.x ? (o.x / innerWidth - 0.5) * 0.5 : 0 })
 }
 
 function watchActions() {
-  let later = 0         // the second look at the last action
+  let latest = 0        // the number of the last action: only that one gets a second look
   let handled = false   // this press made its sound when the pointer went down (a menu that opens then)
   const act = (e: Event) => {
     if (!sounds.on || !sounds.buttons || !lib) return
@@ -77,10 +78,12 @@ function watchActions() {
     if (e instanceof KeyboardEvent && !(e.metaKey || e.ctrlKey || e.altKey || e.key === 'Escape' || e.key === 'Enter')) return
     // A checkbox has a sound of its own, below.
     const box = t.closest?.('label')?.querySelector('input[type=checkbox], input[type=radio]') || t.matches?.('input[type=checkbox], input[type=radio]')
-    clearTimeout(later)
+    const n = ++latest
     const before = look(t)
-    const judge = (press: boolean) => {
-      const s = soundOf(before, press)
+    const judge = (press: boolean, first = false) => {
+      const s = soundOf(before, press, e instanceof KeyboardEvent && e.key === 'Enter')
+      // A release over an item of a menu clicks it: that click, which comes next, has the sound.
+      if (first && type === 'pointerup' && s && s.g !== 'react') return false
       // One action can send several events (Enter on a button: a key, then a click).
       if (!s || performance.now() - lastAt < 50) return !!s
       if (type !== 'click') handled = true
@@ -88,7 +91,7 @@ function watchActions() {
       return true
     }
     // What opens a moment later (its data had to come first) still gets its sound.
-    setTimeout(() => { if (!judge(type === 'click' && !handled && !box)) later = window.setTimeout(() => judge(false), 60) })
+    setTimeout(() => { if (!judge(type === 'click' && !handled && !box, true)) setTimeout(() => { if (n === latest) judge(false) }, 60) })
   }
   for (const t of ['pointerdown', 'pointerup', 'click', 'keydown', 'contextmenu']) addEventListener(t, act, { capture: true, passive: true })
   document.addEventListener('change', (e) => {
